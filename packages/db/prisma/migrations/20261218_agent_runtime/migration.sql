@@ -5,10 +5,11 @@
 --   agent_proposal  what a job proposed, as every surface shows it; open / held / decided / expired
 --   agent_decision  what a person did with it, with the diff (the "material correction" levels read)
 --
--- NOT YET APPLIED. Additive only: three new, empty tables; nothing existing
--- changes. Needs the owner's go (CLAUDE.md hard rule 6) before it runs on
--- production. After applying, copy it to supabase/migrations/112_agent_runtime.sql
--- (the applied-history trail) and flip this header.
+-- APPLIED to production (kqdcdhpnyuwrxqhbuyfl) 18 Dec 2026, 18:15 UTC, on Ammar's
+-- go ("yes apply"), in one transaction from commit dd449ecd. Verified after: all
+-- three tables exist with RLS on and 0 rows; all six indexes present; no policies.
+-- Copy kept at supabase/migrations/112_agent_runtime.sql (applied-history trail).
+-- Additive only: three new tables; nothing existing changed.
 --
 -- No Prisma model: read and written with $queryRaw / $executeRaw from
 -- @celsius/agents (packages/agents/src/core/{run,store}.ts), like Gosamē.
