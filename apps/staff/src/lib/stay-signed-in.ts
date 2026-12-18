@@ -17,7 +17,10 @@
 // opens (signInStillStands). Pure: the login page and the sign-in routes both
 // read it.
 
-import { SESSION_MAX_AGE } from "@celsius/auth";
+// Pure and imported by the login page (a client component), so it must not
+// import @celsius/auth, which pulls in next/headers. Same value as its
+// SESSION_MAX_AGE.
+const SESSION_MAX_AGE = 60 * 60 * 12;
 
 /** "This is my phone": a crew sign-in lasts this many days. */
 export const OWN_PHONE_DAYS = 30;
