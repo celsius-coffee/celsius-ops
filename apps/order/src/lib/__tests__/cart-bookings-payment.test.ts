@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   CART_DEPOSIT_RM,
+  CART_VENUE_PENDING,
+  cartVenueIsPending,
   confirmCartPaymentState,
   expectedCartCheckout,
   rmToSen,
@@ -65,5 +67,11 @@ describe("cart booking Stripe deposit", () => {
       sessionPaid: true,
     });
     expect(balance).toMatchObject({ ok: true, nextStatus: "PAID_IN_FULL" });
+  });
+
+  it("asks for a venue pin after payment when the booking still has no location", () => {
+    expect(cartVenueIsPending(CART_VENUE_PENDING)).toBe(true);
+    expect(cartVenueIsPending("")).toBe(true);
+    expect(cartVenueIsPending("Setia Eco Glades, Cyberjaya")).toBe(false);
   });
 });

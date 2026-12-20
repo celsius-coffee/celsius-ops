@@ -82,7 +82,10 @@ export async function POST(request: NextRequest) {
                 .filter((v) => v != null && v !== "")
                 .join(" ")
             : null) ??
-          (msg.interactive?.type === "nfm_reply" ? msg.interactive.nfm_reply?.response_json ?? "[Flow submitted]" : null);
+          (msg.interactive?.type === "nfm_reply" ? msg.interactive.nfm_reply?.response_json ?? "[Flow submitted]" : null) ??
+          (msg.interactive?.type === "button_reply"
+            ? msg.interactive.button_reply?.title ?? msg.interactive.button_reply?.id ?? "[Button]"
+            : null);
         console.log(
           `[whatsapp:webhook] inbound from=${msg.from} type=${msg.type} text=${JSON.stringify(body ?? `<${msg.type}>`)}`,
         );
@@ -151,6 +154,7 @@ interface WhatsAppWebhookPayload {
           interactive?: {
             type?: string;
             nfm_reply?: { name?: string; body?: string; response_json?: string };
+            button_reply?: { id?: string; title?: string };
           };
         }>;
         statuses?: Array<{

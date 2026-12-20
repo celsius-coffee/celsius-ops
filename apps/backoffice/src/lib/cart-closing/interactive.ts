@@ -1,18 +1,28 @@
 /**
- * Send WhatsApp Flow and native location-request messages for cart bookings.
+ * Send WhatsApp Flow, CTA URL, reply buttons, and native location-request
+ * messages for cart bookings.
  */
 import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
+  CART_ADJUST_BUTTON_ID,
+  CART_ADJUST_BUTTON_TITLE,
   CART_BOOKING_FLOW_CTA,
   CART_BOOKING_FLOW_MESSAGE_BODY,
   CART_BOOKING_FLOW_SCREEN,
   CART_LOCATION_REQUEST_BODY,
+  CART_PROCEED_BOOKING_CTA,
+  CART_QUOTE_ACTIONS_BODY,
+  CART_SHARE_LOCATION_BUTTON_ID,
+  CART_SHARE_LOCATION_BUTTON_TITLE,
+  buildCartFlowPrefillData,
   cartBookingFlowId,
   describeWhatsAppSendError,
+  sendWhatsAppCloudCtaUrl,
   sendWhatsAppCloudFlow,
   sendWhatsAppCloudLocationRequest,
+  sendWhatsAppCloudReplyButtons,
   stripCartWhatsAppCopy,
 } from "@celsius/shared";
 import { preserveCartTestFlags } from "./test-mode";
@@ -21,7 +31,7 @@ async function recordInteractiveSend(opts: {
   to: string;
   from: string;
   body: string;
-  kind: "flow" | "location_request_message";
+  kind: "flow" | "location_request_message" | "cta_url" | "button";
   result: { ok: boolean; messageId?: string; status: number; error?: string; errorCode?: number };
 }) {
   await recordOutboundMessage({
@@ -44,12 +54,23 @@ export async function sendCartBookingFlowMessage(opts: {
   from: string;
   replyToWaId?: string;
   body?: string;
+  collected?: Record<string, unknown> | null;
 }): Promise<{ ok: boolean; error?: string }> {
   const flowId = cartBookingFlowId();
   if (!flowId) {
     return { ok: false, error: "WhatsApp cart booking Flow is not configured. Continue in chat." };
   }
   const body = stripCartWhatsAppCopy(opts.body || CART_BOOKING_FLOW_MESSAGE_BODY);
+  const data = buildCartFlowPrefillData({
+    customerName: typeof opts.collected?.customerName === "string" ? opts.collected.customerName : "",
+    eventDate: typeof opts.collected?.eventDate === "string" ? opts.collected.eventDate : "",
+    eventTime: typeof opts.collected?.eventTime === "string" ? opts.collected.eventTime : "",
+    startTime: typeof opts.collected?.startTime === "string" ? opts.collected.startTime : "",
+    eventTypeId: typeof opts.collected?.eventTypeId === "string" ? opts.collected.eventTypeId : "",
+    packageNotes: typeof opts.collected?.packageNotes === "string" ? opts.collected.packageNotes : "",
+    cupSize: typeof opts.collected?.cupSize === "string" ? opts.collected.cupSize : "",
+    cups: typeof opts.collected?.cups === "number" ? opts.collected.cups : null,
+  });
   const result = await sendWhatsAppCloudFlow(opts.to, {
     flowId,
     body,
@@ -57,6 +78,7 @@ export async function sendCartBookingFlowMessage(opts: {
     screen: CART_BOOKING_FLOW_SCREEN,
     flowToken: `cart-${opts.to}-${Date.now()}`,
     replyToWaId: opts.replyToWaId,
+    data: { ...data },
   });
   await recordInteractiveSend({
     to: opts.to,
@@ -91,6 +113,63 @@ export async function sendCartLocationRequest(opts: {
   });
   if (!result.ok) {
     console.error("[cart-closing] location request send failed:", describeWhatsAppSendError(result));
+    return { ok: false, error: describeWhatsAppSendError(result) };
+  }
+  return { ok: true };
+}
+
+export async function sendCartProceedBookingCta(opts: {
+  to: string;
+  from: string;
+  body: string;
+  checkoutUrl: string;
+  replyToWaId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const body = stripCartWhatsAppCopy(opts.body);
+  const result = await sendWhatsAppCloudCtaUrl(opts.to, {
+    body,
+    displayText: CART_PROCEED_BOOKING_CTA,
+    url: opts.checkoutUrl,
+    replyToWaId: opts.replyToWaId,
+  });
+  await recordInteractiveSend({
+    to: opts.to,
+    from: opts.from,
+    body,
+    kind: "cta_url",
+    result,
+  });
+  if (!result.ok) {
+    console.error("[cart-closing] Proceed Booking CTA send failed:", describeWhatsAppSendError(result));
+    return { ok: false, error: describeWhatsAppSendError(result) };
+  }
+  return { ok: true };
+}
+
+export async function sendCartQuoteActionButtons(opts: {
+  to: string;
+  from: string;
+  replyToWaId?: string;
+  body?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const body = stripCartWhatsAppCopy(opts.body || CART_QUOTE_ACTIONS_BODY);
+  const result = await sendWhatsAppCloudReplyButtons(opts.to, {
+    body,
+    buttons: [
+      { id: CART_ADJUST_BUTTON_ID, title: CART_ADJUST_BUTTON_TITLE },
+      { id: CART_SHARE_LOCATION_BUTTON_ID, title: CART_SHARE_LOCATION_BUTTON_TITLE },
+    ],
+    replyToWaId: opts.replyToWaId,
+  });
+  await recordInteractiveSend({
+    to: opts.to,
+    from: opts.from,
+    body,
+    kind: "button",
+    result,
+  });
+  if (!result.ok) {
+    console.error("[cart-closing] quote action buttons send failed:", describeWhatsAppSendError(result));
     return { ok: false, error: describeWhatsAppSendError(result) };
   }
   return { ok: true };

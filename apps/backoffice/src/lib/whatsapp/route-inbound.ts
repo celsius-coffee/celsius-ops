@@ -39,6 +39,7 @@ export interface InboundWhatsAppMessage {
   interactive?: {
     type?: string;
     nfm_reply?: { name?: string; body?: string; response_json?: string };
+    button_reply?: { id?: string; title?: string };
   };
 }
 
@@ -51,6 +52,9 @@ export function cartInboundTextFromMessage(msg: InboundWhatsAppMessage, body: st
   if (msg.interactive?.type === "nfm_reply") {
     return msg.interactive.nfm_reply?.response_json || "[Flow submitted]";
   }
+  if (msg.interactive?.type === "button_reply") {
+    return msg.interactive.button_reply?.title || msg.interactive.button_reply?.id || "[Button]";
+  }
   return "";
 }
 
@@ -58,6 +62,7 @@ function isCartClosingInboundType(type: string, msg: InboundWhatsAppMessage): bo
   if (type === "text") return true;
   if (type === "location") return true;
   if (type === "interactive" && msg.interactive?.type === "nfm_reply") return true;
+  if (type === "interactive" && msg.interactive?.type === "button_reply") return true;
   return false;
 }
 
@@ -75,6 +80,8 @@ async function routeCartClosingMessage(opts: {
     waMessageId: msg.id,
     type: msg.type,
     nfmReplyJson: msg.interactive?.nfm_reply?.response_json ?? null,
+    buttonReplyId: msg.interactive?.button_reply?.id ?? null,
+    buttonReplyTitle: msg.interactive?.button_reply?.title ?? null,
     location: msg.location ?? null,
   });
 }

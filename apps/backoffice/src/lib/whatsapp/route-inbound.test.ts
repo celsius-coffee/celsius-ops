@@ -287,4 +287,31 @@ describe("WhatsApp cart closing test mode routing", () => {
       }),
     );
   });
+
+  it("routes Adjust and Share Location button taps to the closing agent", async () => {
+    await routeInboundWhatsAppMessage({
+      msg: {
+        from: CUSTOMER_PHONE,
+        id: "wamid.adjust",
+        type: "interactive",
+        interactive: {
+          type: "button_reply",
+          button_reply: { id: "cart_adjust", title: "Adjust" },
+        },
+      },
+      businessNumber: BUSINESS,
+      mediaUrl: null,
+      isNewInbound: true,
+      body: "Adjust",
+    });
+
+    expect(closing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fromNumber: CUSTOMER_PHONE,
+        type: "interactive",
+        buttonReplyId: "cart_adjust",
+        buttonReplyTitle: "Adjust",
+      }),
+    );
+  });
 });

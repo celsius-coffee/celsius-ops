@@ -11,6 +11,21 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **WhatsApp cart closing loop (PR, not merged).** First reply
+  sends the events hero photo, the approved greeting, `https://celsiuscoffee.com/events`,
+  and the Book Coffee Cart Flow. Flow submit now creates Stripe Checkout
+  immediately and sends a `cta_url` **Proceed Booking** button plus **Adjust**
+  and **Share Location**. Root cause of the missing payment link: after a Flow
+  submit that already included a venue (live test 2026-12-20 16:55 UTC from
+  +60 10-933 5369, venue Setia Eco Glades), `handleCartBookingFlowReply`
+  returned only the quotation and never called checkout. Checkout also
+  required a venue the new two-screen Flow does not collect. Venue pending
+  is stored as `Venue to be confirmed`; payment confirmation sends
+  `location_request_message` if the pin is still missing. No discount path.
+  Resume: republish `docs/whatsapp-flows/cart-booking-flow.json`, keep
+  `WHATSAPP_CART_BOOKING_FLOW_ID`, merge and redeploy backoffice and order,
+  then `/test` + `Hi`.
+
 - 2026-12-20 — **WhatsApp cart Flow restructure + no photo (follow-up PR, not merged).**
   #1312 merged the short welcome only. This follow-up stops the hero photo,
   restructures the Flow to `DETAILS` then `CUPS`, quotes on submit, and claims

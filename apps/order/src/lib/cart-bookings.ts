@@ -47,6 +47,9 @@ import {
   sendWhatsAppCloudPdf,
   sendWhatsAppCloudTemplate,
   sendWhatsAppCloudText,
+  sendWhatsAppCloudLocationRequest,
+  cartVenueIsPending,
+  CART_LOCATION_REQUEST_BODY,
   type CartCheckoutKind,
   type CartCupSize,
   type CartPaymentMode,
@@ -664,6 +667,19 @@ export async function confirmCartBookingPayment(session: Stripe.Checkout.Session
     const sent = await sendAndRecord(fresh.phone, customerMsg);
     const invoiceKind: CartInvoiceKind = decision.paidInFull ? "paid_invoice" : "deposit_receipt";
     await sendInvoicePdf(fresh, invoiceKind, cartPaidInvoiceCaption(decision.paidInFull));
+    if (cartVenueIsPending(fresh.location)) {
+      const pin = await sendWhatsAppCloudLocationRequest(fresh.phone, CART_LOCATION_REQUEST_BODY);
+      await recordOutbound(
+        fresh.phone,
+        CART_LOCATION_REQUEST_BODY,
+        pin.messageId,
+        pin.ok ? "sent" : "failed",
+        "interactive",
+      );
+      if (!pin.ok) {
+        console.error("[cart-booking] post-payment location request failed:", pin.error);
+      }
+    }
     if (sent.ok) {
       await supabase
         .from("CartBooking")

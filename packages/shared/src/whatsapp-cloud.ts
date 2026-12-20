@@ -227,6 +227,7 @@ export function buildWhatsAppCloudFlowPayload(opts: {
   screen?: string;
   flowToken?: string;
   replyToWaId?: string;
+  data?: Record<string, string>;
 }): Record<string, unknown> {
   return {
     messaging_product: "whatsapp",
@@ -248,6 +249,7 @@ export function buildWhatsAppCloudFlowPayload(opts: {
           mode: "published",
           flow_action_payload: {
             screen: opts.screen || "DETAILS",
+            ...(opts.data ? { data: opts.data } : {}),
           },
         },
       },
@@ -283,9 +285,76 @@ export async function sendWhatsAppCloudFlow(
     screen?: string;
     flowToken?: string;
     replyToWaId?: string;
+    data?: Record<string, string>;
   },
 ): Promise<WhatsAppCloudSendResult> {
   return sendWhatsAppCloudPayload(buildWhatsAppCloudFlowPayload({ to, ...opts }));
+}
+
+export function buildWhatsAppCloudCtaUrlPayload(opts: {
+  to: string;
+  body: string;
+  displayText: string;
+  url: string;
+  replyToWaId?: string;
+}): Record<string, unknown> {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: opts.to.replace(/[^0-9]/g, ""),
+    type: "interactive",
+    ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
+    interactive: {
+      type: "cta_url",
+      body: { text: opts.body },
+      action: {
+        name: "cta_url",
+        parameters: {
+          display_text: opts.displayText,
+          url: opts.url,
+        },
+      },
+    },
+  };
+}
+
+export async function sendWhatsAppCloudCtaUrl(
+  to: string,
+  opts: { body: string; displayText: string; url: string; replyToWaId?: string },
+): Promise<WhatsAppCloudSendResult> {
+  return sendWhatsAppCloudPayload(buildWhatsAppCloudCtaUrlPayload({ to, ...opts }));
+}
+
+export function buildWhatsAppCloudReplyButtonsPayload(opts: {
+  to: string;
+  body: string;
+  buttons: Array<{ id: string; title: string }>;
+  replyToWaId?: string;
+}): Record<string, unknown> {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: opts.to.replace(/[^0-9]/g, ""),
+    type: "interactive",
+    ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
+    interactive: {
+      type: "button",
+      body: { text: opts.body },
+      action: {
+        buttons: opts.buttons.slice(0, 3).map((button) => ({
+          type: "reply",
+          reply: { id: button.id, title: button.title },
+        })),
+      },
+    },
+  };
+}
+
+export async function sendWhatsAppCloudReplyButtons(
+  to: string,
+  opts: { body: string; buttons: Array<{ id: string; title: string }>; replyToWaId?: string },
+): Promise<WhatsAppCloudSendResult> {
+  return sendWhatsAppCloudPayload(buildWhatsAppCloudReplyButtonsPayload({ to, ...opts }));
 }
 
 export function buildWhatsAppCloudImagePayload(opts: {

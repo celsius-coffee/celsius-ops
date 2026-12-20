@@ -24,6 +24,7 @@ export function stripCartWhatsAppCopy(text: string): string {
 }
 
 export const CART_EVENTS_HERO_IMAGE_URL = "https://celsiuscoffee.com/img/events-hero.jpg";
+export const CART_BOOKING_PAGE_URL = "https://celsiuscoffee.com/events";
 
 export const CART_EVENT_DRINK_MENU = [
   "Black",
@@ -38,24 +39,29 @@ export const CART_EVENTS_PHOTO_CAPTION = stripCartWhatsAppCopy(
   ["Celsius Coffee Cart", "", "Live espresso bar for your event."].join("\n"),
 );
 
+export const CART_PROCEED_BOOKING_CTA = "Proceed Booking";
+export const CART_ADJUST_BUTTON_ID = "cart_adjust";
+export const CART_ADJUST_BUTTON_TITLE = "Adjust";
+export const CART_SHARE_LOCATION_BUTTON_ID = "cart_share_location";
+export const CART_SHARE_LOCATION_BUTTON_TITLE = "Share Location";
+export const CART_QUOTE_ACTIONS_BODY =
+  "Tap Adjust to change any detail, or Share Location to drop the venue pin.";
+
 export function cartFirstEnquiryReply(opts?: { bookingFormAvailable?: boolean }): string {
   const cta =
     opts?.bookingFormAvailable === false
       ? "What is the event date, and roughly how many cups?"
-      : "Tap Book Coffee Cart to start.";
+      : "Kindly fill up the form below for us to give you a quotation:";
   return stripCartWhatsAppCopy(
     [
-      "Celsius Coffee Cart",
+      "Hi! Thank you for your interest in Celsius Coffee Cart.",
       "",
-      "Live espresso for weddings, corporate, and private events.",
-      "",
-      "From RM 5.90 / cup",
-      "RM 300 event setup",
-      "RM 100 deposit to lock the date",
-      "",
-      "KL and Selangor",
+      "Live espresso bar for weddings, corporate, and private events in KL & Selangor.",
+      "From RM 5.90 / cup (RM 300 event setup, RM 100 deposit to lock the date).",
       "",
       cta,
+      "",
+      CART_BOOKING_PAGE_URL,
     ].join("\n"),
   );
 }
@@ -68,6 +74,21 @@ export function isSimpleCartOpener(text: string): boolean {
     body,
   );
 }
+
+export function isCartDiscountRequest(text: string): boolean {
+  const body = text.trim().toLowerCase();
+  if (!body) return false;
+  return /\b(discount|cheaper|lower (the )?price|too expensive|kurang(kan)?|murah|nego|boleh kurang|reduce the price|best price)\b/i.test(
+    body,
+  );
+}
+
+export const CART_DISCOUNT_HOLD_REPLY = stripCartWhatsAppCopy(
+  [
+    "This is already our best event rate for the coffee cart.",
+    "If you would like to fit a different budget, tap Adjust to change the cup count or cup size.",
+  ].join("\n"),
+);
 
 export const CART_CLOSING_FALLBACK_REPLY =
   "Hi, thanks for messaging Celsius Coffee.\n\nWhat is the event date, and roughly how many cups?";

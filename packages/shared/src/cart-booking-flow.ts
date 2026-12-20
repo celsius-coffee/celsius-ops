@@ -27,29 +27,74 @@ export const CART_BOOKING_FLOW_MESSAGE_BODY =
 export const CART_LOCATION_REQUEST_BODY =
   "Please share the event venue. Tap Send location to drop a pin, or type the full venue address here.";
 
+export const CART_VENUE_PENDING = "Venue to be confirmed";
+
+export function cartVenueIsPending(location: string | null | undefined): boolean {
+  const text = (location ?? "").trim();
+  return !text || text.toLowerCase() === CART_VENUE_PENDING.toLowerCase();
+}
+
+export function cartVenueForCheckout(location: string | null | undefined): string {
+  return cartVenueIsPending(location) ? CART_VENUE_PENDING : String(location).trim();
+}
+
+export interface CartFlowPrefillData {
+  customer_name: string;
+  event_date: string;
+  start_time: string;
+  event_types: string;
+  cup_size: string;
+  estimated_cups: string;
+}
+
 export const CART_BOOKING_FLOW_JSON = {
   version: "7.3",
   routing_model: {
     DETAILS: [
-      "CUPS",
+      "CUPS"
     ],
-    CUPS: [],
+    CUPS: []
   },
   screens: [
     {
       id: "DETAILS",
       title: "Basic details",
-      data: {},
+      data: {
+        customer_name: {
+          type: "string",
+          __example__: ""
+        },
+        event_date: {
+          type: "string",
+          __example__: ""
+        },
+        start_time: {
+          type: "string",
+          __example__: ""
+        },
+        event_types: {
+          type: "string",
+          __example__: ""
+        },
+        cup_size: {
+          type: "string",
+          __example__: ""
+        },
+        estimated_cups: {
+          type: "string",
+          __example__: ""
+        }
+      },
       layout: {
         type: "SingleColumnLayout",
         children: [
           {
             type: "TextHeading",
-            text: "Your details",
+            text: "Your details"
           },
           {
             type: "TextBody",
-            text: "Name, event date, and start time.",
+            text: "Name, event date, and start time."
           },
           {
             type: "TextInput",
@@ -57,6 +102,7 @@ export const CART_BOOKING_FLOW_JSON = {
             label: "Customer name",
             required: true,
             "input-type": "text",
+            "init-value": "${data.customer_name}"
           },
           {
             type: "DatePicker",
@@ -64,114 +110,116 @@ export const CART_BOOKING_FLOW_JSON = {
             label: "Event date",
             required: true,
             "helper-text": "Malaysia date of the event",
+            "init-value": "${data.event_date}"
           },
           {
             type: "Dropdown",
             name: "start_time",
             label: "Start time",
             required: true,
+            "init-value": "${data.start_time}",
             "data-source": [
               {
                 id: "08:00",
-                title: "8:00 AM",
+                title: "8:00 AM"
               },
               {
                 id: "08:30",
-                title: "8:30 AM",
+                title: "8:30 AM"
               },
               {
                 id: "09:00",
-                title: "9:00 AM",
+                title: "9:00 AM"
               },
               {
                 id: "09:30",
-                title: "9:30 AM",
+                title: "9:30 AM"
               },
               {
                 id: "10:00",
-                title: "10:00 AM",
+                title: "10:00 AM"
               },
               {
                 id: "10:30",
-                title: "10:30 AM",
+                title: "10:30 AM"
               },
               {
                 id: "11:00",
-                title: "11:00 AM",
+                title: "11:00 AM"
               },
               {
                 id: "11:30",
-                title: "11:30 AM",
+                title: "11:30 AM"
               },
               {
                 id: "12:00",
-                title: "12:00 PM",
+                title: "12:00 PM"
               },
               {
                 id: "12:30",
-                title: "12:30 PM",
+                title: "12:30 PM"
               },
               {
                 id: "13:00",
-                title: "1:00 PM",
+                title: "1:00 PM"
               },
               {
                 id: "13:30",
-                title: "1:30 PM",
+                title: "1:30 PM"
               },
               {
                 id: "14:00",
-                title: "2:00 PM",
+                title: "2:00 PM"
               },
               {
                 id: "14:30",
-                title: "2:30 PM",
+                title: "2:30 PM"
               },
               {
                 id: "15:00",
-                title: "3:00 PM",
+                title: "3:00 PM"
               },
               {
                 id: "15:30",
-                title: "3:30 PM",
+                title: "3:30 PM"
               },
               {
                 id: "16:00",
-                title: "4:00 PM",
+                title: "4:00 PM"
               },
               {
                 id: "16:30",
-                title: "4:30 PM",
+                title: "4:30 PM"
               },
               {
                 id: "17:00",
-                title: "5:00 PM",
+                title: "5:00 PM"
               },
               {
                 id: "17:30",
-                title: "5:30 PM",
+                title: "5:30 PM"
               },
               {
                 id: "18:00",
-                title: "6:00 PM",
+                title: "6:00 PM"
               },
               {
                 id: "18:30",
-                title: "6:30 PM",
+                title: "6:30 PM"
               },
               {
                 id: "19:00",
-                title: "7:00 PM",
+                title: "7:00 PM"
               },
               {
                 id: "19:30",
-                title: "7:30 PM",
+                title: "7:30 PM"
               },
               {
                 id: "20:00",
-                title: "8:00 PM",
-              },
-            ],
+                title: "8:00 PM"
+              }
+            ]
           },
           {
             type: "Footer",
@@ -180,124 +228,144 @@ export const CART_BOOKING_FLOW_JSON = {
               name: "navigate",
               next: {
                 type: "screen",
-                name: "CUPS",
+                name: "CUPS"
               },
-              payload: {},
-            },
-          },
-        ],
-      },
+              payload: {
+                event_types: "${data.event_types}",
+                cup_size: "${data.cup_size}",
+                estimated_cups: "${data.estimated_cups}"
+              }
+            }
+          }
+        ]
+      }
     },
     {
       id: "CUPS",
       title: "Cups and event",
       terminal: true,
       success: true,
-      data: {},
+      data: {
+        event_types: {
+          type: "string",
+          __example__: ""
+        },
+        cup_size: {
+          type: "string",
+          __example__: ""
+        },
+        estimated_cups: {
+          type: "string",
+          __example__: ""
+        }
+      },
       layout: {
         type: "SingleColumnLayout",
         children: [
           {
             type: "TextHeading",
-            text: "Cups and event",
+            text: "Cups and event"
           },
           {
             type: "TextBody",
-            text: "Pick the event type, cup size, then how many cups. We will send the quotation next.",
+            text: "Pick the event type, cup size, then how many cups. We will send the quotation next."
           },
           {
             type: "Dropdown",
             name: "event_types",
             label: "Event type",
             required: true,
+            "init-value": "${data.event_types}",
             "data-source": [
               {
                 id: "corporate",
-                title: "Corporate",
+                title: "Corporate"
               },
               {
                 id: "wedding",
-                title: "Wedding",
+                title: "Wedding"
               },
               {
                 id: "nikah",
-                title: "Nikah",
+                title: "Nikah"
               },
               {
                 id: "private_party",
-                title: "Private party",
+                title: "Private party"
               },
               {
                 id: "product_launch",
-                title: "Product launch",
+                title: "Product launch"
               },
               {
                 id: "other",
-                title: "Other",
-              },
-            ],
+                title: "Other"
+              }
+            ]
           },
           {
             type: "RadioButtonsGroup",
             name: "cup_size",
             label: "Cup size",
             required: true,
+            "init-value": "${data.cup_size}",
             "data-source": [
               {
                 id: "7oz",
                 title: "7 oz",
-                description: "RM 7.90 / 6.90 / 5.90 per cup",
+                description: "RM 7.90 / 6.90 / 5.90 per cup"
               },
               {
                 id: "13oz",
                 title: "13 oz",
-                description: "RM 11.80 per cup",
-              },
-            ],
+                description: "RM 11.80 per cup"
+              }
+            ]
           },
           {
             type: "Dropdown",
             name: "estimated_cups",
             label: "How many cups",
             required: true,
+            "init-value": "${data.estimated_cups}",
             "data-source": [
               {
                 id: "50",
-                title: "50 cups",
+                title: "50 cups"
               },
               {
                 id: "80",
-                title: "80 cups",
+                title: "80 cups"
               },
               {
                 id: "100",
-                title: "100 cups",
+                title: "100 cups"
               },
               {
                 id: "150",
-                title: "150 cups",
+                title: "150 cups"
               },
               {
                 id: "200",
-                title: "200 cups",
+                title: "200 cups"
               },
               {
                 id: "250",
-                title: "250 cups",
+                title: "250 cups"
               },
               {
                 id: "300",
-                title: "300 cups",
+                title: "300 cups"
               },
               {
                 id: "400",
-                title: "400 cups",
+                title: "400 cups"
               },
               {
                 id: "500",
-                title: "500 cups",
-              },
-            ],
+                title: "500 cups"
+              }
+            ]
           },
           {
             type: "Footer",
@@ -310,14 +378,14 @@ export const CART_BOOKING_FLOW_JSON = {
                 start_time: "${screen.DETAILS.form.start_time}",
                 event_types: "${form.event_types}",
                 cup_size: "${form.cup_size}",
-                estimated_cups: "${form.estimated_cups}",
-              },
-            },
-          },
-        ],
-      },
-    },
-  ],
+                estimated_cups: "${form.estimated_cups}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
 } as const;
 
 export function cartBookingFlowId(): string | null {
@@ -405,6 +473,7 @@ export const CART_FLOW_EVENT_TYPES = [
 ] as const;
 
 export function parseCartFlowEventType(raw: unknown): string | null {
+  if (Array.isArray(raw)) return parseCartFlowEventType(raw[0]);
   const text = asTrimmedString(raw).toLowerCase().replace(/\s+/g, "_");
   if (!text) return null;
   const hit = CART_FLOW_EVENT_TYPES.find(
@@ -468,10 +537,62 @@ function formatStartTimeLabel(raw: string): string {
   return `${hour12}:${minute} ${suffix}`;
 }
 
+export function cartStartTimeIdFromEventTime(eventTime: string | null | undefined): string {
+  const raw = (eventTime ?? "").trim();
+  const twentyFour = raw.match(/^(\d{1,2}):(\d{2})$/);
+  if (twentyFour) {
+    return `${twentyFour[1].padStart(2, "0")}:${twentyFour[2]}`;
+  }
+  const twelve = raw.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if (!twelve) return "";
+  let hour = Number(twelve[1]);
+  const minute = twelve[2];
+  const suffix = twelve[3].toUpperCase();
+  if (suffix === "PM" && hour < 12) hour += 12;
+  if (suffix === "AM" && hour === 12) hour = 0;
+  return `${String(hour).padStart(2, "0")}:${minute}`;
+}
+
+export function cartFlowEventTypeId(titleOrId: string | null | undefined): string {
+  const parsed = parseCartFlowEventType(titleOrId);
+  if (!parsed) return "";
+  return CART_FLOW_EVENT_TYPES.find((item) => item.title === parsed)?.id ?? "";
+}
+
+export function cartFlowCupsId(cups: number | null | undefined): string {
+  if (cups == null || !Number.isFinite(Number(cups))) return "";
+  const qty = Number(cups);
+  if ((CART_FLOW_CUP_QUANTITIES as readonly number[]).includes(qty)) return String(qty);
+  return String(recommendCartPackageCups(qty));
+}
+
+export function buildCartFlowPrefillData(collected: {
+  customerName?: string | null;
+  eventDate?: string | null;
+  eventTime?: string | null;
+  startTime?: string | null;
+  eventTypeId?: string | null;
+  packageNotes?: string | null;
+  cupSize?: string | null;
+  cups?: number | null;
+}): CartFlowPrefillData {
+  const eventTypeFromNotes = collected.packageNotes?.match(/Event:\s*([^.]+)/i)?.[1] ?? "";
+  return {
+    customer_name: collected.customerName?.trim() || "",
+    event_date: collected.eventDate?.trim() || "",
+    start_time: collected.startTime?.trim() || cartStartTimeIdFromEventTime(collected.eventTime),
+    event_types: collected.eventTypeId?.trim() || cartFlowEventTypeId(eventTypeFromNotes),
+    cup_size: collected.cupSize === "13oz" || collected.cupSize === "7oz" ? collected.cupSize : "",
+    estimated_cups: cartFlowCupsId(collected.cups),
+  };
+}
+
 export interface ParsedCartBookingFlow {
   details: CartBookingDetails;
   plan: CartPaymentPlan | null;
   venueKnown: boolean;
+  startTime: string;
+  eventTypeId: string;
   ignoredClientTotals: Record<string, unknown>;
 }
 
@@ -519,7 +640,11 @@ export function parseCartBookingFlowResponse(
   const eventTime = [formatStartTimeLabel(startTime), duration].filter(Boolean).join(", ");
   const venue = formatCartVenueText(asTrimmedString(raw.venue_address ?? raw.venueAddress ?? raw.location));
   const drinks = parseCartFlowDrinks(raw.drinks ?? raw.drink_choices ?? raw.menu);
-  const eventType = parseCartFlowEventType(raw.event_types ?? raw.event_type ?? raw.eventType);
+  const eventTypeRaw = raw.event_types ?? raw.event_type ?? raw.eventType;
+  const eventType = parseCartFlowEventType(eventTypeRaw);
+  const eventTypeId = cartFlowEventTypeId(
+    Array.isArray(eventTypeRaw) ? String(eventTypeRaw[0] ?? "") : asTrimmedString(eventTypeRaw),
+  );
   const notesRaw = asTrimmedString(raw.notes ?? raw.package_notes ?? raw.packageNotes);
   const branding = parseCartBrandingFlag(raw.branding ?? raw.custom_branding ?? raw.brandingAddon);
   const drinkNotes = formatCartDrinkNotes(drinks, notesRaw);
@@ -558,8 +683,31 @@ export function parseCartBookingFlowResponse(
     details,
     plan,
     venueKnown: !!venue,
+    startTime: /^\d{1,2}:\d{2}$/.test(startTime) ? startTime.padStart(5, "0") : cartStartTimeIdFromEventTime(startTime),
+    eventTypeId,
     ignoredClientTotals,
   };
+}
+
+export interface CartQuoteEdit {
+  cups?: number;
+  cupSize?: CartCupSize;
+}
+
+export function parseCartQuoteEdit(text: string): CartQuoteEdit | null {
+  const body = text.trim().toLowerCase();
+  if (!body) return null;
+  const edit: CartQuoteEdit = {};
+  const cupsMatch =
+    body.match(/(?:change(?:\s+to)?|make it|jadi|tukar(?:\s+ke)?)\s*(\d{2,3})\s*(?:cups?|pax|guests?)/i) ||
+    body.match(/(\d{2,3})\s*(?:cups?|pax|guests?)/i);
+  if (cupsMatch) {
+    const n = Number(cupsMatch[1]);
+    if (Number.isFinite(n) && n >= 1) edit.cups = recommendCartPackageCups(n);
+  }
+  if (/\b13\s*oz\b/.test(body)) edit.cupSize = "13oz";
+  if (/\b7\s*oz\b/.test(body)) edit.cupSize = "7oz";
+  return edit.cups || edit.cupSize ? edit : null;
 }
 
 export function cartFlowSummary(details: CartBookingDetails, plan: CartPaymentPlan | null): string {
@@ -589,6 +737,8 @@ export function cartFlowSummary(details: CartBookingDetails, plan: CartPaymentPl
     } else {
       lines.push("Full payment is required because the event is within 7 days.");
     }
+    lines.push("");
+    lines.push("Tap Proceed Booking to pay and lock the date.");
   }
   return stripCartWhatsAppCopy(lines.join("\n"));
 }

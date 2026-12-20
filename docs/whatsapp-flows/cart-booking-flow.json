@@ -8,7 +8,32 @@
     {
       "id": "DETAILS",
       "title": "Basic details",
-      "data": {},
+      "data": {
+        "customer_name": {
+          "type": "string",
+          "__example__": ""
+        },
+        "event_date": {
+          "type": "string",
+          "__example__": ""
+        },
+        "start_time": {
+          "type": "string",
+          "__example__": ""
+        },
+        "event_types": {
+          "type": "string",
+          "__example__": ""
+        },
+        "cup_size": {
+          "type": "string",
+          "__example__": ""
+        },
+        "estimated_cups": {
+          "type": "string",
+          "__example__": ""
+        }
+      },
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
@@ -25,20 +50,23 @@
             "name": "customer_name",
             "label": "Customer name",
             "required": true,
-            "input-type": "text"
+            "input-type": "text",
+            "init-value": "${data.customer_name}"
           },
           {
             "type": "DatePicker",
             "name": "event_date",
             "label": "Event date",
             "required": true,
-            "helper-text": "Malaysia date of the event"
+            "helper-text": "Malaysia date of the event",
+            "init-value": "${data.event_date}"
           },
           {
             "type": "Dropdown",
             "name": "start_time",
             "label": "Start time",
             "required": true,
+            "init-value": "${data.start_time}",
             "data-source": [
               { "id": "08:00", "title": "8:00 AM" },
               { "id": "08:30", "title": "8:30 AM" },
@@ -76,7 +104,11 @@
                 "type": "screen",
                 "name": "CUPS"
               },
-              "payload": {}
+              "payload": {
+                "event_types": "${data.event_types}",
+                "cup_size": "${data.cup_size}",
+                "estimated_cups": "${data.estimated_cups}"
+              }
             }
           }
         ]
@@ -87,7 +119,20 @@
       "title": "Cups and event",
       "terminal": true,
       "success": true,
-      "data": {},
+      "data": {
+        "event_types": {
+          "type": "string",
+          "__example__": ""
+        },
+        "cup_size": {
+          "type": "string",
+          "__example__": ""
+        },
+        "estimated_cups": {
+          "type": "string",
+          "__example__": ""
+        }
+      },
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
@@ -104,6 +149,7 @@
             "name": "event_types",
             "label": "Event type",
             "required": true,
+            "init-value": "${data.event_types}",
             "data-source": [
               { "id": "corporate", "title": "Corporate" },
               { "id": "wedding", "title": "Wedding" },
@@ -118,6 +164,7 @@
             "name": "cup_size",
             "label": "Cup size",
             "required": true,
+            "init-value": "${data.cup_size}",
             "data-source": [
               {
                 "id": "7oz",
@@ -136,6 +183,7 @@
             "name": "estimated_cups",
             "label": "How many cups",
             "required": true,
+            "init-value": "${data.estimated_cups}",
             "data-source": [
               { "id": "50", "title": "50 cups" },
               { "id": "80", "title": "80 cups" },
