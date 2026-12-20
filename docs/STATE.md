@@ -11,15 +11,31 @@ current month.
 
 ## Verified facts
 
-- 2026-12-20 — **Cart closing agent internal test mode (PR, not merged).**
+- 2026-12-20 — **Cart booking payment rule, PDF invoice, balance reminder (PR, not merged).**
+  Event date >= 7 days away in MYT: RM 100 deposit, balance due 7 days before the event.
+  Event date < 7 days: full payment upfront. Checkout recalculates from the locked
+  pricing table and requires `paymentMode` + `unit_amount` in sen. Closing agent
+  collects name, date, time/duration, full venue address, cup size, cups, and notes
+  before invoicing. PDF invoice is sent on WhatsApp with the Checkout link; paid
+  receipt/invoice after Stripe confirms. Cron `/api/cron/cart-booking-balance-reminders`
+  (order `vercel.json`, 01:00 UTC) reminds unpaid deposit balances. `/test` and `/ops`
+  from #1307 are unchanged. Migration `20261220_140000_cart_booking_payment_invoice`
+  is **not applied** to prod (listed in `KNOWN_UNAPPLIED.json`). Resume: owner reviews
+  the PR, apply the SQL, then set optional `CART_BOOKING_BALANCE_TEMPLATE` for
+  reminders outside the 24h window. Follow-up on the same PR: zero emojis in
+  closing copy, and a 4-stage consultative sales prompt (qualify, recommend,
+  collect details one step at a time, assumptive close). Customer WhatsApp
+  replies are stripped of emojis before send.
+
+- 2026-12-20 — **Cart closing agent internal test mode (#1307 merged).**
   ACTIVE OWNER/ADMIN WhatsApp numbers can send `/test` or `/test-closing` on
   +60 11-5459 5369 to open a marked `CartBookingThread` (`collected.testMode`,
   `customerName=TEST`). Later messages, including `Hi`, go through the customer
   closing agent instead of ops-intake. `/ops` or `/exit` closes the test thread
   and restores internal routing. No schema change. External customer routing is
-  unchanged. Resume: merge after owner review, then Ammar tests from
-  +60 10-933 5369. A live checkout during the test is a real RM 100 Stripe
-  deposit.
+  unchanged. Resume: Ammar tests from +60 10-933 5369. After the payment/invoice
+  PR, `/test` should cover both >= 7 days (RM 100 deposit + PDF) and < 7 days
+  (full payment + PDF).
 
 - 2026-12-20 — **Procurement-loop watchdog owner WhatsApp cut.** `runLoopWatchdog`
   still runs on `/api/cron/procurement-loop` (invoice/receiving chases, cold-prompt

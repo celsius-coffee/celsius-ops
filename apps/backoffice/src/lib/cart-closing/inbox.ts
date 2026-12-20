@@ -80,6 +80,12 @@ export async function getCartThread(phoneRaw: string, now = new Date()) {
       depositRm: Number(b.depositRm),
       checkoutUrl: b.checkoutUrl,
       paidAt: b.paidAt?.toISOString() ?? null,
+      paymentType: b.paymentType,
+      amountDueNowRm: b.amountDueNowRm ? Number(b.amountDueNowRm) : null,
+      amountPaidRm: Number(b.amountPaidRm ?? 0),
+      invoiceNumber: b.invoiceNumber,
+      remainingBalanceRm:
+        b.totalRm != null ? Math.max(0, Number(b.totalRm) - Number(b.amountPaidRm ?? 0)) : null,
     })),
     messages,
   };

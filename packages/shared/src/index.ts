@@ -32,18 +32,74 @@ export {
   CART_DEPOSIT_RM,
   CART_EVENT_CHARGE_RM,
   CART_13OZ_PER_CUP_RM,
+  CART_BALANCE_DUE_DAYS,
+  CART_PAYMENT_TERMS,
   quoteCartBooking,
   formatCartQuote,
   sevenOzRate,
+  rmToSen,
+  senToRm,
+  mytYmd,
+  parseCartEventDate,
+  daysUntilCartEvent,
+  cartPaymentModeForEventDate,
+  planCartPayment,
+  remainingCartBalanceRm,
+  missingCartBookingFields,
+  expectedCartCheckout,
+  cartInvoiceNumber,
 } from "./cart-booking-pricing";
-export type { CartCupSize, CartQuote } from "./cart-booking-pricing";
+export type {
+  CartCupSize,
+  CartQuote,
+  CartPaymentMode,
+  CartCheckoutKind,
+  CartPaymentPlan,
+  CartBookingDetails,
+} from "./cart-booking-pricing";
+export {
+  CART_STATUS_QUOTED,
+  CART_STATUS_AWAITING_DEPOSIT,
+  CART_STATUS_AWAITING_FULL,
+  CART_STATUS_AWAITING_BALANCE,
+  CART_STATUS_DEPOSIT_PAID,
+  CART_STATUS_PAID_IN_FULL,
+  CART_STATUS_CANCELLED,
+  cartAmountPaidRm,
+  expectedCartPaymentSen,
+  confirmCartPaymentState,
+  selectCartBalanceReminders,
+  isCartBalanceReminderDue,
+  cartCheckoutKindFromMetadata,
+} from "./cart-booking-payment";
+export type {
+  CartPaymentBookingState,
+  CartPaymentConfirmationInput,
+  CartPaymentConfirmationResult,
+  CartBalanceReminderCandidate,
+} from "./cart-booking-payment";
+export {
+  CART_CLOSING_FALLBACK_REPLY,
+  containsCartEmoji,
+  stripCartWhatsAppCopy,
+  cartDepositPaidMessage,
+  cartPaidInFullMessage,
+  cartBalanceReminderMessage,
+  cartInvoiceCaption,
+  cartPaidInvoiceCaption,
+} from "./cart-booking-copy";
 export {
   isWhatsAppCloudConfigured,
   sendWhatsAppCloudText,
   sendWhatsAppCloudTemplate,
+  sendWhatsAppCloudDocument,
+  sendWhatsAppCloudPdf,
+  uploadWhatsAppCloudMedia,
   describeWhatsAppSendError,
 } from "./whatsapp-cloud";
 export type { WhatsAppCloudSendResult } from "./whatsapp-cloud";
+// Cart invoice PDF uses pdf-lib. Import from
+// `@celsius/shared/src/cart-booking-invoice` in server code only, never the barrel.
 export { checkCsrf } from "./csrf";
 export type { CsrfOptions } from "./csrf";
 export { applySecurityHeaders, buildCsp } from "./security-headers";
