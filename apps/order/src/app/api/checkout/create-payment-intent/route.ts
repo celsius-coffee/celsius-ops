@@ -5,6 +5,10 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { applyOrderV2Hooks } from "@/lib/loyalty/v2";
 import { notifyOrderPreparing } from "@/lib/push/templates";
+import {
+  lookupConnectedAccountId,
+  stripeAccountRequestOptions,
+} from "@/lib/payments/stripe-connect";
 
 function getStripe() {
   const key = process.env.STRIPE_SECRET_KEY?.trim();
@@ -154,26 +158,31 @@ export async function POST(request: NextRequest) {
     const stripeTypes = paymentMethod
       ? METHOD_TO_STRIPE_TYPES[paymentMethod as string]
       : undefined;
+    const stripeAccountId = await lookupConnectedAccountId(supabase, order.store_id);
     // When the client picks a specific method we pin payment_method_types so
     // PaymentSheet renders that single flow. Falling back to automatic
     // discovery keeps older clients (or unmapped methods) working.
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: order.total, // already in sen (smallest currency unit for MYR)
-      currency: "myr",
-      ...(stripeTypes
-        ? { payment_method_types: stripeTypes }
-        : { automatic_payment_methods: { enabled: true } }),
-      metadata: {
-        orderId: order.id,
-        orderNumber: order.order_number,
-        storeId: order.store_id ?? "",
-        ...(paymentMethod ? { paymentMethod: String(paymentMethod) } : {}),
+    const paymentIntent = await stripe.paymentIntents.create(
+      {
+        amount: order.total, // already in sen (smallest currency unit for MYR)
+        currency: "myr",
+        ...(stripeTypes
+          ? { payment_method_types: stripeTypes }
+          : { automatic_payment_methods: { enabled: true } }),
+        metadata: {
+          orderId: order.id,
+          orderNumber: order.order_number,
+          storeId: order.store_id ?? "",
+          ...(paymentMethod ? { paymentMethod: String(paymentMethod) } : {}),
+        },
       },
-    });
+      stripeAccountRequestOptions(stripeAccountId),
+    );
 
     return NextResponse.json({
       clientSecret:    paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,
+      stripeAccountId,
       // Sen. The app shows it on the native Apple Pay sheet so the amount
       // the customer approves is the one Stripe charges.
       amount:          paymentIntent.amount,

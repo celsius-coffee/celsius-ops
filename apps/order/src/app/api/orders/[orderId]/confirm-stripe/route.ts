@@ -6,6 +6,10 @@ import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { applyOrderV2Hooks } from "@/lib/loyalty/v2";
 import { notifyOrderPreparing } from "@/lib/push/templates";
 import { shouldHoldForScheduled } from "@/lib/revenue-monster/order-status";
+import {
+  lookupConnectedAccountId,
+  stripeAccountRequestOptions,
+} from "@/lib/payments/stripe-connect";
 
 function getStripe() {
   const key = process.env.STRIPE_SECRET_KEY?.trim();
@@ -42,7 +46,20 @@ export async function POST(
       return NextResponse.json({ error: "Stripe not configured" }, { status: 500 });
     }
 
-    const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    const supabaseAdmin = getSupabaseAdmin();
+    const { data: orderForAccount } = await supabaseAdmin
+      .from("orders")
+      .select("store_id")
+      .eq("id", orderId)
+      .maybeSingle();
+    const stripeAccountId = await lookupConnectedAccountId(
+      supabaseAdmin,
+      (orderForAccount as { store_id?: string | null } | null)?.store_id,
+    );
+    const intent = await stripe.paymentIntents.retrieve(
+      paymentIntentId,
+      stripeAccountRequestOptions(stripeAccountId),
+    );
 
     if (intent.status !== "succeeded") {
       return NextResponse.json({ confirmed: false, status: intent.status });
@@ -53,7 +70,7 @@ export async function POST(
       return NextResponse.json({ error: "Order mismatch" }, { status: 403 });
     }
 
-    const supabase = getSupabaseAdmin();
+    const supabase = supabaseAdmin;
 
     // Decide hold-for-scheduled vs preparing — same logic as the RM
     // path. Peek at the row + outlet to know pickup_at + prep_time

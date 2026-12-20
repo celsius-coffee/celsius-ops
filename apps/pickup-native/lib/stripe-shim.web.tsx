@@ -43,12 +43,27 @@ type ShimState = {
 const ShimContext = createContext<ShimState | null>(null);
 
 const PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "";
-let stripePromise: Promise<Stripe | null> | null = null;
+let currentStripeAccountId: string | undefined;
+const stripePromises = new Map<string, Promise<Stripe | null>>();
 function getStripe(): Promise<Stripe | null> {
-  if (!stripePromise) {
-    stripePromise = PUBLISHABLE_KEY ? loadStripe(PUBLISHABLE_KEY) : Promise.resolve(null);
-  }
-  return stripePromise;
+  if (!PUBLISHABLE_KEY) return Promise.resolve(null);
+  const cacheKey = currentStripeAccountId ?? "platform";
+  const existing = stripePromises.get(cacheKey);
+  if (existing) return existing;
+  const promise = currentStripeAccountId
+    ? loadStripe(PUBLISHABLE_KEY, { stripeAccount: currentStripeAccountId })
+    : loadStripe(PUBLISHABLE_KEY);
+  stripePromises.set(cacheKey, promise);
+  return promise;
+}
+
+export async function initStripe(params: {
+  publishableKey?: string;
+  stripeAccountId?: string;
+  merchantIdentifier?: string;
+  urlScheme?: string;
+}) {
+  currentStripeAccountId = params.stripeAccountId;
 }
 
 export function StripeProvider({

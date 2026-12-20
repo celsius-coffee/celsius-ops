@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { checkRateLimit, RATE_LIMITS } from "@celsius/shared";
+import {
+  lookupConnectedAccountId,
+  stripeAccountHeaders,
+} from "@/lib/payments/stripe-connect";
 
 export const preferredRegion = "iad1";
 
@@ -67,6 +71,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = new URLSearchParams({ ...base, ...pmParams });
+    const stripeAccountId = await lookupConnectedAccountId(supabase, order.store_id);
 
     const stripeRes = await fetch("https://api.stripe.com/v1/payment_intents", {
       method:  "POST",
@@ -74,6 +79,7 @@ export async function POST(request: NextRequest) {
         "Authorization": `Bearer ${key}`,
         "Content-Type":  "application/x-www-form-urlencoded",
         "Stripe-Version": "2024-06-20",
+        ...stripeAccountHeaders(stripeAccountId),
       },
       body,
     });
@@ -86,7 +92,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: msg }, { status: 500 });
     }
 
-    return NextResponse.json({ clientSecret: data.client_secret });
+    return NextResponse.json({
+      clientSecret: data.client_secret,
+      stripeAccountId,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("Stripe create-intent error:", message);
