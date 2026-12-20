@@ -13,19 +13,18 @@ import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
   CART_CLOSING_FALLBACK_REPLY,
-  cartInvoiceCaption,
   describeWhatsAppSendError,
   formatCartQuote,
+  isCartBookingFlowConfigured,
   missingCartBookingFields,
   parseCartEventDate,
   planCartPayment,
   quoteCartBooking,
-  sendWhatsAppCloudPdf,
   sendWhatsAppCloudText,
   stripCartWhatsAppCopy,
   type CartCupSize,
+  type CartVenuePin,
 } from "@celsius/shared";
-import { createCartCheckoutLink, fetchCartInvoicePdf } from "./checkout";
 import {
   customerFacingCollected,
   preserveCartTestFlags,
@@ -33,6 +32,13 @@ import {
 } from "./test-mode";
 import { CART_CLOSING_SYSTEM } from "./prompt";
 import { canonicalPhone, isCartWindowOpen } from "./window";
+import { fulfillCartBookingCheckout } from "./fulfill";
+import { sendCartBookingFlowMessage, sendCartLocationRequest } from "./interactive";
+import {
+  handleCartBookingFlowReply,
+  handleCartBookingLocationPin,
+  handleCartTypedVenueIfAwaiting,
+} from "./flow-inbound";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = process.env.CART_CLOSING_MODEL || "claude-sonnet-4-6";
@@ -43,6 +49,8 @@ export interface CartInboundEvent {
   text: string;
   waMessageId?: string;
   type?: string;
+  nfmReplyJson?: string | null;
+  location?: CartVenuePin | null;
 }
 
 function agentEnabled(): boolean {
@@ -108,48 +116,21 @@ async function sendCustomerReply(opts: {
   }
 }
 
-async function sendInvoicePdf(opts: {
-  to: string;
-  from: string;
-  bookingId: string;
-  caption: string;
-}) {
-  try {
-    const invoice = await fetchCartInvoicePdf(opts.bookingId);
-    const result = await sendWhatsAppCloudPdf(
-      opts.to,
-      invoice.bytes,
-      invoice.filename,
-      stripCartWhatsAppCopy(opts.caption),
-    );
-    await recordOutboundMessage({
-      waMessageId: result.messageId,
-      fromNumber: opts.from,
-      toNumber: opts.to,
-      type: "document",
-      body: `[PDF] ${invoice.filename}`,
-      status: result.ok ? "sent" : "failed",
-      raw: {
-        agent: "cart-closing",
-        bookingId: opts.bookingId,
-        error: result.ok ? undefined : describeWhatsAppSendError(result),
-      },
-    });
-    if (!result.ok) {
-      console.error("[cart-closing] invoice PDF send failed:", describeWhatsAppSendError(result));
-    }
-    return result.ok;
-  } catch (e) {
-    console.error("[cart-closing] invoice PDF failed:", e instanceof Error ? e.message : e);
-    return false;
-  }
+function inboundKind(evt: CartInboundEvent): "text" | "nfm_reply" | "location" | null {
+  if (evt.type === "interactive" || evt.nfmReplyJson) return "nfm_reply";
+  if (evt.type === "location" || evt.location) return "location";
+  if (!evt.type || evt.type === "text") return "text";
+  return null;
 }
 
 export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<boolean> {
   try {
-    if (evt.type && evt.type !== "text") return false;
+    const kind = inboundKind(evt);
+    if (!kind) return false;
     const text = (evt.text || "").trim();
-    if (!text) return false;
+    if (kind === "text" && !text) return false;
+    if (kind === "nfm_reply" && !evt.nfmReplyJson) return false;
+    if (kind === "location" && !evt.location) return false;
 
     const phone = canonicalPhone(evt.fromNumber);
     const tail = phone.slice(-8);
@@ -169,7 +150,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       update: { lastInboundAt: new Date() },
     });
 
-    if (!agentEnabled()) return true;
+    if (!agentEnabled() && kind === "text") return true;
 
     if (thread.aiPaused) {
       console.log(`[cart-closing] AI paused for ${phone}, waiting for human`);
@@ -181,12 +162,74 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       return true;
     }
 
-    const testMeta = readCartTestCollected(thread.collected);
+    if (kind === "nfm_reply") {
+      const handled = await handleCartBookingFlowReply({
+        threadId: thread.id,
+        phone,
+        fromNumber: evt.toNumber,
+        previousCollected: thread.collected,
+        responseJson: evt.nfmReplyJson,
+        replyToWaId: evt.waMessageId,
+      });
+      if (handled.reply) {
+        await sendCustomerReply({
+          to: phone,
+          from: evt.toNumber,
+          text: handled.reply,
+          replyToWaId: evt.waMessageId,
+        });
+      }
+      return true;
+    }
+
+    if (kind === "location") {
+      const handled = await handleCartBookingLocationPin({
+        threadId: thread.id,
+        phone,
+        fromNumber: evt.toNumber,
+        previousCollected: thread.collected,
+        pin: evt.location!,
+      });
+      if (handled.reply) {
+        await sendCustomerReply({
+          to: phone,
+          from: evt.toNumber,
+          text: handled.reply,
+          replyToWaId: evt.waMessageId,
+        });
+      }
+      return true;
+    }
+
+    const typedVenue = await handleCartTypedVenueIfAwaiting({
+      threadId: thread.id,
+      phone,
+      fromNumber: evt.toNumber,
+      previousCollected: thread.collected,
+      text,
+    });
+    if (typedVenue.handled && typedVenue.reply) {
+      await sendCustomerReply({
+        to: phone,
+        from: evt.toNumber,
+        text: typedVenue.reply,
+        replyToWaId: evt.waMessageId,
+      });
+      return true;
+    }
+
+    if (!agentEnabled()) return true;
+
+    const latestThread = typedVenue.handled
+      ? ((await prisma.cartBookingThread.findUnique({ where: { id: thread.id } })) ?? thread)
+      : thread;
+
+    const testMeta = readCartTestCollected(latestThread.collected);
     const history = await loadHistory(
       phone,
       testMeta.testMode === true ? testMeta.testStartedAt : undefined,
     );
-    const collected = customerFacingCollected(thread.collected) as Collected;
+    const collected = customerFacingCollected(latestThread.collected) as Collected;
 
     const tools: Anthropic.Tool[] = [
       {
@@ -226,6 +269,18 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
           "Create the Stripe Checkout link and PDF invoice. Only call when name, date, time, full venue address, cup size, cups, and notes are known.",
         input_schema: { type: "object", properties: {} },
       },
+      {
+        name: "send_booking_flow",
+        description:
+          "Send the WhatsApp booking Flow with a Book Coffee Cart button. Use once the customer wants to book or asks for a quote. If this tool says the Flow is not configured, continue the conversation.",
+        input_schema: { type: "object", properties: {} },
+      },
+      {
+        name: "request_venue_location",
+        description:
+          "Send WhatsApp's native Send location button so the customer can drop a venue pin. They may also type the address.",
+        input_schema: { type: "object", properties: {} },
+      },
     ];
 
     const messages: Anthropic.MessageParam[] = [
@@ -257,7 +312,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
 
       messages.push({ role: "assistant", content: resp.content });
       const toolResults: Anthropic.ToolResultBlockParam[] = [];
-      let nextCollected = { ...collected, ...(customerFacingCollected(thread.collected) as Collected) };
+      let nextCollected = { ...collected, ...(customerFacingCollected(latestThread.collected) as Collected) };
 
       for (const tool of toolUses) {
         const input = (tool.input ?? {}) as Record<string, unknown>;
@@ -294,13 +349,13 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               ...(typeof input.packageNotes === "string" ? { packageNotes: input.packageNotes } : {}),
             };
             await prisma.cartBookingThread.update({
-              where: { id: thread.id },
+              where: { id: latestThread.id },
               data: {
                 collected: preserveCartTestFlags(
-                  thread.collected,
+                  latestThread.collected,
                   nextCollected as Record<string, unknown>,
                 ) as Prisma.InputJsonValue,
-                customerName: nextCollected.customerName ?? thread.customerName,
+                customerName: nextCollected.customerName ?? latestThread.customerName,
                 status: "quoted",
               },
             });
@@ -309,41 +364,40 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               ? `Saved: ${JSON.stringify(nextCollected)}. Still missing: ${missing.join(", ")}.`
               : `Saved complete details: ${JSON.stringify(nextCollected)}`;
           } else if (tool.name === "create_checkout_link") {
-            const latest = await prisma.cartBookingThread.findUnique({ where: { id: thread.id } });
+            const latest = await prisma.cartBookingThread.findUnique({ where: { id: latestThread.id } });
             const c = {
               ...nextCollected,
-              ...(customerFacingCollected(latest?.collected ?? thread.collected) as Collected),
+              ...(customerFacingCollected(latest?.collected ?? latestThread.collected) as Collected),
             };
-            const missing = missingCartBookingFields(c);
-            if (missing.length) {
-              resultText = `Missing details. Need ${missing.join(", ")} before creating the invoice and checkout link.`;
+            const fulfilled = await fulfillCartBookingCheckout({
+              phone,
+              fromNumber: evt.toNumber,
+              details: c,
+            });
+            resultText = fulfilled.ok ? fulfilled.reply : fulfilled.error;
+          } else if (tool.name === "send_booking_flow") {
+            if (!isCartBookingFlowConfigured()) {
+              resultText =
+                "WhatsApp cart booking Flow is not configured. Continue the consultative conversation and collect details in chat.";
             } else {
-              const checkout = await createCartCheckoutLink({
-                phone,
-                customerName: c.customerName,
-                eventDate: c.eventDate,
-                eventTime: c.eventTime,
-                location: c.location,
-                cupSize: c.cupSize!,
-                cups: c.cups!,
-                packageNotes: c.packageNotes,
-              });
-              const pdfSent = await sendInvoicePdf({
+              const sent = await sendCartBookingFlowMessage({
                 to: phone,
                 from: evt.toNumber,
-                bookingId: checkout.bookingId,
-                caption: cartInvoiceCaption({
-                  invoiceNumber: checkout.invoiceNumber,
-                  paymentMode: checkout.paymentMode,
-                  amountDueNowRm: checkout.amountDueNowRm,
-                }),
+                replyToWaId: evt.waMessageId,
               });
-              const payLine =
-                checkout.paymentMode === "deposit"
-                  ? `Checkout link for RM ${checkout.amountDueNowRm.toFixed(2)} deposit: ${checkout.checkoutUrl}. Remaining balance RM ${checkout.remainingBalanceRm.toFixed(2)} is due 1 week (7 days) before the event.`
-                  : `Checkout link for full payment RM ${checkout.amountDueNowRm.toFixed(2)}: ${checkout.checkoutUrl}. This event is within 7 days, so full payment is required upfront.`;
-              resultText = `${payLine} Invoice ${checkout.invoiceNumber} PDF ${pdfSent ? "sent" : "could not be sent, share the payment link anyway"}.`;
+              resultText = sent.ok
+                ? "Booking Flow sent with the Book Coffee Cart button."
+                : sent.error || "Could not send the booking Flow.";
             }
+          } else if (tool.name === "request_venue_location") {
+            const sent = await sendCartLocationRequest({
+              to: phone,
+              from: evt.toNumber,
+              replyToWaId: evt.waMessageId,
+            });
+            resultText = sent.ok
+              ? "Native Send location button sent. The customer can drop a pin or type the venue address."
+              : sent.error || "Could not send the location request.";
           } else {
             resultText = "Unknown tool";
           }

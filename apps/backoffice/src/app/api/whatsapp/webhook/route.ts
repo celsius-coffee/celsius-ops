@@ -73,7 +73,16 @@ export async function POST(request: NextRequest) {
       const value = change.value ?? {};
       const businessNumber = value.metadata?.display_phone_number ?? "";
       for (const msg of value.messages ?? []) {
-        const body = msg.text?.body ?? msg.image?.caption ?? msg.document?.caption ?? null;
+        const body =
+          msg.text?.body ??
+          msg.image?.caption ??
+          msg.document?.caption ??
+          (msg.type === "location"
+            ? [msg.location?.name, msg.location?.address, msg.location?.latitude, msg.location?.longitude]
+                .filter((v) => v != null && v !== "")
+                .join(" ")
+            : null) ??
+          (msg.interactive?.type === "nfm_reply" ? msg.interactive.nfm_reply?.response_json ?? "[Flow submitted]" : null);
         console.log(
           `[whatsapp:webhook] inbound from=${msg.from} type=${msg.type} text=${JSON.stringify(body ?? `<${msg.type}>`)}`,
         );
@@ -138,6 +147,11 @@ interface WhatsAppWebhookPayload {
           text?: { body?: string };
           image?: { id?: string; caption?: string; mime_type?: string };
           document?: { id?: string; caption?: string; filename?: string; mime_type?: string };
+          location?: { latitude?: number; longitude?: number; name?: string; address?: string };
+          interactive?: {
+            type?: string;
+            nfm_reply?: { name?: string; body?: string; response_json?: string };
+          };
         }>;
         statuses?: Array<{
           id: string;

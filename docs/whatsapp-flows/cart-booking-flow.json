@@ -1,0 +1,167 @@
+{
+  "version": "7.3",
+  "routing_model": {
+    "BOOKING": ["VENUE"],
+    "VENUE": []
+  },
+  "screens": [
+    {
+      "id": "BOOKING",
+      "title": "Coffee cart booking",
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Book a Celsius coffee cart"
+          },
+          {
+            "type": "TextBody",
+            "text": "Pick the event date, start time, cup size, and package. Prices stay locked. The RM 300 event charge is added on the invoice."
+          },
+          {
+            "type": "DatePicker",
+            "name": "event_date",
+            "label": "Event date",
+            "required": true,
+            "helper-text": "Malaysia date of the event"
+          },
+          {
+            "type": "Dropdown",
+            "name": "start_time",
+            "label": "Start time",
+            "required": true,
+            "data-source": [
+              { "id": "08:00", "title": "8:00 AM" },
+              { "id": "09:00", "title": "9:00 AM" },
+              { "id": "10:00", "title": "10:00 AM" },
+              { "id": "11:00", "title": "11:00 AM" },
+              { "id": "12:00", "title": "12:00 PM" },
+              { "id": "13:00", "title": "1:00 PM" },
+              { "id": "14:00", "title": "2:00 PM" },
+              { "id": "15:00", "title": "3:00 PM" },
+              { "id": "16:00", "title": "4:00 PM" },
+              { "id": "17:00", "title": "5:00 PM" },
+              { "id": "18:00", "title": "6:00 PM" },
+              { "id": "19:00", "title": "7:00 PM" },
+              { "id": "20:00", "title": "8:00 PM" }
+            ]
+          },
+          {
+            "type": "Dropdown",
+            "name": "duration",
+            "label": "Duration",
+            "required": true,
+            "data-source": [
+              { "id": "2 hours", "title": "2 hours" },
+              { "id": "3 hours", "title": "3 hours" },
+              { "id": "4 hours", "title": "4 hours" },
+              { "id": "5 hours", "title": "5 hours" }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "cup_size",
+            "label": "Cup size",
+            "required": true,
+            "data-source": [
+              {
+                "id": "7oz",
+                "title": "7 oz",
+                "description": "RM 7.90 / 6.90 / 5.90 per cup"
+              },
+              {
+                "id": "13oz",
+                "title": "13 oz",
+                "description": "RM 11.80 per cup"
+              }
+            ]
+          },
+          {
+            "type": "Dropdown",
+            "name": "cups",
+            "label": "Cup quantity",
+            "required": true,
+            "data-source": [
+              { "id": "100", "title": "100 cups" },
+              { "id": "200", "title": "200 cups" },
+              { "id": "300", "title": "300 cups" }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "customer_name",
+            "label": "Full name",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "navigate",
+              "next": {
+                "type": "screen",
+                "name": "VENUE"
+              },
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "VENUE",
+      "title": "Venue and notes",
+      "terminal": true,
+      "success": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Event venue"
+          },
+          {
+            "type": "TextBody",
+            "text": "WhatsApp Flows cannot drop a map pin. After you submit, Celsius will send a Send location button. You can also type the venue address here."
+          },
+          {
+            "type": "TextInput",
+            "name": "venue_address",
+            "label": "Venue address",
+            "required": false,
+            "input-type": "text",
+            "helper-text": "Optional if you will share a pin"
+          },
+          {
+            "type": "TextArea",
+            "name": "notes",
+            "label": "Notes",
+            "required": false,
+            "helper-text": "Drinks, setup, or access notes"
+          },
+          {
+            "type": "Footer",
+            "label": "Submit booking",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "customer_name": "${screen.BOOKING.form.customer_name}",
+                "event_date": "${screen.BOOKING.form.event_date}",
+                "start_time": "${screen.BOOKING.form.start_time}",
+                "duration": "${screen.BOOKING.form.duration}",
+                "cup_size": "${screen.BOOKING.form.cup_size}",
+                "cups": "${screen.BOOKING.form.cups}",
+                "venue_address": "${form.venue_address}",
+                "notes": "${form.notes}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

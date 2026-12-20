@@ -94,10 +94,36 @@ export {
   sendWhatsAppCloudTemplate,
   sendWhatsAppCloudDocument,
   sendWhatsAppCloudPdf,
+  sendWhatsAppCloudFlow,
+  sendWhatsAppCloudLocationRequest,
+  buildWhatsAppCloudFlowPayload,
+  buildWhatsAppCloudLocationRequestPayload,
   uploadWhatsAppCloudMedia,
   describeWhatsAppSendError,
 } from "./whatsapp-cloud";
 export type { WhatsAppCloudSendResult } from "./whatsapp-cloud";
+export {
+  CART_BOOKING_FLOW_CTA,
+  CART_BOOKING_FLOW_SCREEN,
+  CART_BOOKING_FLOW_VERSION,
+  CART_BOOKING_FLOW_JSON,
+  CART_BOOKING_FLOW_MESSAGE_BODY,
+  CART_LOCATION_REQUEST_BODY,
+  CART_FLOW_CUP_QUANTITIES,
+  cartBookingFlowId,
+  isCartBookingFlowConfigured,
+  formatCartVenueLocation,
+  formatCartVenueText,
+  parseCartCupSize,
+  parseCartFlowCups,
+  parseCartBookingFlowResponse,
+  cartFlowSummary,
+} from "./cart-booking-flow";
+export type {
+  CartVenuePin,
+  FormattedCartVenue,
+  ParsedCartBookingFlow,
+} from "./cart-booking-flow";
 // Cart invoice PDF uses pdf-lib. Import from
 // `@celsius/shared/src/cart-booking-invoice` in server code only, never the barrel.
 export { checkCsrf } from "./csrf";

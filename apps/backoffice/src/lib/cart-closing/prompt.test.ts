@@ -19,6 +19,9 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).toContain("RM 5.90");
     expect(CART_CLOSING_SYSTEM).toContain("RM 11.80");
     expect(CART_CLOSING_SYSTEM).toContain("Do not imitate any specific person");
+    expect(CART_CLOSING_SYSTEM).toContain("send_booking_flow");
+    expect(CART_CLOSING_SYSTEM).toContain("request_venue_location");
+    expect(CART_CLOSING_SYSTEM).toContain("Send location");
     expect(CART_CLOSING_SYSTEM).not.toMatch(/Ammar/i);
   });
 
