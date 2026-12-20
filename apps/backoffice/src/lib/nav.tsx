@@ -458,6 +458,7 @@ export const NAV_SECTIONS: NavSection[] = [
         items: [
           // Incidents, messages and reminders.
           { label: "What happened", href: "/ops/chat-inbox", icon: <MessageSquare className={ICON_SIZE} />, moduleKey: "ops:chat-inbox" },
+          { label: "Cart WhatsApp", href: "/ops/cart-inbox", icon: <MessageCircle className={ICON_SIZE} />, moduleKey: "ops:cart-inbox" },
         ],
       },
       {

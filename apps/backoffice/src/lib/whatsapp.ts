@@ -104,10 +104,19 @@ async function postMessage(body: Record<string, unknown>): Promise<WhatsAppSendR
   });
   const json = (await res.json().catch(() => ({}))) as {
     messages?: Array<{ id: string }>;
-    error?: { message?: string };
+    error?: { message?: string; code?: number };
   };
   if (!res.ok) {
-    return { ok: false, status: res.status, error: json.error?.message || `HTTP ${res.status}` };
+    const code = json.error?.code;
+    const raw = json.error?.message || `HTTP ${res.status}`;
+    let error = raw;
+    if (res.status === 401 || res.status === 403) {
+      error = `WhatsApp token or permission missing (${raw}). Check WHATSAPP_ACCESS_TOKEN has whatsapp_business_messaging.`;
+    } else if (code === 131047 || /24.?hour|re-engagement/i.test(raw)) {
+      error =
+        "Outside the 24-hour WhatsApp reply window. The recipient needs to message again before a free-form reply can be delivered.";
+    }
+    return { ok: false, status: res.status, error };
   }
   return { ok: true, status: res.status, messageId: json.messages?.[0]?.id };
 }

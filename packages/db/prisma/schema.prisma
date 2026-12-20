@@ -2390,3 +2390,54 @@ model WhatsAppMessage {
   @@index([supplierId])
   @@index([timestamp])
 }
+
+/// WhatsApp coffee-cart / catering conversation. One row per customer phone.
+/// aiPaused is set when a human replies from the cart inbox; resume is a toggle.
+model CartBookingThread {
+  id            String   @id @default(uuid())
+  phone         String   @unique
+  customerName  String?
+  aiPaused      Boolean  @default(false)
+  lastInboundAt DateTime?
+  collected     Json     @default("{}")
+  status        String   @default("open") // open | quoted | awaiting_deposit | booked | closed
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  bookings      CartBooking[]
+
+  @@index([updatedAt])
+  @@index([aiPaused])
+}
+
+/// Coffee-cart booking locked by a flat RM 100 Stripe Checkout deposit.
+model CartBooking {
+  id                     String    @id @default(uuid())
+  threadId               String
+  thread                 CartBookingThread @relation(fields: [threadId], references: [id])
+  phone                  String
+  customerName           String?
+  eventDate              String?
+  eventTime              String?
+  location               String?
+  cupSize                String?
+  cups                   Int?
+  packageNotes           String?
+  perCupRm               Decimal?  @db.Decimal(10, 2)
+  drinksRm               Decimal?  @db.Decimal(10, 2)
+  eventChargeRm          Decimal   @default(300) @db.Decimal(10, 2)
+  totalRm                Decimal?  @db.Decimal(10, 2)
+  depositRm              Decimal   @default(100) @db.Decimal(10, 2)
+  stripeCheckoutSessionId String?  @unique
+  stripePaymentIntentId  String?
+  checkoutUrl            String?
+  status                 String    @default("quoted") // quoted | awaiting_deposit | paid | cancelled
+  paidAt                 DateTime?
+  syafiqNotifiedAt       DateTime?
+  customerNotifiedAt     DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([phone])
+  @@index([status])
+  @@index([threadId])
+}

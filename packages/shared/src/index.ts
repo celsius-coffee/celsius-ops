@@ -28,6 +28,22 @@ export { checkRateLimit, RATE_LIMITS } from "./rate-limit";
 export type { RateLimitConfig } from "./rate-limit";
 export { checkCronAuth } from "./cron-auth";
 export type { CronAuthResult } from "./cron-auth";
+export {
+  CART_DEPOSIT_RM,
+  CART_EVENT_CHARGE_RM,
+  CART_13OZ_PER_CUP_RM,
+  quoteCartBooking,
+  formatCartQuote,
+  sevenOzRate,
+} from "./cart-booking-pricing";
+export type { CartCupSize, CartQuote } from "./cart-booking-pricing";
+export {
+  isWhatsAppCloudConfigured,
+  sendWhatsAppCloudText,
+  sendWhatsAppCloudTemplate,
+  describeWhatsAppSendError,
+} from "./whatsapp-cloud";
+export type { WhatsAppCloudSendResult } from "./whatsapp-cloud";
 export { checkCsrf } from "./csrf";
 export type { CsrfOptions } from "./csrf";
 export { applySecurityHeaders, buildCsp } from "./security-headers";

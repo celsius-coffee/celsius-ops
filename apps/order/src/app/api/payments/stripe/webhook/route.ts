@@ -6,6 +6,10 @@ import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { applyOrderV2Hooks } from "@/lib/loyalty/v2";
 import { notifyOrderPreparing } from "@/lib/push/templates";
 import { shouldHoldForScheduled } from "@/lib/revenue-monster/order-status";
+import {
+  confirmCartBookingFromPaymentIntent,
+  confirmCartBookingPayment,
+} from "@/lib/cart-bookings";
 
 export const preferredRegion = "iad1";
 
@@ -30,8 +34,20 @@ export async function POST(request: NextRequest) {
 
   const supabase = getSupabaseAdmin();
 
+  if (event.type === "checkout.session.completed") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    if (session.metadata?.kind === "cart_booking") {
+      await confirmCartBookingPayment(session);
+      return NextResponse.json({ received: true });
+    }
+  }
+
   if (event.type === "payment_intent.succeeded") {
     const intent  = event.data.object as Stripe.PaymentIntent;
+    if (intent.metadata?.kind === "cart_booking") {
+      await confirmCartBookingFromPaymentIntent(intent);
+      return NextResponse.json({ received: true });
+    }
     const orderId = intent.metadata?.orderId;
     if (orderId) {
       // Peek for pickup_at + outlet prep_time so we can hold the row
