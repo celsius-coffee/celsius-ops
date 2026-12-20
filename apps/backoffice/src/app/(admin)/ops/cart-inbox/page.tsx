@@ -13,6 +13,7 @@ type Thread = {
   customerName: string | null;
   aiPaused: boolean;
   status: string;
+  testMode?: boolean;
   lastBody: string;
   lastDirection: "IN" | "OUT";
   lastAt: string;
@@ -25,6 +26,7 @@ type ThreadDetail = {
   customerName: string | null;
   aiPaused: boolean;
   status: string;
+  testMode?: boolean;
   windowOpen: boolean;
   bookings: Array<{
     id: string;
@@ -178,6 +180,11 @@ export default function CartInboxPage() {
                       ) : (
                         <Badge className="bg-info-soft text-[10px] text-info-text">AI on</Badge>
                       )}
+                      {t.testMode && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          TEST
+                        </Badge>
+                      )}
                       {t.bookingStatus && (
                         <Badge variant="secondary" className="text-[10px]">
                           {t.bookingStatus}
@@ -209,7 +216,10 @@ export default function CartInboxPage() {
                   <div className="truncate text-sm font-medium text-text">
                     {detail.customerName || `+${detail.phone}`}
                   </div>
-                  <div className="text-[11px] text-text-3">+{detail.phone}</div>
+                  <div className="text-[11px] text-text-3">
+                    +{detail.phone}
+                    {detail.testMode ? " · TEST" : ""}
+                  </div>
                 </div>
                 <div className="ml-auto flex items-center gap-2">
                   {detail.aiPaused ? (
