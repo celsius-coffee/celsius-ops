@@ -8,6 +8,10 @@ import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { checkCronAuth } from "@celsius/shared";
 import { isIpay88Checkout, queryOrderCheckout } from "@/lib/payments/checkout-query";
 import { markRmOrderPaid, markRmOrderFailed } from "@/lib/revenue-monster/order-status";
+import {
+  lookupConnectedAccountId,
+  stripeAccountRequestOptions,
+} from "@/lib/payments/stripe-connect";
 
 // Finds "pending" orders between 45s and 55 minutes old and reconciles them
 // against Stripe (and Revenue Monster) — covers wallet/card confirms where the
@@ -157,10 +161,14 @@ async function runReconcile(): Promise<NextResponse> {
       }
 
       // Stripe indexes metadata for search within a few seconds of intent creation.
-      const search = await stripe.paymentIntents.search({
-        query: `metadata['orderId']:'${order.id}'`,
-        limit: 1,
-      });
+      const stripeAccountId = await lookupConnectedAccountId(supabase, order.store_id);
+      const search = await stripe.paymentIntents.search(
+        {
+          query: `metadata['orderId']:'${order.id}'`,
+          limit: 1,
+        },
+        stripeAccountRequestOptions(stripeAccountId),
+      );
       const intent = search.data[0];
 
       if (!intent) {

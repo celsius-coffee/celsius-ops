@@ -19,6 +19,10 @@ import { fetchValidTableLabels } from "@/lib/table-layout";
 import { resolveOrderReward } from "@celsius/shared";
 import { reconcileNonStackTier } from "@/lib/loyalty/non-stack-tier";
 import { canonicalPhone } from "@/lib/phone";
+import {
+  lookupConnectedAccountId,
+  stripeAccountHeaders,
+} from "@/lib/payments/stripe-connect";
 
 function generateOrderNumber(): string {
   return `C-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 100).toString().padStart(2, '0')}`;
@@ -133,7 +137,7 @@ export async function POST(request: NextRequest) {
     {
       const { data: outletRow } = await supabase
         .from("outlet_settings")
-        .select("store_id, is_active, is_open")
+        .select("store_id, is_active, is_open, stripe_account_id, stripe_onboarded")
         .eq("store_id", storeId)
         .maybeSingle();
       if (!outletRow || outletRow.is_active === false) {
@@ -632,11 +636,13 @@ export async function POST(request: NextRequest) {
       });
       stripeMethodTypes.forEach((m) => params.append("payment_method_types[]", m));
 
+      const stripeAccountId = await lookupConnectedAccountId(supabase, storeId);
       const intentRes = await fetch("https://api.stripe.com/v1/payment_intents", {
         method:  "POST",
         headers: {
           "Authorization": `Bearer ${key}`,
           "Content-Type":  "application/x-www-form-urlencoded",
+          ...stripeAccountHeaders(stripeAccountId),
         },
         body: params,
       });
@@ -653,6 +659,7 @@ export async function POST(request: NextRequest) {
         orderNumber:  order.order_number,
         totalSen,
         clientSecret: intentData.client_secret,
+        stripeAccountId,
       });
     }
 

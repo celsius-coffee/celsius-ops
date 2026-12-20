@@ -16,6 +16,7 @@ export function register() {
     recommended: [
       "SENTRY_DSN",
       "STRIPE_WEBHOOK_SECRET",
+      "STRIPE_CONNECT_WEBHOOK_SECRET",
       "CRON_SECRET",
       "NEXT_PUBLIC_VAPID_PUBLIC_KEY",
       "VAPID_PRIVATE_KEY",
