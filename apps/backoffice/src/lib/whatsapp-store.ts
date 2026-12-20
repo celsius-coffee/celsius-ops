@@ -69,8 +69,16 @@ export async function recordInboundMessage(rec: InboundRecord): Promise<boolean>
     // P2002 = duplicate wamid (re-delivery) → not new. Any OTHER write error → fail-open
     // (treat as new so a transient DB error doesn't silently drop the message). Never throws.
     const dup = (e as { code?: string }).code === "P2002";
-    if (!dup) console.warn(`[whatsapp:store] inbound persist skipped: ${e instanceof Error ? e.message : e}`);
-    return !dup;
+    if (dup) return false;
+    if (rec.waMessageId) {
+      const existing = await prisma.whatsAppMessage.findUnique({
+        where: { waMessageId: rec.waMessageId },
+        select: { id: true },
+      });
+      if (existing) return false;
+    }
+    console.warn(`[whatsapp:store] inbound persist skipped: ${e instanceof Error ? e.message : e}`);
+    return true;
   }
 }
 

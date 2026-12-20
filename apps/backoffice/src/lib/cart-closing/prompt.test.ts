@@ -38,7 +38,8 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).toContain("13 Jan 2027");
     expect(CART_CLOSING_SYSTEM).toContain("send_booking_flow");
     expect(CART_CLOSING_SYSTEM).toContain("request_venue_location");
-    expect(CART_CLOSING_SYSTEM).toContain("send_cart_photo");
+    expect(CART_CLOSING_SYSTEM).toContain("Never send a cart photo or poster");
+    expect(CART_CLOSING_SYSTEM).not.toContain("send_cart_photo");
     expect(CART_CLOSING_SYSTEM).toContain("Send location");
     expect(CART_CLOSING_SYSTEM).not.toMatch(/Ammar/i);
     expect(CART_CLOSING_SYSTEM).not.toContain("Would 200 cups of 7 oz fit your crowd?");

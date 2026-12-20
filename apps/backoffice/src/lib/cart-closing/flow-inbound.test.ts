@@ -78,7 +78,7 @@ describe("cart booking Flow nfm_reply and location pin", () => {
     delete process.env.WHATSAPP_CART_BOOKING_FLOW_ID;
   });
 
-  it("creates checkout from a Flow reply when the venue is already typed, using server pricing", async () => {
+  it("sends the server quotation immediately when the Flow is submitted", async () => {
     const result = await handleCartBookingFlowReply({
       threadId: "thread-1",
       phone: "60123456789",
@@ -89,26 +89,22 @@ describe("cart booking Flow nfm_reply and location pin", () => {
         customer_name: "Aina Rahman",
         event_date: "2026-12-27",
         start_time: "14:00",
-        duration: "3 hours",
+        event_types: "wedding",
         cup_size: "7oz",
-        cups: "200",
-        venue_address: "Dewan Serbaguna Shah Alam",
-        notes: "none",
+        estimated_cups: "200",
         totalRm: 12,
       }),
     });
 
-    expect(checkout).toHaveBeenCalledWith(
-      expect.objectContaining({
-        cupSize: "7oz",
-        cups: 200,
-        eventDate: "2026-12-27",
-        location: "Dewan Serbaguna Shah Alam",
-      }),
-    );
-    expect(result.reply).toContain("RM 100.00 deposit");
+    expect(checkout).not.toHaveBeenCalled();
+    expect(result.reply).toContain("Quotation");
+    expect(result.reply).toContain("RM 100 deposit locks the date today.");
+    expect(result.reply).toContain("\n\n");
     expect(result.reply).not.toContain("RM 12");
-    expect(result.sendLocationRequest).toBe(false);
+    expect(result.reply).not.toContain("—");
+    expect(result.reply.toLowerCase()).not.toContain("halal-friendly");
+    expect(result.sendLocationRequest).toBe(true);
+    expect(locationSend).toHaveBeenCalled();
   });
 
   it("sends the native Send location button when the Flow has no venue", async () => {
@@ -209,7 +205,7 @@ describe("cart booking Flow nfm_reply and location pin", () => {
       expect.objectContaining({
         flowId: "flow-123",
         cta: "Book Coffee Cart",
-        screen: "BOOKING",
+        screen: "DETAILS",
       }),
     );
   });

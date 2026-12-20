@@ -143,6 +143,17 @@ describe("WhatsApp cart closing test mode routing", () => {
     seq = 0;
   });
 
+  it("does not route a Meta retry of the same inbound to the closing agent", async () => {
+    await routeInboundWhatsAppMessage({
+      msg: { from: CUSTOMER_PHONE, id: "wamid.retry", type: "text", text: { body: "Hi" } },
+      businessNumber: BUSINESS,
+      mediaUrl: null,
+      isNewInbound: false,
+      body: "Hi",
+    });
+    expect(closing).not.toHaveBeenCalled();
+  });
+
   it("lets an internal owner enter test mode with /test and then routes Hi and a booking ask to the closing agent", async () => {
     await inbound(OWNER_PHONE, "/test");
 
