@@ -3329,6 +3329,10 @@ _Format: `YYYY-MM-DD — <symptom> — <evidence> — <hypothesis/fix> — <bloc
 
 ## Resume pointer
 
+- 2026-12-20 — **Cart bookings schema is live.** After the KNOWN_UNAPPLIED
+  cleanup PR merges: confirm Stripe sends `checkout.session.completed` to the
+  order webhook, then run a live RM 100 test booking.
+
 - 2026-12-04 — **iPay88 TNG: waiting on NTT DATA** (whitelist of the 3 callback/webhook
   paths on all 3 merchants + risk approval; the owner sends the onboarding PDF). Before
   re-enabling TNG: compare the API Reference screenshots against
