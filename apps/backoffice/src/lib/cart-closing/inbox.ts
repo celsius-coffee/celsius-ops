@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { isCartTestThread } from "./test-mode";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 
 export async function listCartThreads(now = new Date()) {
@@ -23,6 +24,7 @@ export async function listCartThreads(now = new Date()) {
       customerName: t.customerName,
       aiPaused: t.aiPaused,
       status: t.status,
+      testMode: isCartTestThread(t),
       lastBody: last?.body ?? "",
       lastDirection: last?.direction === "inbound" ? "IN" : "OUT",
       lastAt: (last?.timestamp ?? t.updatedAt).toISOString(),
@@ -63,6 +65,7 @@ export async function getCartThread(phoneRaw: string, now = new Date()) {
     customerName: thread.customerName,
     aiPaused: thread.aiPaused,
     status: thread.status,
+    testMode: isCartTestThread(thread),
     collected: thread.collected,
     windowOpen: await isCartWindowOpen(phone, now),
     bookings: thread.bookings.map((b) => ({

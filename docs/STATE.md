@@ -11,6 +11,16 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **Cart closing agent internal test mode (PR, not merged).**
+  ACTIVE OWNER/ADMIN WhatsApp numbers can send `/test` or `/test-closing` on
+  +60 11-5459 5369 to open a marked `CartBookingThread` (`collected.testMode`,
+  `customerName=TEST`). Later messages, including `Hi`, go through the customer
+  closing agent instead of ops-intake. `/ops` or `/exit` closes the test thread
+  and restores internal routing. No schema change. External customer routing is
+  unchanged. Resume: merge after owner review, then Ammar tests from
+  +60 10-933 5369. A live checkout during the test is a real RM 100 Stripe
+  deposit.
+
 - 2026-12-20 — **Procurement-loop watchdog owner WhatsApp cut.** `runLoopWatchdog`
   still runs on `/api/cron/procurement-loop` (invoice/receiving chases, cold-prompt
   reprompts, consumption, weekly pars unchanged) and still computes/logs findings
