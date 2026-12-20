@@ -11,7 +11,16 @@ current month.
 
 ## Verified facts
 
-- 2026-12-20 — **WhatsApp coffee-cart closing agent (PR, not merged).** Customer
+- 2026-12-20 — **`20261220_120000_cart_bookings` is applied** on production
+  Supabase `celsius-ops` as migration `20261220104610`. Read back:
+  `CartBookingThread` and `CartBooking` exist with the expected columns and
+  indexes; RLS is on; both tables have 0 rows. Removed from
+  `KNOWN_UNAPPLIED.json`. `npm run check:migrations` reports the migration
+  applied (7 objects) and exits 0. Resume: confirm Stripe
+  `checkout.session.completed` on the order webhook, then a live RM 100 test
+  booking.
+
+- 2026-12-20 — **WhatsApp coffee-cart closing agent (#1303 merged).** Customer
   chats on +60 11-5459 5369 go through the existing backoffice webhook
   `/api/whatsapp/webhook`. Claude quotes locked cart prices, collects event
   details, and sends a Stripe Checkout link. Deposit is a **flat RM 100**.
@@ -21,10 +30,10 @@ current month.
   `POST /api/bookings/checkout` (CRON_SECRET). Syafiq (`+60 11-3750 6488`) is
   WhatsApp-notified **only after Stripe payment is confirmed**. Human inbox:
   Office › Cart WhatsApp (`/ops/cart-inbox`); a manual reply pauses AI, with a
-  Resume AI toggle. Migration `20261220_120000_cart_bookings` is **NOT applied**
-  (KNOWN_UNAPPLIED). Stripe dashboard must also send `checkout.session.completed`
-  to the existing order webhook. Resume: apply migration after owner approval,
-  confirm Stripe event subscription, then a live RM 100 test booking.
+  Resume AI toggle. Migration `20261220_120000_cart_bookings` is applied
+  (`20261220104610`). Stripe dashboard must also send `checkout.session.completed`
+  to the existing order webhook. Resume: confirm Stripe event subscription,
+  then a live RM 100 test booking.
 
 - 2026-12-04 (b) — **#1269 MERGED (squash `f0f18f2`) and live** on
   order.celsiuscoffee.com (Vercel prod READY, no runtime errors). The owner then
