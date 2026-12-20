@@ -11,6 +11,21 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **WhatsApp coffee-cart closing agent (PR, not merged).** Customer
+  chats on +60 11-5459 5369 go through the existing backoffice webhook
+  `/api/whatsapp/webhook`. Claude quotes locked cart prices, collects event
+  details, and sends a Stripe Checkout link. Deposit is a **flat RM 100**.
+  There was **no existing Stripe bookings API** in this repo. Checkout reuses
+  the order app's `STRIPE_SECRET_KEY`; payment confirmation hooks the existing
+  order webhook `POST /api/payments/stripe/webhook`. New checkout route:
+  `POST /api/bookings/checkout` (CRON_SECRET). Syafiq (`+60 11-3750 6488`) is
+  WhatsApp-notified **only after Stripe payment is confirmed**. Human inbox:
+  Office › Cart WhatsApp (`/ops/cart-inbox`); a manual reply pauses AI, with a
+  Resume AI toggle. Migration `20261220_120000_cart_bookings` is **NOT applied**
+  (KNOWN_UNAPPLIED). Stripe dashboard must also send `checkout.session.completed`
+  to the existing order webhook. Resume: apply migration after owner approval,
+  confirm Stripe event subscription, then a live RM 100 test booking.
+
 - 2026-12-04 (b) — **#1269 MERGED (squash `f0f18f2`) and live** on
   order.celsiuscoffee.com (Vercel prod READY, no runtime errors). The owner then
   reported the *native* app still "regressing to the old Orders page". Findings:

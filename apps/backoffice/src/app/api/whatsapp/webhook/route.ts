@@ -35,6 +35,7 @@ import { handleStaffLoopReply } from "@/lib/hr/pt-loop/inbound";
 import { handleSupplierMessage } from "@/lib/inventory/agents/supplier-chat-agent";
 import { sendPendingPurchaseOrders } from "@/lib/inventory/procurement-po-send";
 import { captureSupplierDocument } from "@/lib/inventory/agents/invoice-capture";
+import { handleCartClosingInbound } from "@/lib/cart-closing/agent";
 
 // GET — webhook verification handshake.
 export async function GET(request: NextRequest) {
@@ -249,6 +250,25 @@ export async function POST(request: NextRequest) {
         // deduped, never throws.
         if (isNewInbound && !fromInternal && !fromStaff) {
           await sendPendingPurchaseOrders(msg.from);
+        }
+        // 5) Coffee-cart / catering closing agent for customer numbers that
+        // were not consumed by staff, HR, ops, or supplier flows. Internally
+        // guarded (kill switch, AI pause, 24h window) and never throws.
+        if (
+          isNewInbound &&
+          !consumedByHrConfirm &&
+          !fromInternal &&
+          !consumedByLoop &&
+          !fromStaff &&
+          msg.type === "text"
+        ) {
+          await handleCartClosingInbound({
+            fromNumber: msg.from,
+            toNumber: businessNumber,
+            text: body ?? "",
+            waMessageId: msg.id,
+            type: msg.type,
+          });
         }
       }
       for (const status of value.statuses ?? []) {
