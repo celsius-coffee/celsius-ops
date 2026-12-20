@@ -12,6 +12,8 @@ import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
+  CART_CLOSING_FALLBACK_REPLY,
+  cartInvoiceCaption,
   describeWhatsAppSendError,
   formatCartQuote,
   missingCartBookingFields,
@@ -20,6 +22,7 @@ import {
   quoteCartBooking,
   sendWhatsAppCloudPdf,
   sendWhatsAppCloudText,
+  stripCartWhatsAppCopy,
   type CartCupSize,
 } from "@celsius/shared";
 import { createCartCheckoutLink, fetchCartInvoicePdf } from "./checkout";
@@ -28,6 +31,7 @@ import {
   preserveCartTestFlags,
   readCartTestCollected,
 } from "./test-mode";
+import { CART_CLOSING_SYSTEM } from "./prompt";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -46,36 +50,7 @@ function agentEnabled(): boolean {
   return !!process.env.ANTHROPIC_API_KEY;
 }
 
-function stripEmDash(text: string): string {
-  return text.replace(/\u2014/g, ",").replace(/\u2013/g, "-");
-}
-
-const SYSTEM = `You are the Celsius Coffee cart and catering closer on WhatsApp (+60 11-5459 5369).
-Speak like a warm Malaysian teammate. Mix casual BM and English the way the customer does. Keep replies short. No corporate phrasing. Never use em-dashes.
-
-You handle coffee cart / catering enquiries end to end:
-- Answer questions about the cart, cups, and packages.
-- Quote locked prices only. Never invent a discount.
-- Collect ALL of these before quoting a formal package, issuing an invoice, or sending a payment link:
-  customer name, event date (save as YYYY-MM-DD), event time/duration, full venue address, cup size (7 oz / 13 oz), cup quantity/package tier, and menu/setup notes (save "none" if they have none).
-- When those details are in, send the PDF invoice and the Stripe Checkout link to lock the booking.
-
-Locked prices:
-- 7 oz: RM 7.90/cup for 100 cups, RM 6.90/cup for 200 cups, RM 5.90/cup for 300 cups.
-- 13 oz: RM 11.80/cup.
-- Event charge: RM 300 on every booking.
-
-Payment rule (Malaysia time):
-- Event date 7 or more days away: charge a flat RM 100 deposit now. Full balance payment is due 1 week (7 days) before the event.
-- Event date fewer than 7 days away: require full payment upfront (package total + RM 300 event charge). Do not offer the RM 100 deposit.
-- Never offer RM 200 or any other deposit.
-
-Payment terms to state clearly: Full payment due 1 week before event; events within 7 days require full payment upfront.
-
-If the customer asks about something that is not cart or catering, reply briefly and offer to help with a cart booking, or say a teammate can follow up.
-
-Use tools for quotes, saving details, and creating the checkout link. Do not paste a made-up payment link.
-Do not mention Syafiq or internal staff.`;
+const SYSTEM = CART_CLOSING_SYSTEM;
 
 type Collected = {
   customerName?: string;
@@ -109,7 +84,7 @@ async function sendCustomerReply(opts: {
   replyToWaId?: string;
   raw?: unknown;
 }) {
-  const body = stripEmDash(opts.text).trim();
+  const body = stripCartWhatsAppCopy(opts.text);
   if (!body) return;
   const result = await sendWhatsAppCloudText(opts.to, body, {
     replyToWaId: opts.replyToWaId,
@@ -141,7 +116,12 @@ async function sendInvoicePdf(opts: {
 }) {
   try {
     const invoice = await fetchCartInvoicePdf(opts.bookingId);
-    const result = await sendWhatsAppCloudPdf(opts.to, invoice.bytes, invoice.filename, opts.caption);
+    const result = await sendWhatsAppCloudPdf(
+      opts.to,
+      invoice.bytes,
+      invoice.filename,
+      stripCartWhatsAppCopy(opts.caption),
+    );
     await recordOutboundMessage({
       waMessageId: result.messageId,
       fromNumber: opts.from,
@@ -352,10 +332,11 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 to: phone,
                 from: evt.toNumber,
                 bookingId: checkout.bookingId,
-                caption:
-                  checkout.paymentMode === "deposit"
-                    ? `Invoice ${checkout.invoiceNumber}. RM 100 deposit due now. Full balance payment is due 1 week (7 days) before the event.`
-                    : `Invoice ${checkout.invoiceNumber}. Full payment of RM ${checkout.amountDueNowRm.toFixed(2)} is due now because the event is within 7 days.`,
+                caption: cartInvoiceCaption({
+                  invoiceNumber: checkout.invoiceNumber,
+                  paymentMode: checkout.paymentMode,
+                  amountDueNowRm: checkout.amountDueNowRm,
+                }),
               });
               const payLine =
                 checkout.paymentMode === "deposit"
@@ -375,14 +356,13 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     }
 
     if (!reply) {
-      reply =
-        "Hi, thanks for messaging Celsius. Nak book coffee cart ke? Share nama, date, time, full venue address, cup size, anggaran cups, and any menu notes, nanti I quote.";
+      reply = CART_CLOSING_FALLBACK_REPLY;
     }
 
     await sendCustomerReply({
       to: phone,
       from: evt.toNumber,
-      text: reply,
+      text: stripCartWhatsAppCopy(reply),
       replyToWaId: evt.waMessageId,
     });
     return true;

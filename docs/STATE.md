@@ -22,7 +22,10 @@ current month.
   from #1307 are unchanged. Migration `20261220_140000_cart_booking_payment_invoice`
   is **not applied** to prod (listed in `KNOWN_UNAPPLIED.json`). Resume: owner reviews
   the PR, apply the SQL, then set optional `CART_BOOKING_BALANCE_TEMPLATE` for
-  reminders outside the 24h window.
+  reminders outside the 24h window. Follow-up on the same PR: zero emojis in
+  closing copy, and a 4-stage consultative sales prompt (qualify, recommend,
+  collect details one step at a time, assumptive close). Customer WhatsApp
+  replies are stripped of emojis before send.
 
 - 2026-12-20 — **Cart closing agent internal test mode (#1307 merged).**
   ACTIVE OWNER/ADMIN WhatsApp numbers can send `/test` or `/test-closing` on

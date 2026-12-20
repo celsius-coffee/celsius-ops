@@ -24,8 +24,13 @@ import {
   CART_STATUS_DEPOSIT_PAID,
   CART_STATUS_PAID_IN_FULL,
   cartAmountPaidRm,
+  cartBalanceReminderMessage,
   cartCheckoutKindFromMetadata,
+  cartDepositPaidMessage,
   cartInvoiceNumber,
+  cartPaidInFullMessage,
+  cartPaidInvoiceCaption,
+  stripCartWhatsAppCopy,
   confirmCartPaymentState,
   describeWhatsAppSendError,
   expectedCartCheckout,
@@ -183,7 +188,12 @@ export async function buildBookingInvoicePdf(
 async function sendInvoicePdf(booking: BookingRow, kind: CartInvoiceKind, caption: string) {
   try {
     const invoice = await buildBookingInvoicePdf(booking, kind);
-    const sent = await sendWhatsAppCloudPdf(booking.phone, invoice.bytes, invoice.filename, caption);
+    const sent = await sendWhatsAppCloudPdf(
+      booking.phone,
+      invoice.bytes,
+      invoice.filename,
+      stripCartWhatsAppCopy(caption),
+    );
     await recordOutbound(
       booking.phone,
       `[PDF] ${invoice.filename}`,
@@ -497,17 +507,18 @@ async function recordOutbound(
 }
 
 async function sendAndRecord(to: string, body: string): Promise<{ ok: boolean; error?: string }> {
-  const result = await sendWhatsAppCloudText(to, body);
-  await recordOutbound(to, body, result.messageId, result.ok ? "sent" : "failed");
+  const clean = stripCartWhatsAppCopy(body);
+  const result = await sendWhatsAppCloudText(to, clean);
+  await recordOutbound(to, clean, result.messageId, result.ok ? "sent" : "failed");
   if (!result.ok) {
     const template =
       process.env.CART_BOOKING_BALANCE_TEMPLATE?.trim() ||
       process.env.CART_BOOKING_NOTIFY_TEMPLATE?.trim();
     if (template && (result.errorCode === 131047 || /24.?hour/i.test(result.error || ""))) {
       const tpl = await sendWhatsAppCloudTemplate(to, template, "en", [
-        { type: "body", parameters: [{ type: "text", text: body.slice(0, 900) }] },
+        { type: "body", parameters: [{ type: "text", text: clean.slice(0, 900) }] },
       ]);
-      await recordOutbound(to, `[template ${template}] ${body}`, tpl.messageId, tpl.ok ? "sent" : "failed");
+      await recordOutbound(to, `[template ${template}] ${clean}`, tpl.messageId, tpl.ok ? "sent" : "failed");
       if (tpl.ok) return { ok: true };
       return { ok: false, error: describeWhatsAppSendError(tpl) };
     }
@@ -600,20 +611,13 @@ export async function confirmCartBookingPayment(session: Stripe.Checkout.Session
   const fresh = (await getBooking(booking.id)) ?? booking;
 
   if (!fresh.customerNotifiedAt || (!decision.alreadySettled && paymentType === "balance")) {
+    const remaining = remainingCartBalanceRm(num(fresh.totalRm), cartAmountPaidRm(fresh));
     const customerMsg = decision.paidInFull
-      ? `Payment received, thank you! Your Celsius coffee cart booking is paid in full.\n\n` +
-        bookingSummary(fresh) +
-        `\n\nWe'll see you at the event.`
-      : `Payment received, thank you! Your Celsius coffee cart booking is locked with the RM 100 deposit.\n\n` +
-        bookingSummary(fresh) +
-        `\n\nFull balance payment is due 1 week (7 days) before the event.`;
+      ? cartPaidInFullMessage({ eventDate: fresh.eventDate, eventTime: fresh.eventTime })
+      : cartDepositPaidMessage({ remainingRm: remaining, eventDate: fresh.eventDate });
     const sent = await sendAndRecord(fresh.phone, customerMsg);
     const invoiceKind: CartInvoiceKind = decision.paidInFull ? "paid_invoice" : "deposit_receipt";
-    await sendInvoicePdf(
-      fresh,
-      invoiceKind,
-      decision.paidInFull ? "Paid invoice for your Celsius coffee cart booking." : "Deposit receipt for your Celsius coffee cart booking.",
-    );
+    await sendInvoicePdf(fresh, invoiceKind, cartPaidInvoiceCaption(decision.paidInFull));
     if (sent.ok) {
       await supabase
         .from("CartBooking")
@@ -695,11 +699,12 @@ export async function runCartBookingBalanceReminders(now = new Date()): Promise<
         kind: "balance",
         unitAmountSen: Math.round(remaining * 100),
       });
-      const body =
-        `Hi${booking.customerName ? ` ${booking.customerName}` : ""}, friendly reminder from Celsius Coffee.\n\n` +
-        `Your coffee cart event is on ${booking.eventDate}. The remaining balance of RM ${remaining.toFixed(2)} is due now (1 week before the event).\n\n` +
-        `Pay here: ${checkout.url}\n\n` +
-        `Invoice ${checkout.invoiceNumber}. Full payment due 1 week before event; events within 7 days require full payment upfront.`;
+      const body = cartBalanceReminderMessage({
+        customerName: booking.customerName,
+        eventDate: booking.eventDate,
+        remainingRm: remaining,
+        checkoutUrl: checkout.url,
+      });
 
       const result = await sendAndRecord(booking.phone, body);
       if (!result.ok) {
@@ -728,7 +733,7 @@ export async function runCartBookingBalanceReminders(now = new Date()): Promise<
       }
 
       const fresh = (await getBooking(booking.id)) ?? booking;
-      await sendInvoicePdf(fresh, "quotation", "Updated invoice: remaining balance due 1 week before the event.");
+      await sendInvoicePdf(fresh, "quotation", "Updated invoice. Remaining balance is due 1 week before the event.");
 
       const stamp = new Date().toISOString();
       await supabase
