@@ -11,6 +11,17 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **Stripe outlet settlement tracker (PR, not merged).** Office
+  `/finance/stripe-settlements` splits pickup-app Stripe orders by `store_id`
+  (MYT periods), caches exact Stripe fees/refunds, and records HQ → Tamarind /
+  Conezion Maybank transfers. `/api/checkout/create-payment-intent` now writes
+  `storeId` on PaymentIntent metadata. Migration
+  `20261220_150000_stripe_outlet_settlements` is **not applied** (listed in
+  `KNOWN_UNAPPLIED.json`). Celsius Office Vercel currently has **no**
+  `STRIPE_SECRET_KEY` — fee sync will 503 until that key is copied from the
+  order project. Resume: owner reviews the PR, apply the SQL, add
+  `STRIPE_SECRET_KEY` to `celsius-backoffice`, then Sync Stripe Fees.
+
 - 2026-12-20 — **WhatsApp cart closer follow-up on PR #1309 (not merged).**
   First enquiry sends `https://celsiuscoffee.com/img/events-hero.jpg`. Event
   menu is exactly Black, Latte, Caramel Latte, Hazelnut Latte, Matcha,

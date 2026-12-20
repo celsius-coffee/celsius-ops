@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     const supabase = getSupabaseAdmin();
     const { data: order, error } = await supabase
       .from("orders")
-      .select("id, order_number, total, payment_method, customer_phone")
+      .select("id, order_number, total, payment_method, customer_phone, store_id")
       .eq("id", orderId)
       .single<{
         id: string;
@@ -52,6 +52,7 @@ export async function POST(request: NextRequest) {
         total: number;
         payment_method: string | null;
         customer_phone: string | null;
+        store_id: string | null;
       }>();
 
     if (error || !order) {
@@ -165,6 +166,7 @@ export async function POST(request: NextRequest) {
       metadata: {
         orderId: order.id,
         orderNumber: order.order_number,
+        storeId: order.store_id ?? "",
         ...(paymentMethod ? { paymentMethod: String(paymentMethod) } : {}),
       },
     });
