@@ -38,6 +38,11 @@ import {
   parseCartEventDate,
   planCartPayment,
   remainingCartBalanceRm,
+  cartDiscountFromStoredTotal,
+  clampCartDiscountRm,
+  cartBrandingFromNotes,
+  parseCartBrandingFlag,
+  withCartBrandingNotes,
   selectCartBalanceReminders,
   sendWhatsAppCloudPdf,
   sendWhatsAppCloudTemplate,
@@ -151,7 +156,11 @@ export async function buildBookingInvoicePdf(
   kind: CartInvoiceKind,
 ): Promise<{ bytes: Uint8Array; filename: string; invoiceNumber: string }> {
   const complete = requireCompleteBooking(booking);
-  const plan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate);
+  const branding = cartBrandingFromNotes(booking.packageNotes);
+  const listedPlan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), 0, branding);
+  const storedTotal = booking.totalRm != null ? num(booking.totalRm) : listedPlan.listedTotalRm;
+  const discountRm = cartDiscountFromStoredTotal(listedPlan.listedTotalRm, storedTotal);
+  const plan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), discountRm, branding);
   const invoiceNumber = booking.invoiceNumber || cartInvoiceNumber(booking.id);
   const paid = cartAmountPaidRm(booking);
   const paymentMode: CartPaymentMode | "balance" =
@@ -170,6 +179,8 @@ export async function buildBookingInvoicePdf(
     perCupRm: plan.quote.perCupRm,
     drinksRm: plan.quote.drinksRm,
     eventChargeRm: plan.quote.eventChargeRm,
+    brandingRm: plan.quote.brandingRm,
+    discountRm: plan.discountRm,
     totalRm: plan.totalRm,
     amountDueNowRm: num(booking.amountDueNowRm, plan.amountDueNowRm),
     amountPaidRm: paid,
@@ -244,6 +255,21 @@ export async function createCartCheckout(input: {
     kind: input.kind === "balance" ? "balance" : undefined,
     totalRm: booking.totalRm != null ? num(booking.totalRm) : undefined,
     amountPaidRm: cartAmountPaidRm(booking) || undefined,
+    discountRm:
+      booking.totalRm != null
+        ? cartDiscountFromStoredTotal(
+            planCartPayment(
+              complete.cupSize,
+              complete.cups,
+              complete.eventDate,
+              new Date(),
+              0,
+              cartBrandingFromNotes(booking.packageNotes),
+            ).listedTotalRm,
+            num(booking.totalRm),
+          )
+        : 0,
+    branding: cartBrandingFromNotes(booking.packageNotes),
   });
 
   if (input.kind !== "balance") {
@@ -369,7 +395,13 @@ export async function createCartDepositCheckout(input: {
   const booking = await getBooking(input.bookingId);
   if (!booking) throw new Error("Booking not found");
   const complete = requireCompleteBooking(booking);
-  const plan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate);
+  const branding = cartBrandingFromNotes(booking.packageNotes);
+  const listedPlan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), 0, branding);
+  const discountRm =
+    booking.totalRm != null
+      ? cartDiscountFromStoredTotal(listedPlan.listedTotalRm, num(booking.totalRm))
+      : 0;
+  const plan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), discountRm, branding);
   const checkout = await createCartCheckout({
     bookingId: input.bookingId,
     paymentMode: plan.mode,
@@ -387,6 +419,8 @@ export async function upsertQuotedBooking(input: {
   cupSize: CartCupSize;
   cups: number;
   packageNotes?: string | null;
+  discountRm?: number | null;
+  branding?: boolean | null;
 }): Promise<{ bookingId: string; threadId: string }> {
   const missing = missingCartBookingFields(input);
   if (missing.length) {
@@ -395,7 +429,19 @@ export async function upsertQuotedBooking(input: {
   const phone = digits(input.phone);
   const eventDate = parseCartEventDate(input.eventDate);
   if (!eventDate) throw new Error("Event date must be a real calendar date.");
-  const plan = planCartPayment(input.cupSize, input.cups, eventDate);
+  if (input.discountRm != null && Number(input.discountRm) > 100) {
+    throw new Error("Discount cannot exceed RM 100.");
+  }
+  const branding = input.branding === true || cartBrandingFromNotes(input.packageNotes) || parseCartBrandingFlag(input.branding);
+  const packageNotes = withCartBrandingNotes(input.packageNotes, branding);
+  const plan = planCartPayment(
+    input.cupSize,
+    input.cups,
+    eventDate,
+    new Date(),
+    clampCartDiscountRm(input.discountRm),
+    branding,
+  );
   const supabase = getSupabaseAdmin();
   const now = new Date().toISOString();
 
@@ -448,7 +494,7 @@ export async function upsertQuotedBooking(input: {
     location: input.location ?? null,
     cupSize: plan.quote.cupSize,
     cups: plan.quote.cups,
-    packageNotes: input.packageNotes ?? null,
+    packageNotes,
     perCupRm: plan.quote.perCupRm,
     drinksRm: plan.quote.drinksRm,
     eventChargeRm: plan.quote.eventChargeRm,

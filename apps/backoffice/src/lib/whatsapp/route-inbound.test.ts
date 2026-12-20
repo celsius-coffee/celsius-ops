@@ -228,4 +228,52 @@ describe("WhatsApp cart closing test mode routing", () => {
     expect(db.thread).toBeNull();
     expect(sendText).not.toHaveBeenCalled();
   });
+
+  it("routes a customer Flow nfm_reply and a location pin to the closing agent", async () => {
+    await routeInboundWhatsAppMessage({
+      msg: {
+        from: CUSTOMER_PHONE,
+        id: "wamid.flow",
+        type: "interactive",
+        interactive: {
+          type: "nfm_reply",
+          nfm_reply: { name: "flow", body: "Sent", response_json: "{\"cups\":\"200\"}" },
+        },
+      },
+      businessNumber: BUSINESS,
+      mediaUrl: null,
+      isNewInbound: true,
+      body: "{\"cups\":\"200\"}",
+    });
+    await routeInboundWhatsAppMessage({
+      msg: {
+        from: CUSTOMER_PHONE,
+        id: "wamid.pin",
+        type: "location",
+        location: { latitude: 3.07, longitude: 101.52, name: "SACC", address: "Shah Alam" },
+      },
+      businessNumber: BUSINESS,
+      mediaUrl: null,
+      isNewInbound: true,
+      body: "SACC Shah Alam 3.07 101.52",
+    });
+
+    expect(closing).toHaveBeenCalledTimes(2);
+    expect(closing).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        fromNumber: CUSTOMER_PHONE,
+        type: "interactive",
+        nfmReplyJson: "{\"cups\":\"200\"}",
+      }),
+    );
+    expect(closing).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        fromNumber: CUSTOMER_PHONE,
+        type: "location",
+        location: expect.objectContaining({ latitude: 3.07, longitude: 101.52 }),
+      }),
+    );
+  });
 });

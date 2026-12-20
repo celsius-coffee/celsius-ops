@@ -34,6 +34,19 @@ describe("cart invoice PDF", () => {
     expect(CART_PAYMENT_TERMS).toMatch(/1 week before event/);
   });
 
+  it("includes a closing discount line when RM 100 off is applied", async () => {
+    const bytes = await buildCartInvoicePdf({
+      ...base,
+      kind: "quotation",
+      discountRm: 100,
+      totalRm: 990,
+      remainingBalanceRm: 890,
+    });
+    expect(Buffer.from(bytes.slice(0, 4)).toString()).toBe("%PDF");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(1);
+  });
+
   it("builds a full-payment invoice when the event is within 7 days", async () => {
     const bytes = await buildCartInvoicePdf({
       ...base,

@@ -22,7 +22,38 @@ current month.
   order project. Resume: owner reviews the PR, apply the SQL, add
   `STRIPE_SECRET_KEY` to `celsius-backoffice`, then Sync Stripe Fees.
 
-- 2026-12-20 — **Cart booking payment rule, PDF invoice, balance reminder (PR, not merged).**
+- 2026-12-20 — **WhatsApp cart closer follow-up on PR #1309 (not merged).**
+  First enquiry sends `https://celsiuscoffee.com/img/events-hero.jpg`. Event
+  menu is exactly Black, Latte, Caramel Latte, Hazelnut Latte, Matcha,
+  Chocolate, plus oat milk. Month+day without a year resolves to the next
+  upcoming MYT date. Closer asks estimated cups/guests, then recommends the
+  100/200/300 tier. Standard price is quoted first. A closing discount is
+  allowed only after the customer negotiates, hard-capped at RM 100
+  server-side, and the discounted total flows into booking `totalRm`, Stripe,
+  and the PDF. Optional custom cart and cup branding is +RM 300, stored in
+  booking notes, and added to quote, checkout, and invoice. Resume: owner
+  republishes the updated Flow JSON, then `/test` photo, date, cups, branding,
+  and a negotiated RM 100 discount.
+
+- 2026-12-20 — **WhatsApp cart booking Flow + native location pin (PR, not merged).**
+  Static Flow JSON v7.3 lives at `docs/whatsapp-flows/cart-booking-flow.json`
+  (DatePicker, cup-size radios, quantity/time dropdowns, name, optional venue
+  and notes). No encrypted endpoint. After publish, set
+  `WHATSAPP_CART_BOOKING_FLOW_ID` on celsius-backoffice. Closing agent sends
+  interactive `type: flow` (`mode: published`, `flow_action: navigate`, CTA
+  `Book Coffee Cart`) when the Flow ID is set; otherwise the consultative chat
+  continues. Webhook handles `nfm_reply` and inbound `location`. Pricing is
+  recalculated server-side from the locked table + RM 300 + the #1308 date
+  rule. Venue pin is stored on existing `CartBooking.location` plus thread
+  `collected` (`venueLat`/`venueLng`); no schema change. Native
+  `location_request_message` is sent after a Flow with no venue, and when the
+  conversational closer asks for the address. Customer copy stays emoji-free.
+  `20261220_140000_cart_booking_payment_invoice` is applied on prod
+  `celsius-ops` (columns read back) and removed from `KNOWN_UNAPPLIED.json`.
+  Resume: owner publishes the Flow in Meta WhatsApp Manager, sets the env var,
+  redeploys backoffice, then `/test` a Flow submit plus Send location.
+
+- 2026-12-20 — **Cart booking payment rule, PDF invoice, balance reminder (#1308 merged).**
   Event date >= 7 days away in MYT: RM 100 deposit, balance due 7 days before the event.
   Event date < 7 days: full payment upfront. Checkout recalculates from the locked
   pricing table and requires `paymentMode` + `unit_amount` in sen. Closing agent
@@ -31,12 +62,11 @@ current month.
   receipt/invoice after Stripe confirms. Cron `/api/cron/cart-booking-balance-reminders`
   (order `vercel.json`, 01:00 UTC) reminds unpaid deposit balances. `/test` and `/ops`
   from #1307 are unchanged. Migration `20261220_140000_cart_booking_payment_invoice`
-  is **not applied** to prod (listed in `KNOWN_UNAPPLIED.json`). Resume: owner reviews
-  the PR, apply the SQL, then set optional `CART_BOOKING_BALANCE_TEMPLATE` for
-  reminders outside the 24h window. Follow-up on the same PR: zero emojis in
-  closing copy, and a 4-stage consultative sales prompt (qualify, recommend,
-  collect details one step at a time, assumptive close). Customer WhatsApp
-  replies are stripped of emojis before send.
+  is applied on production (payment/invoice columns read back 2026-12-20) and
+  removed from `KNOWN_UNAPPLIED.json`. Optional `CART_BOOKING_BALANCE_TEMPLATE`
+  for reminders outside the 24h window. Zero emojis in closing copy; 4-stage
+  consultative sales prompt. Customer WhatsApp replies are stripped of emojis
+  before send.
 
 - 2026-12-20 — **Cart closing agent internal test mode (#1307 merged).**
   ACTIVE OWNER/ADMIN WhatsApp numbers can send `/test` or `/test-closing` on

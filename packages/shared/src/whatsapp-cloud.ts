@@ -180,6 +180,150 @@ export async function sendWhatsAppCloudPdf(
   return sendWhatsAppCloudDocument(to, { mediaId: uploaded.mediaId, filename, caption });
 }
 
+async function sendWhatsAppCloudPayload(
+  payload: Record<string, unknown>,
+): Promise<WhatsAppCloudSendResult> {
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  if (!phoneNumberId || !token) {
+    return {
+      ok: false,
+      status: 0,
+      error: "WhatsApp not configured (WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN)",
+    };
+  }
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      messages?: Array<{ id: string }>;
+      error?: { message?: string; code?: number };
+    };
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        error: json.error?.message || `HTTP ${res.status}`,
+        errorCode: json.error?.code,
+      };
+    }
+    return { ok: true, status: res.status, messageId: json.messages?.[0]?.id };
+  } catch (e) {
+    return { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export function buildWhatsAppCloudFlowPayload(opts: {
+  to: string;
+  flowId: string;
+  body: string;
+  cta: string;
+  screen?: string;
+  flowToken?: string;
+  replyToWaId?: string;
+}): Record<string, unknown> {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: opts.to.replace(/[^0-9]/g, ""),
+    type: "interactive",
+    ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
+    interactive: {
+      type: "flow",
+      body: { text: opts.body },
+      action: {
+        name: "flow",
+        parameters: {
+          flow_message_version: "3",
+          flow_token: opts.flowToken || `cart-${Date.now()}`,
+          flow_id: opts.flowId,
+          flow_cta: opts.cta,
+          flow_action: "navigate",
+          mode: "published",
+          flow_action_payload: {
+            screen: opts.screen || "BOOKING",
+          },
+        },
+      },
+    },
+  };
+}
+
+export function buildWhatsAppCloudLocationRequestPayload(opts: {
+  to: string;
+  body: string;
+  replyToWaId?: string;
+}): Record<string, unknown> {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: opts.to.replace(/[^0-9]/g, ""),
+    type: "interactive",
+    ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
+    interactive: {
+      type: "location_request_message",
+      body: { text: opts.body },
+      action: { name: "send_location" },
+    },
+  };
+}
+
+export async function sendWhatsAppCloudFlow(
+  to: string,
+  opts: {
+    flowId: string;
+    body: string;
+    cta: string;
+    screen?: string;
+    flowToken?: string;
+    replyToWaId?: string;
+  },
+): Promise<WhatsAppCloudSendResult> {
+  return sendWhatsAppCloudPayload(buildWhatsAppCloudFlowPayload({ to, ...opts }));
+}
+
+export function buildWhatsAppCloudImagePayload(opts: {
+  to: string;
+  link: string;
+  caption?: string;
+  replyToWaId?: string;
+}): Record<string, unknown> {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: opts.to.replace(/[^0-9]/g, ""),
+    type: "image",
+    ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
+    image: {
+      link: opts.link,
+      ...(opts.caption ? { caption: opts.caption } : {}),
+    },
+  };
+}
+
+export async function sendWhatsAppCloudImage(
+  to: string,
+  opts: { link: string; caption?: string; replyToWaId?: string },
+): Promise<WhatsAppCloudSendResult> {
+  return sendWhatsAppCloudPayload(buildWhatsAppCloudImagePayload({ to, ...opts }));
+}
+
+export async function sendWhatsAppCloudLocationRequest(
+  to: string,
+  body: string,
+  opts?: { replyToWaId?: string },
+): Promise<WhatsAppCloudSendResult> {
+  return sendWhatsAppCloudPayload(
+    buildWhatsAppCloudLocationRequestPayload({ to, body, replyToWaId: opts?.replyToWaId }),
+  );
+}
+
 export async function sendWhatsAppCloudTemplate(
   to: string,
   templateName: string,

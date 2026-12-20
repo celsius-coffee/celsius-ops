@@ -1,0 +1,184 @@
+{
+  "version": "7.3",
+  "routing_model": {
+    "BOOKING": ["VENUE"],
+    "VENUE": []
+  },
+  "screens": [
+    {
+      "id": "BOOKING",
+      "title": "Coffee cart booking",
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Book a Celsius coffee cart"
+          },
+          {
+            "type": "TextBody",
+            "text": "Share the event date and roughly how many cups or guests you expect. We will match the cart setup. The RM 300 event charge is added on the invoice."
+          },
+          {
+            "type": "DatePicker",
+            "name": "event_date",
+            "label": "Event date",
+            "required": true,
+            "helper-text": "Malaysia date of the event"
+          },
+          {
+            "type": "Dropdown",
+            "name": "start_time",
+            "label": "Start time",
+            "required": true,
+            "data-source": [
+              { "id": "08:00", "title": "8:00 AM" },
+              { "id": "09:00", "title": "9:00 AM" },
+              { "id": "10:00", "title": "10:00 AM" },
+              { "id": "11:00", "title": "11:00 AM" },
+              { "id": "12:00", "title": "12:00 PM" },
+              { "id": "13:00", "title": "1:00 PM" },
+              { "id": "14:00", "title": "2:00 PM" },
+              { "id": "15:00", "title": "3:00 PM" },
+              { "id": "16:00", "title": "4:00 PM" },
+              { "id": "17:00", "title": "5:00 PM" },
+              { "id": "18:00", "title": "6:00 PM" },
+              { "id": "19:00", "title": "7:00 PM" },
+              { "id": "20:00", "title": "8:00 PM" }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "estimated_cups",
+            "label": "Cups or guests",
+            "required": true,
+            "input-type": "number",
+            "helper-text": "Rough count is fine"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "cup_size",
+            "label": "Cup size",
+            "required": true,
+            "data-source": [
+              {
+                "id": "7oz",
+                "title": "7 oz",
+                "description": "RM 7.90 / 6.90 / 5.90 per cup"
+              },
+              {
+                "id": "13oz",
+                "title": "13 oz",
+                "description": "RM 11.80 per cup"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "customer_name",
+            "label": "Full name",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "navigate",
+              "next": {
+                "type": "screen",
+                "name": "VENUE"
+              },
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "VENUE",
+      "title": "Venue and notes",
+      "terminal": true,
+      "success": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Event venue"
+          },
+          {
+            "type": "TextBody",
+            "text": "WhatsApp Flows cannot drop a map pin. After you submit, Celsius will send a Send location button. You can also type the venue address here."
+          },
+          {
+            "type": "TextInput",
+            "name": "venue_address",
+            "label": "Venue address",
+            "required": false,
+            "input-type": "text",
+            "helper-text": "Optional if you will share a pin"
+          },
+          {
+            "type": "CheckboxGroup",
+            "name": "drinks",
+            "label": "Event drinks",
+            "required": true,
+            "min-selected-items": 1,
+            "init-value": [
+              "black",
+              "latte",
+              "caramel_latte",
+              "hazelnut_latte",
+              "matcha",
+              "chocolate"
+            ],
+            "data-source": [
+              { "id": "black", "title": "Black" },
+              { "id": "latte", "title": "Latte" },
+              { "id": "caramel_latte", "title": "Caramel Latte" },
+              { "id": "hazelnut_latte", "title": "Hazelnut Latte" },
+              { "id": "matcha", "title": "Matcha" },
+              { "id": "chocolate", "title": "Chocolate" },
+              { "id": "oat_milk", "title": "Oat Milk" }
+            ]
+          },
+          {
+            "type": "OptIn",
+            "name": "branding",
+            "label": "Custom cart and cup branding, +RM 300",
+            "required": false,
+            "init-value": false
+          },
+          {
+            "type": "TextArea",
+            "name": "notes",
+            "label": "Notes",
+            "required": false,
+            "helper-text": "Setup or access notes"
+          },
+          {
+            "type": "Footer",
+            "label": "Submit booking",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "customer_name": "${screen.BOOKING.form.customer_name}",
+                "event_date": "${screen.BOOKING.form.event_date}",
+                "start_time": "${screen.BOOKING.form.start_time}",
+                "estimated_cups": "${screen.BOOKING.form.estimated_cups}",
+                "cup_size": "${screen.BOOKING.form.cup_size}",
+                "drinks": "${form.drinks}",
+                "branding": "${form.branding}",
+                "venue_address": "${form.venue_address}",
+                "notes": "${form.notes}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

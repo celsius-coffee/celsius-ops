@@ -30,6 +30,8 @@ export async function POST(request: NextRequest) {
       cupSize?: CartCupSize;
       cups?: number;
       packageNotes?: string;
+      discountRm?: number;
+      branding?: boolean;
       paymentMode?: string;
       unit_amount?: number;
       unitAmountSen?: number;
@@ -61,6 +63,8 @@ export async function POST(request: NextRequest) {
         cupSize: body.cupSize,
         cups: body.cups,
         packageNotes: body.packageNotes,
+        discountRm: body.discountRm,
+        branding: body.branding,
       });
       bookingId = created.bookingId;
     }
