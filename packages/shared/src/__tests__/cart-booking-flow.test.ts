@@ -29,17 +29,26 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(types).toContain("Dropdown");
     expect(types).toContain("TextInput");
     expect(venue.layout.children.map((c: { type: string }) => c.type)).toEqual(
-      expect.arrayContaining(["TextInput", "TextArea"]),
+      expect.arrayContaining(["TextInput", "CheckboxGroup", "OptIn", "TextArea"]),
     );
+    const drinks = venue.layout.children.find((c: { name?: string }) => c.name === "drinks");
+    expect(drinks["data-source"].map((o: { title: string }) => o.title)).toEqual([
+      "Black",
+      "Latte",
+      "Caramel Latte",
+      "Hazelnut Latte",
+      "Matcha",
+      "Chocolate",
+      "Oat Milk",
+    ]);
+    expect(JSON.stringify(docsJson)).not.toMatch(/Vanilla/i);
 
     const cupSize = booking.layout.children.find((c: { name?: string }) => c.name === "cup_size");
     expect(cupSize["data-source"].map((o: { title: string }) => o.title)).toEqual(["7 oz", "13 oz"]);
-    const cups = booking.layout.children.find((c: { name?: string }) => c.name === "cups");
-    expect(cups["data-source"].map((o: { title: string }) => o.title)).toEqual([
-      "100 cups",
-      "200 cups",
-      "300 cups",
-    ]);
+    const cups = booking.layout.children.find((c: { name?: string }) => c.name === "estimated_cups");
+    expect(cups.type).toBe("TextInput");
+    expect(cups.label).toBe("Cups or guests");
+    expect(JSON.stringify(docsJson)).not.toMatch(/pick the event date, start time, cup size, and package/i);
   });
 
   it("keeps customer-facing Flow copy emoji-free and without em-dashes", () => {
@@ -61,11 +70,12 @@ describe("nfm_reply parsing and server-side pricing", () => {
         customer_name: "Aina Rahman",
         event_date: "2026-12-27",
         start_time: "14:00",
-        duration: "3 hours",
+        estimated_cups: "180",
         cup_size: "7oz",
-        cups: "200",
         venue_address: "Dewan Serbaguna Shah Alam",
-        notes: "Need oat milk",
+        drinks: ["black", "latte", "caramel_latte", "oat_milk"],
+        branding: true,
+        notes: "Need extra oat milk",
         totalRm: 1,
         amountDueNowRm: 1,
         paymentMode: "full_payment",
@@ -78,12 +88,15 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(parsed.details.eventTime).toBe("2:00 PM, 3 hours");
     expect(parsed.details.cupSize).toBe("7oz");
     expect(parsed.details.cups).toBe(200);
+    expect(parsed.details.packageNotes).toContain("Drinks: Black, Latte, Caramel Latte, Oat Milk");
     expect(parsed.venueKnown).toBe(true);
     expect(parsed.ignoredClientTotals.totalRm).toBe(1);
     expect(parsed.plan?.mode).toBe("deposit");
     expect(parsed.plan?.amountDueNowRm).toBe(100);
-    expect(parsed.plan?.totalRm).toBe(planCartPayment("7oz", 200, "2026-12-27", NOW).totalRm);
-    expect(parsed.plan?.totalRm).toBe(1680);
+    expect(parsed.details.branding).toBe(true);
+    expect(parsed.details.packageNotes).toContain("Custom cart and cup branding");
+    expect(parsed.plan?.totalRm).toBe(planCartPayment("7oz", 200, "2026-12-27", NOW, 0, true).totalRm);
+    expect(parsed.plan?.totalRm).toBe(1980);
   });
 
   it("requires full payment when the Flow date is within 7 days, ignoring client totals", () => {

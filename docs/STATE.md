@@ -11,6 +11,19 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **WhatsApp cart closer follow-up on PR #1309 (not merged).**
+  First enquiry sends `https://celsiuscoffee.com/img/events-hero.jpg`. Event
+  menu is exactly Black, Latte, Caramel Latte, Hazelnut Latte, Matcha,
+  Chocolate, plus oat milk. Month+day without a year resolves to the next
+  upcoming MYT date. Closer asks estimated cups/guests, then recommends the
+  100/200/300 tier. Standard price is quoted first. A closing discount is
+  allowed only after the customer negotiates, hard-capped at RM 100
+  server-side, and the discounted total flows into booking `totalRm`, Stripe,
+  and the PDF. Optional custom cart and cup branding is +RM 300, stored in
+  booking notes, and added to quote, checkout, and invoice. Resume: owner
+  republishes the updated Flow JSON, then `/test` photo, date, cups, branding,
+  and a negotiated RM 100 discount.
+
 - 2026-12-20 — **WhatsApp cart booking Flow + native location pin (PR, not merged).**
   Static Flow JSON v7.3 lives at `docs/whatsapp-flows/cart-booking-flow.json`
   (DatePicker, cup-size radios, quantity/time dropdowns, name, optional venue

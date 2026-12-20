@@ -5,8 +5,12 @@
  */
 import { stripCartWhatsAppCopy } from "./cart-booking-copy";
 import {
+  cartPackageDuration,
+  parseCartBrandingFlag,
   parseCartEventDate,
   planCartPayment,
+  recommendCartPackageCups,
+  withCartBrandingNotes,
   type CartBookingDetails,
   type CartCupSize,
   type CartPaymentPlan,
@@ -18,7 +22,7 @@ export const CART_BOOKING_FLOW_VERSION = "7.3";
 export const CART_FLOW_CUP_QUANTITIES = [100, 200, 300] as const;
 
 export const CART_BOOKING_FLOW_MESSAGE_BODY =
-  "Tap Book Coffee Cart to pick the date, cup size, and package. After you submit, you can drop a venue pin or type the address.";
+  "Tap Book Coffee Cart to share the date and roughly how many cups or guests you expect. After you submit, you can drop a venue pin or type the address.";
 
 export const CART_LOCATION_REQUEST_BODY =
   "Please share the event venue. Tap Send location to drop a pin, or type the full venue address here.";
@@ -40,7 +44,7 @@ export const CART_BOOKING_FLOW_JSON = {
           { type: "TextHeading", text: "Book a Celsius coffee cart" },
           {
             type: "TextBody",
-            text: "Pick the event date, start time, cup size, and package. Prices stay locked. The RM 300 event charge is added on the invoice.",
+            text: "Share the event date and roughly how many cups or guests you expect. We will match the cart setup. The RM 300 event charge is added on the invoice.",
           },
           {
             type: "DatePicker",
@@ -71,16 +75,12 @@ export const CART_BOOKING_FLOW_JSON = {
             ],
           },
           {
-            type: "Dropdown",
-            name: "duration",
-            label: "Duration",
+            type: "TextInput",
+            name: "estimated_cups",
+            label: "Cups or guests",
             required: true,
-            "data-source": [
-              { id: "2 hours", title: "2 hours" },
-              { id: "3 hours", title: "3 hours" },
-              { id: "4 hours", title: "4 hours" },
-              { id: "5 hours", title: "5 hours" },
-            ],
+            "input-type": "number",
+            "helper-text": "Rough count is fine",
           },
           {
             type: "RadioButtonsGroup",
@@ -90,17 +90,6 @@ export const CART_BOOKING_FLOW_JSON = {
             "data-source": [
               { id: "7oz", title: "7 oz", description: "RM 7.90 / 6.90 / 5.90 per cup" },
               { id: "13oz", title: "13 oz", description: "RM 11.80 per cup" },
-            ],
-          },
-          {
-            type: "Dropdown",
-            name: "cups",
-            label: "Cup quantity",
-            required: true,
-            "data-source": [
-              { id: "100", title: "100 cups" },
-              { id: "200", title: "200 cups" },
-              { id: "300", title: "300 cups" },
             ],
           },
           {
@@ -145,11 +134,42 @@ export const CART_BOOKING_FLOW_JSON = {
             "helper-text": "Optional if you will share a pin",
           },
           {
+            type: "CheckboxGroup",
+            name: "drinks",
+            label: "Event drinks",
+            required: true,
+            "min-selected-items": 1,
+            "init-value": [
+              "black",
+              "latte",
+              "caramel_latte",
+              "hazelnut_latte",
+              "matcha",
+              "chocolate",
+            ],
+            "data-source": [
+              { id: "black", title: "Black" },
+              { id: "latte", title: "Latte" },
+              { id: "caramel_latte", title: "Caramel Latte" },
+              { id: "hazelnut_latte", title: "Hazelnut Latte" },
+              { id: "matcha", title: "Matcha" },
+              { id: "chocolate", title: "Chocolate" },
+              { id: "oat_milk", title: "Oat Milk" },
+            ],
+          },
+          {
+            type: "OptIn",
+            name: "branding",
+            label: "Custom cart and cup branding, +RM 300",
+            required: false,
+            "init-value": false,
+          },
+          {
             type: "TextArea",
             name: "notes",
             label: "Notes",
             required: false,
-            "helper-text": "Drinks, setup, or access notes",
+            "helper-text": "Setup or access notes",
           },
           {
             type: "Footer",
@@ -160,9 +180,10 @@ export const CART_BOOKING_FLOW_JSON = {
                 customer_name: "${screen.BOOKING.form.customer_name}",
                 event_date: "${screen.BOOKING.form.event_date}",
                 start_time: "${screen.BOOKING.form.start_time}",
-                duration: "${screen.BOOKING.form.duration}",
+                estimated_cups: "${screen.BOOKING.form.estimated_cups}",
                 cup_size: "${screen.BOOKING.form.cup_size}",
-                cups: "${screen.BOOKING.form.cups}",
+                drinks: "${form.drinks}",
+                branding: "${form.branding}",
                 venue_address: "${form.venue_address}",
                 notes: "${form.notes}",
               },
@@ -249,11 +270,48 @@ export function parseCartCupSize(raw: unknown): CartCupSize | null {
   return null;
 }
 
+export const CART_FLOW_DRINK_OPTIONS = [
+  { id: "black", title: "Black" },
+  { id: "latte", title: "Latte" },
+  { id: "caramel_latte", title: "Caramel Latte" },
+  { id: "hazelnut_latte", title: "Hazelnut Latte" },
+  { id: "matcha", title: "Matcha" },
+  { id: "chocolate", title: "Chocolate" },
+  { id: "oat_milk", title: "Oat Milk" },
+] as const;
+
+const DRINK_TITLE_BY_ID = Object.fromEntries(CART_FLOW_DRINK_OPTIONS.map((d) => [d.id, d.title]));
+
+export function parseCartFlowDrinks(raw: unknown): string[] {
+  const values = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(/[,|]/)
+      : [];
+  const titles: string[] = [];
+  for (const value of values) {
+    const key = asTrimmedString(value).toLowerCase().replace(/\s+/g, "_");
+    const title =
+      DRINK_TITLE_BY_ID[key] ||
+      CART_FLOW_DRINK_OPTIONS.find((d) => d.title.toLowerCase() === asTrimmedString(value).toLowerCase())?.title;
+    if (title && !titles.includes(title)) titles.push(title);
+  }
+  return titles;
+}
+
+export function formatCartDrinkNotes(drinks: string[], notes: string): string {
+  const drinkLine = drinks.length ? `Drinks: ${drinks.join(", ")}` : "";
+  const extra = notes.trim();
+  if (drinkLine && extra && extra.toLowerCase() !== "none") return `${drinkLine}. ${extra}`;
+  if (drinkLine) return drinkLine;
+  return extra || "none";
+}
+
 export function parseCartFlowCups(raw: unknown): number | null {
-  const text = asTrimmedString(raw).toLowerCase().replace(/cups?/g, "").trim();
+  const text = asTrimmedString(raw).toLowerCase().replace(/cups?|guests?/g, "").trim();
   const n = Number(text);
-  if (!CART_FLOW_CUP_QUANTITIES.includes(n as (typeof CART_FLOW_CUP_QUANTITIES)[number])) return null;
-  return n;
+  if (!Number.isFinite(n) || n < 1) return null;
+  return recommendCartPackageCups(n);
 }
 
 function formatStartTimeLabel(raw: string): string {
@@ -310,21 +368,23 @@ export function parseCartBookingFlowResponse(
   }
 
   const customerName = asTrimmedString(raw.customer_name ?? raw.customerName);
-  const eventDate = parseCartEventDate(asTrimmedString(raw.event_date ?? raw.eventDate));
+  const eventDate = parseCartEventDate(asTrimmedString(raw.event_date ?? raw.eventDate), now);
   const startTime = asTrimmedString(raw.start_time ?? raw.startTime ?? raw.event_time ?? raw.eventTime);
-  const duration = asTrimmedString(raw.duration);
-  const eventTime = [formatStartTimeLabel(startTime), duration].filter(Boolean).join(", ");
   const cupSize = parseCartCupSize(raw.cup_size ?? raw.cupSize);
-  const cups = parseCartFlowCups(raw.cups ?? raw.cup_quantity ?? raw.quantity);
+  const cups = parseCartFlowCups(raw.estimated_cups ?? raw.estimatedCups ?? raw.cups ?? raw.cup_quantity ?? raw.quantity);
+  const duration = asTrimmedString(raw.duration) || (cups ? cartPackageDuration(cups) : "");
+  const eventTime = [formatStartTimeLabel(startTime), duration].filter(Boolean).join(", ");
   const venue = formatCartVenueText(asTrimmedString(raw.venue_address ?? raw.venueAddress ?? raw.location));
+  const drinks = parseCartFlowDrinks(raw.drinks ?? raw.drink_choices ?? raw.menu);
   const notesRaw = asTrimmedString(raw.notes ?? raw.package_notes ?? raw.packageNotes);
-  const packageNotes = notesRaw || "none";
+  const branding = parseCartBrandingFlag(raw.branding ?? raw.custom_branding ?? raw.brandingAddon);
+  const packageNotes = withCartBrandingNotes(formatCartDrinkNotes(drinks, notesRaw), branding);
 
   if (!customerName) throw new Error("Flow is missing the customer name.");
   if (!eventDate) throw new Error("Flow event date must be a real calendar date.");
   if (!eventTime) throw new Error("Flow is missing the start time.");
   if (!cupSize) throw new Error("Flow cup size must be 7 oz or 13 oz.");
-  if (cups == null) throw new Error("Flow cup quantity must be 100, 200, or 300 cups.");
+  if (cups == null) throw new Error("Flow needs a rough cup or guest count.");
 
   const details: CartBookingDetails = {
     customerName,
@@ -334,11 +394,12 @@ export function parseCartBookingFlowResponse(
     cupSize,
     cups,
     packageNotes,
+    branding,
   };
 
   let plan: CartPaymentPlan | null = null;
   try {
-    plan = planCartPayment(cupSize, cups, eventDate, now);
+    plan = planCartPayment(cupSize, cups, eventDate, now, 0, branding);
   } catch {
     plan = null;
   }

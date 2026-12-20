@@ -18,7 +18,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Pick the event date, start time, cup size, and package. Prices stay locked. The RM 300 event charge is added on the invoice."
+            "text": "Share the event date and roughly how many cups or guests you expect. We will match the cart setup. The RM 300 event charge is added on the invoice."
           },
           {
             "type": "DatePicker",
@@ -49,16 +49,12 @@
             ]
           },
           {
-            "type": "Dropdown",
-            "name": "duration",
-            "label": "Duration",
+            "type": "TextInput",
+            "name": "estimated_cups",
+            "label": "Cups or guests",
             "required": true,
-            "data-source": [
-              { "id": "2 hours", "title": "2 hours" },
-              { "id": "3 hours", "title": "3 hours" },
-              { "id": "4 hours", "title": "4 hours" },
-              { "id": "5 hours", "title": "5 hours" }
-            ]
+            "input-type": "number",
+            "helper-text": "Rough count is fine"
           },
           {
             "type": "RadioButtonsGroup",
@@ -76,17 +72,6 @@
                 "title": "13 oz",
                 "description": "RM 11.80 per cup"
               }
-            ]
-          },
-          {
-            "type": "Dropdown",
-            "name": "cups",
-            "label": "Cup quantity",
-            "required": true,
-            "data-source": [
-              { "id": "100", "title": "100 cups" },
-              { "id": "200", "title": "200 cups" },
-              { "id": "300", "title": "300 cups" }
             ]
           },
           {
@@ -137,11 +122,42 @@
             "helper-text": "Optional if you will share a pin"
           },
           {
+            "type": "CheckboxGroup",
+            "name": "drinks",
+            "label": "Event drinks",
+            "required": true,
+            "min-selected-items": 1,
+            "init-value": [
+              "black",
+              "latte",
+              "caramel_latte",
+              "hazelnut_latte",
+              "matcha",
+              "chocolate"
+            ],
+            "data-source": [
+              { "id": "black", "title": "Black" },
+              { "id": "latte", "title": "Latte" },
+              { "id": "caramel_latte", "title": "Caramel Latte" },
+              { "id": "hazelnut_latte", "title": "Hazelnut Latte" },
+              { "id": "matcha", "title": "Matcha" },
+              { "id": "chocolate", "title": "Chocolate" },
+              { "id": "oat_milk", "title": "Oat Milk" }
+            ]
+          },
+          {
+            "type": "OptIn",
+            "name": "branding",
+            "label": "Custom cart and cup branding, +RM 300",
+            "required": false,
+            "init-value": false
+          },
+          {
             "type": "TextArea",
             "name": "notes",
             "label": "Notes",
             "required": false,
-            "helper-text": "Drinks, setup, or access notes"
+            "helper-text": "Setup or access notes"
           },
           {
             "type": "Footer",
@@ -152,9 +168,10 @@
                 "customer_name": "${screen.BOOKING.form.customer_name}",
                 "event_date": "${screen.BOOKING.form.event_date}",
                 "start_time": "${screen.BOOKING.form.start_time}",
-                "duration": "${screen.BOOKING.form.duration}",
+                "estimated_cups": "${screen.BOOKING.form.estimated_cups}",
                 "cup_size": "${screen.BOOKING.form.cup_size}",
-                "cups": "${screen.BOOKING.form.cups}",
+                "drinks": "${form.drinks}",
+                "branding": "${form.branding}",
                 "venue_address": "${form.venue_address}",
                 "notes": "${form.notes}"
               }

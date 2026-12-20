@@ -288,6 +288,32 @@ export async function sendWhatsAppCloudFlow(
   return sendWhatsAppCloudPayload(buildWhatsAppCloudFlowPayload({ to, ...opts }));
 }
 
+export function buildWhatsAppCloudImagePayload(opts: {
+  to: string;
+  link: string;
+  caption?: string;
+  replyToWaId?: string;
+}): Record<string, unknown> {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: opts.to.replace(/[^0-9]/g, ""),
+    type: "image",
+    ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
+    image: {
+      link: opts.link,
+      ...(opts.caption ? { caption: opts.caption } : {}),
+    },
+  };
+}
+
+export async function sendWhatsAppCloudImage(
+  to: string,
+  opts: { link: string; caption?: string; replyToWaId?: string },
+): Promise<WhatsAppCloudSendResult> {
+  return sendWhatsAppCloudPayload(buildWhatsAppCloudImagePayload({ to, ...opts }));
+}
+
 export async function sendWhatsAppCloudLocationRequest(
   to: string,
   body: string,

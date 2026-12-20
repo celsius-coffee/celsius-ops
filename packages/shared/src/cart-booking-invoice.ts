@@ -21,6 +21,8 @@ export interface CartInvoiceInput {
   perCupRm: number;
   drinksRm: number;
   eventChargeRm: number;
+  brandingRm?: number;
+  discountRm?: number;
   totalRm: number;
   amountDueNowRm: number;
   amountPaidRm: number;
@@ -155,6 +157,12 @@ export async function buildCartInvoicePdf(input: CartInvoiceInput): Promise<Uint
     ],
     ["Event charge", money(input.eventChargeRm)],
   ];
+  if ((input.brandingRm ?? 0) > 0) {
+    rows.push(["Custom cart and cup branding", money(input.brandingRm ?? 0)]);
+  }
+  if ((input.discountRm ?? 0) > 0) {
+    rows.push(["Closing discount", `-${money(input.discountRm ?? 0)}`]);
+  }
   for (const [label, amount] of rows) {
     text(label, MX + 8, 10);
     text(amount, width - MX - 70, 10);

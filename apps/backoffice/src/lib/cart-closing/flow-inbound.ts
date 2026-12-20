@@ -28,6 +28,7 @@ export type CollectedCartDetails = CartBookingDetails & {
   venueLng?: number;
   venueName?: string;
   venueAddress?: string;
+  discountRm?: number;
 };
 
 export function readCollectedCartDetails(collected: unknown): CollectedCartDetails {
@@ -121,7 +122,7 @@ export async function handleCartBookingFlowReply(opts: {
       });
       return {
         handled: true,
-        reply: stripCartWhatsAppCopy(`${summary}\n${fulfilled.reply}`),
+        reply: stripCartWhatsAppCopy(fulfilled.reply),
         sendLocationRequest: false,
       };
     }

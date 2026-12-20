@@ -20,6 +20,11 @@ import {
   parseCartEventDate,
   planCartPayment,
   quoteCartBooking,
+  clampCartDiscountRm,
+  CART_MAX_DISCOUNT_RM,
+  recommendCartPackageCups,
+  cartBrandingFromNotes,
+  withCartBrandingNotes,
   sendWhatsAppCloudText,
   stripCartWhatsAppCopy,
   type CartCupSize,
@@ -33,7 +38,12 @@ import {
 import { CART_CLOSING_SYSTEM } from "./prompt";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 import { fulfillCartBookingCheckout } from "./fulfill";
-import { sendCartBookingFlowMessage, sendCartLocationRequest } from "./interactive";
+import {
+  customerAskedForCartPhoto,
+  sendCartBookingFlowMessage,
+  sendCartHeroPhoto,
+  sendCartLocationRequest,
+} from "./interactive";
 import {
   handleCartBookingFlowReply,
   handleCartBookingLocationPin,
@@ -68,6 +78,9 @@ type Collected = {
   cupSize?: CartCupSize;
   cups?: number;
   packageNotes?: string;
+  cartPhotoSent?: boolean;
+  discountRm?: number;
+  branding?: boolean;
 };
 
 async function loadHistory(phone: string, sinceIso?: string) {
@@ -231,6 +244,27 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     );
     const collected = customerFacingCollected(latestThread.collected) as Collected;
 
+    const shouldSendPhoto = collected.cartPhotoSent !== true || customerAskedForCartPhoto(text);
+    if (shouldSendPhoto) {
+      const photo = await sendCartHeroPhoto({
+        to: phone,
+        from: evt.toNumber,
+        replyToWaId: evt.waMessageId,
+      });
+      if (photo.ok) {
+        collected.cartPhotoSent = true;
+        await prisma.cartBookingThread.update({
+          where: { id: latestThread.id },
+          data: {
+            collected: preserveCartTestFlags(latestThread.collected, {
+              ...collected,
+              cartPhotoSent: true,
+            }) as Prisma.InputJsonValue,
+          },
+        });
+      }
+    }
+
     const tools: Anthropic.Tool[] = [
       {
         name: "quote_price",
@@ -242,6 +276,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             cupSize: { type: "string", enum: ["7oz", "13oz"] },
             cups: { type: "number" },
             eventDate: { type: "string" },
+            branding: { type: "boolean" },
           },
           required: ["cupSize", "cups"],
         },
@@ -260,7 +295,20 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             cupSize: { type: "string", enum: ["7oz", "13oz"] },
             cups: { type: "number" },
             packageNotes: { type: "string" },
+            branding: { type: "boolean" },
           },
+        },
+      },
+      {
+        name: "apply_closing_discount",
+        description:
+          "Apply a closing discount only after the customer explicitly negotiates or pushes back on price. Hard cap RM 100. Never call this unless they asked for a lower price.",
+        input_schema: {
+          type: "object",
+          properties: {
+            discountRm: { type: "number" },
+          },
+          required: ["discountRm"],
         },
       },
       {
@@ -279,6 +327,12 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
         name: "request_venue_location",
         description:
           "Send WhatsApp's native Send location button so the customer can drop a venue pin. They may also type the address.",
+        input_schema: { type: "object", properties: {} },
+      },
+      {
+        name: "send_cart_photo",
+        description:
+          "Send the live mobile espresso bar photo from celsiuscoffee.com/events. Use on the first enquiry or when they ask how the cart looks or what is included.",
         input_schema: { type: "object", properties: {} },
       },
     ];
@@ -320,13 +374,15 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
         try {
           if (tool.name === "quote_price") {
             const cupSize = input.cupSize === "13oz" ? "13oz" : "7oz";
-            const cups = Number(input.cups);
+            const estimated = Number(input.cups);
+            const cups = recommendCartPackageCups(estimated);
             const eventDateRaw =
               (typeof input.eventDate === "string" && input.eventDate) || nextCollected.eventDate;
             const eventDate = parseCartEventDate(eventDateRaw);
-            const quote = quoteCartBooking(cupSize, cups);
+            const branding = input.branding === true || nextCollected.branding === true;
+            const quote = quoteCartBooking(cupSize, cups, branding);
             if (eventDate) {
-              const plan = planCartPayment(cupSize, cups, eventDate);
+              const plan = planCartPayment(cupSize, cups, eventDate, new Date(), nextCollected.discountRm ?? 0, branding);
               resultText = formatCartQuote(quote, plan);
             } else {
               resultText =
@@ -345,9 +401,14 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               ...(typeof input.eventTime === "string" ? { eventTime: input.eventTime } : {}),
               ...(typeof input.location === "string" ? { location: input.location } : {}),
               ...(input.cupSize === "13oz" || input.cupSize === "7oz" ? { cupSize: input.cupSize } : {}),
-              ...(typeof input.cups === "number" ? { cups: input.cups } : {}),
+              ...(typeof input.cups === "number" ? { cups: recommendCartPackageCups(input.cups) } : {}),
               ...(typeof input.packageNotes === "string" ? { packageNotes: input.packageNotes } : {}),
+              ...(typeof input.branding === "boolean" ? { branding: input.branding } : {}),
             };
+            if (nextCollected.branding === true || cartBrandingFromNotes(nextCollected.packageNotes)) {
+              nextCollected.branding = true;
+              nextCollected.packageNotes = withCartBrandingNotes(nextCollected.packageNotes, true);
+            }
             await prisma.cartBookingThread.update({
               where: { id: latestThread.id },
               data: {
@@ -363,6 +424,37 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             resultText = missing.length
               ? `Saved: ${JSON.stringify(nextCollected)}. Still missing: ${missing.join(", ")}.`
               : `Saved complete details: ${JSON.stringify(nextCollected)}`;
+          } else if (tool.name === "apply_closing_discount") {
+            const requested = Number(input.discountRm);
+            if (!Number.isFinite(requested) || requested <= 0) {
+              resultText = "No discount applied. Quote the standard listed price.";
+            } else if (requested > CART_MAX_DISCOUNT_RM) {
+              nextCollected = { ...nextCollected, discountRm: CART_MAX_DISCOUNT_RM };
+              await prisma.cartBookingThread.update({
+                where: { id: latestThread.id },
+                data: {
+                  collected: preserveCartTestFlags(latestThread.collected, {
+                    ...nextCollected,
+                    discountRm: CART_MAX_DISCOUNT_RM,
+                  }) as Prisma.InputJsonValue,
+                },
+              });
+              resultText =
+                "Customer asked for more than RM 100 off. Hold at RM 100 max and offer to check with the boss or team. Do not go above RM 100.";
+            } else {
+              const discountRm = clampCartDiscountRm(requested);
+              nextCollected = { ...nextCollected, discountRm };
+              await prisma.cartBookingThread.update({
+                where: { id: latestThread.id },
+                data: {
+                  collected: preserveCartTestFlags(latestThread.collected, {
+                    ...nextCollected,
+                    discountRm,
+                  }) as Prisma.InputJsonValue,
+                },
+              });
+              resultText = `Closing discount of RM ${discountRm.toFixed(2)} saved. Cap is RM 100. Use this discounted total on checkout and the invoice.`;
+            }
           } else if (tool.name === "create_checkout_link") {
             const latest = await prisma.cartBookingThread.findUnique({ where: { id: latestThread.id } });
             const c = {
@@ -389,6 +481,15 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 ? "Booking Flow sent with the Book Coffee Cart button."
                 : sent.error || "Could not send the booking Flow.";
             }
+          } else if (tool.name === "send_cart_photo") {
+            const sent = await sendCartHeroPhoto({
+              to: phone,
+              from: evt.toNumber,
+              replyToWaId: evt.waMessageId,
+            });
+            resultText = sent.ok
+              ? "Cart photo sent."
+              : sent.error || "Could not send the cart photo.";
           } else if (tool.name === "request_venue_location") {
             const sent = await sendCartLocationRequest({
               to: phone,

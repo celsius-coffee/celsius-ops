@@ -16,12 +16,17 @@ The same JSON is exported from `@celsius/shared` as `CART_BOOKING_FLOW_JSON`.
 | --- | --- | --- |
 | Event date | `DatePicker` | Yes |
 | Start time | `Dropdown` | Yes |
-| Duration | `Dropdown` | Yes |
 | Cup size (`7 oz` / `13 oz`) | `RadioButtonsGroup` | Yes |
-| Cup quantity (`100` / `200` / `300` cups) | `Dropdown` | Yes |
+| Estimated cups or guests | `TextInput` | Yes |
 | Customer name | `TextInput` | Yes |
+| Event drinks | `CheckboxGroup` | Yes |
+| Custom cart and cup branding (+RM 300) | `OptIn` | Optional |
 | Venue address | `TextInput` | Optional |
 | Notes | `TextArea` | Optional |
+
+Drink choices are the event cart menu: Black, Latte, Caramel Latte,
+Hazelnut Latte, Matcha, Chocolate, plus Oat Milk. Selected drinks are stored
+in the booking notes. No database migration.
 
 The server ignores any client-submitted totals. Pricing is recalculated from
 the locked table plus the RM 300 event charge. Event date 7 or more days away
@@ -39,7 +44,8 @@ require full payment upfront.
 5. Open the Flow JSON editor. Delete the sample JSON. Paste the full contents
    of `docs/whatsapp-flows/cart-booking-flow.json`.
 6. Save. Use **Preview** and complete both screens. Confirm DatePicker, cup
-   size radios, quantity dropdown, start time, name, optional venue, and notes.
+   size radios, quantity dropdown, start time, name, drink checkboxes, optional
+   venue, and notes.
 7. Click **Publish**. Copy the Flow ID Meta shows after publish.
 8. In Vercel, project **celsius-backoffice** (production and preview):
    - Set `WHATSAPP_CART_BOOKING_FLOW_ID` to that Flow ID.

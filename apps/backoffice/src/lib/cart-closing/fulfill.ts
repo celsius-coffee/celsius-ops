@@ -8,6 +8,7 @@ import {
   stripCartWhatsAppCopy,
   type CartBookingDetails,
   type CartCupSize,
+  cartBrandingFromNotes,
 } from "@celsius/shared";
 import { createCartCheckoutLink, fetchCartInvoicePdf } from "./checkout";
 import { sendWhatsAppCloudPdf, describeWhatsAppSendError } from "@celsius/shared";
@@ -69,6 +70,8 @@ export async function fulfillCartBookingCheckout(opts: {
       cupSize: opts.details.cupSize as CartCupSize,
       cups: Number(opts.details.cups),
       packageNotes: opts.details.packageNotes,
+      discountRm: opts.details.discountRm,
+      branding: opts.details.branding === true || cartBrandingFromNotes(opts.details.packageNotes),
     });
     const pdfSent = await sendCartInvoicePdf({
       to: opts.phone,

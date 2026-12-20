@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildWhatsAppCloudFlowPayload,
+  buildWhatsAppCloudImagePayload,
   buildWhatsAppCloudLocationRequestPayload,
   sendWhatsAppCloudFlow,
+  sendWhatsAppCloudImage,
   sendWhatsAppCloudLocationRequest,
 } from "../whatsapp-cloud";
 
@@ -33,6 +35,21 @@ describe("WhatsApp interactive Flow and location request payloads", () => {
             flow_action_payload: { screen: "BOOKING" },
           },
         },
+      },
+    });
+  });
+
+  it("builds a WhatsApp image message for the events hero photo", () => {
+    const payload = buildWhatsAppCloudImagePayload({
+      to: "60123456789",
+      link: "https://celsiuscoffee.com/img/events-hero.jpg",
+      caption: "Celsius mobile espresso bar",
+    });
+    expect(payload).toMatchObject({
+      type: "image",
+      image: {
+        link: "https://celsiuscoffee.com/img/events-hero.jpg",
+        caption: "Celsius mobile espresso bar",
       },
     });
   });
@@ -84,6 +101,18 @@ describe("WhatsApp interactive send helpers", () => {
     expect(body.interactive.type).toBe("flow");
     expect(body.interactive.action.parameters.mode).toBe("published");
     expect(body.interactive.action.parameters.flow_action).toBe("navigate");
+  });
+
+  it("POSTs the events hero image payload to the Cloud API", async () => {
+    const result = await sendWhatsAppCloudImage("60123456789", {
+      link: "https://celsiuscoffee.com/img/events-hero.jpg",
+      caption: "Celsius mobile espresso bar",
+    });
+    expect(result.ok).toBe(true);
+    const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
+    const body = JSON.parse(init.body);
+    expect(body.type).toBe("image");
+    expect(body.image.link).toBe("https://celsiuscoffee.com/img/events-hero.jpg");
   });
 
   it("POSTs the location_request_message payload to the Cloud API", async () => {

@@ -23,8 +23,28 @@ export function stripCartWhatsAppCopy(text: string): string {
     .trim();
 }
 
+export const CART_EVENTS_HERO_IMAGE_URL = "https://celsiuscoffee.com/img/events-hero.jpg";
+
+export const CART_EVENT_DRINK_MENU = [
+  "Black",
+  "Latte",
+  "Caramel Latte",
+  "Hazelnut Latte",
+  "Matcha",
+  "Chocolate",
+] as const;
+
+export const CART_EVENTS_PHOTO_CAPTION = stripCartWhatsAppCopy(
+  [
+    "Celsius mobile espresso bar",
+    "Tell us the date and roughly how many cups or guests. We will match the cart setup and price.",
+    "Menu: Black, Latte, Caramel Latte, Hazelnut Latte, Matcha, Chocolate. Oat milk available. Halal-friendly.",
+    "KL, Shah Alam, PJ, Subang, Putrajaya, Cyberjaya, Nilai, Selangor. Need 2m x 2m and a 13A socket.",
+  ].join("\n"),
+);
+
 export const CART_CLOSING_FALLBACK_REPLY =
-  "Hi, thanks for messaging Celsius Coffee.\nWhat is the event date, and roughly how many guests?";
+  "Hi, thanks for messaging Celsius Coffee.\nWhat is the event date, and roughly how many cups?";
 
 export function cartDepositPaidMessage(opts: {
   remainingRm: number;
