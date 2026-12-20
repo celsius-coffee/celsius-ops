@@ -11,6 +11,7 @@ interface StripePaymentSheetProps {
   clientSecret:  string;
   orderId:       string;
   paymentMethod: string;
+  stripeAccountId?: string | null;
   total:         number;   // in RM (e.g. 12.50)
   onSuccess:     () => void;
   onClose:       () => void;
@@ -27,6 +28,7 @@ export function StripePaymentSheet({
   clientSecret,
   orderId,
   paymentMethod,
+  stripeAccountId,
   total,
   onSuccess,
   onClose,
@@ -102,6 +104,7 @@ export function StripePaymentSheet({
             clientSecret={clientSecret}
             paymentMethod={paymentMethod}
             orderId={orderId}
+            stripeAccountId={stripeAccountId}
             onReady={handleReady}
           />
 

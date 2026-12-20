@@ -12,6 +12,10 @@ import { queryOrderCheckout } from "@/lib/payments/checkout-query";
 import { markRmOrderPaid } from "@/lib/revenue-monster/order-status";
 import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { resolveWindow } from "./window";
+import {
+  lookupConnectedAccountId,
+  stripeAccountRequestOptions,
+} from "@/lib/payments/stripe-connect";
 
 /**
  * Audit/backfill sweep for the "paid but failed" class of incident
@@ -148,11 +152,15 @@ export async function GET(request: NextRequest) {
     // No hosted checkout — check Stripe by the intent's orderId metadata.
     // Covers the declined-then-retried-successfully intent case.
     if (!stripe) { deferred += 1; return; }
-    const search = await stripe.paymentIntents.search({
-      query: `metadata['orderId']:'${order.id}'`,
-      limit: 1,
-      expand: ["data.latest_charge"],
-    });
+    const stripeAccountId = await lookupConnectedAccountId(supabase, order.store_id);
+    const search = await stripe.paymentIntents.search(
+      {
+        query: `metadata['orderId']:'${order.id}'`,
+        limit: 1,
+        expand: ["data.latest_charge"],
+      },
+      stripeAccountRequestOptions(stripeAccountId),
+    );
     checked += 1;
     const intent = search.data[0];
     if (!intent || intent.status !== "succeeded") return;

@@ -52,6 +52,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { RmCheckoutModal } from "../components/RmCheckoutModal";
 import { useStripe } from "@/lib/stripe-shim";
 import { directApplePayAvailable, payWithApplePay } from "@/lib/apple-pay";
+import { ensureStripeAccount } from "@/lib/stripe-connect";
 
 // Remember the customer's last-used payment method so the next
 // checkout starts with it pre-selected — Uber Eats-style "collapsed"
@@ -979,6 +980,7 @@ export default function Checkout() {
       let piJson = (await piRes.json()) as {
         clientSecret?:    string;
         paymentIntentId?: string;
+        stripeAccountId?: string | null;
         amount?:          number;
         skipPayment?:     boolean;
         error?:           string;
@@ -1008,6 +1010,7 @@ export default function Checkout() {
           `${stage} HTTP ${piRes.status}: ${piJson.error || "no clientSecret"}`
         );
       }
+      await ensureStripeAccount(piJson.stripeAccountId);
 
       // Apple Pay on iPhone opens the native Apple Pay sheet directly;
       // everything else (and Apple Pay where the device can't) uses

@@ -11,6 +11,20 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **Stripe Connect per-outlet Direct Charges (PR, not merged).**
+  Schema already had `Outlet.stripeAccountId` / `stripeOnboarded` and the
+  `outlet_settings` view columns. Shah Alam stays on the platform account.
+  Tamarind and Conezion can onboard from Settings → Integrations → Stripe
+  Connect (Accounts v2: full dashboard, fees_collector=stripe,
+  losses_collector=stripe). Order payment routes Direct-Charge when
+  `stripe_onboarded` and `stripe_account_id` are set, otherwise fall back to
+  HQ. Webhook accepts platform + Connect secrets and syncs `account.updated`.
+  Pickup-native changes are JS-only OTA. Rebased onto #1310, which already
+  writes `storeId` on `/api/checkout/create-payment-intent` metadata.
+  Resume: owner enables Connect in Stripe Dashboard, adds the Connect webhook,
+  sets `STRIPE_SECRET_KEY` on backoffice and `STRIPE_CONNECT_WEBHOOK_SECRET`
+  on the order app, then onboard Tamarind/Conezion and link Maybank 9345 / 2644.
+
 - 2026-12-20 — **WhatsApp cart Flow restructure + no photo (follow-up PR, not merged).**
   #1312 merged the short welcome only. This follow-up stops the hero photo,
   restructures the Flow to `DETAILS` then `CUPS`, quotes on submit, and claims
