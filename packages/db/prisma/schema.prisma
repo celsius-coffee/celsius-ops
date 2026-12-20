@@ -2409,7 +2409,8 @@ model CartBookingThread {
   @@index([aiPaused])
 }
 
-/// Coffee-cart booking locked by a flat RM 100 Stripe Checkout deposit.
+/// Coffee-cart booking. Deposit (RM 100) when the event is >= 7 days away in MYT;
+/// full payment upfront when the event is < 7 days away.
 model CartBooking {
   id                     String    @id @default(uuid())
   threadId               String
@@ -2430,14 +2431,24 @@ model CartBooking {
   stripeCheckoutSessionId String?  @unique
   stripePaymentIntentId  String?
   checkoutUrl            String?
-  status                 String    @default("quoted") // quoted | awaiting_deposit | paid | cancelled
+  status                 String    @default("quoted") // quoted | awaiting_deposit | awaiting_full_payment | paid | awaiting_balance | PAID_IN_FULL | cancelled
   paidAt                 DateTime?
   syafiqNotifiedAt       DateTime?
   customerNotifiedAt     DateTime?
+  paymentType            String?   // deposit | full_payment
+  amountDueNowRm         Decimal?  @db.Decimal(10, 2)
+  amountPaidRm           Decimal   @default(0) @db.Decimal(10, 2)
+  invoiceNumber          String?   @unique
+  invoiceIssuedAt        DateTime?
+  balanceReminderSentAt  DateTime?
+  balancePaidAt          DateTime?
+  balanceCheckoutUrl     String?
+  stripeBalanceCheckoutSessionId String? @unique
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
   @@index([phone])
   @@index([status])
   @@index([threadId])
+  @@index([eventDate])
 }

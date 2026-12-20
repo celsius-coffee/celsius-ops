@@ -148,7 +148,7 @@ export async function startCartTestMode(opts: {
   });
 
   await prisma.cartBooking.updateMany({
-    where: { phone, status: { in: ["quoted", "awaiting_deposit"] } },
+    where: { phone, status: { in: ["quoted", "awaiting_deposit", "awaiting_full_payment"] } },
     data: { status: "cancelled" },
   });
 

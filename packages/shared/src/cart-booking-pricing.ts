@@ -1,13 +1,22 @@
 /**
  * Locked coffee-cart / catering prices for the WhatsApp closing agent.
- * Deposit is a flat RM 100. There is no RM 200 option.
+ *
+ * Payment rule (Asia/Kuala_Lumpur calendar days):
+ * - Event date >= 7 days away: RM 100 deposit now; full balance due 7 days before the event.
+ * - Event date < 7 days away: full payment upfront (package total + RM 300 event charge).
  */
 
 export const CART_DEPOSIT_RM = 100;
 export const CART_EVENT_CHARGE_RM = 300;
 export const CART_13OZ_PER_CUP_RM = 11.8;
+export const CART_BALANCE_DUE_DAYS = 7;
+export const CART_PAYMENT_TERMS =
+  "Full payment due 1 week before event; events within 7 days require full payment upfront";
+export const CART_MYT_TZ = "Asia/Kuala_Lumpur";
 
 export type CartCupSize = "7oz" | "13oz";
+export type CartPaymentMode = "deposit" | "full_payment";
+export type CartCheckoutKind = CartPaymentMode | "balance";
 
 export interface CartQuote {
   cupSize: CartCupSize;
@@ -17,6 +26,29 @@ export interface CartQuote {
   eventChargeRm: number;
   totalRm: number;
   depositRm: number;
+}
+
+export interface CartPaymentPlan {
+  mode: CartPaymentMode;
+  eventDateMyt: string;
+  daysUntilEvent: number;
+  quote: CartQuote;
+  totalRm: number;
+  amountDueNowRm: number;
+  remainingBalanceRm: number;
+  unitAmountSen: number;
+  depositRm: number;
+  paymentTerms: string;
+}
+
+export interface CartBookingDetails {
+  customerName?: string | null;
+  eventDate?: string | null;
+  eventTime?: string | null;
+  location?: string | null;
+  cupSize?: string | null;
+  cups?: number | null;
+  packageNotes?: string | null;
 }
 
 export function sevenOzRate(cups: number): number {
@@ -41,14 +73,247 @@ export function quoteCartBooking(cupSize: CartCupSize, cups: number): CartQuote 
   };
 }
 
-export function formatCartQuote(quote: CartQuote): string {
+export function rmToSen(rm: number): number {
+  return Math.round(roundMoney(rm) * 100);
+}
+
+export function senToRm(sen: number): number {
+  return roundMoney(sen / 100);
+}
+
+/** Calendar date YYYY-MM-DD in Malaysia time. */
+export function mytYmd(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: CART_MYT_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function ymdIfValid(year: number, month: number, day: number): string | null {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (year < 2020 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return null;
+  }
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+/**
+ * Parse a customer/agent event date into YYYY-MM-DD.
+ * Accepts ISO dates, D/M/Y, and "27 Dec 2026" / "27 December 2026".
+ */
+export function parseCartEventDate(raw: string | null | undefined): string | null {
+  const text = (raw ?? "").trim();
+  if (!text) return null;
+
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) return ymdIfValid(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  const dmy = text.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (dmy) return ymdIfValid(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
+
+  const named = text.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (named) {
+    const month = MONTHS[named[2].toLowerCase()];
+    if (month) return ymdIfValid(Number(named[3]), month, Number(named[1]));
+  }
+
+  const namedAlt = text.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (namedAlt) {
+    const month = MONTHS[namedAlt[1].toLowerCase()];
+    if (month) return ymdIfValid(Number(namedAlt[3]), month, Number(namedAlt[2]));
+  }
+
+  return null;
+}
+
+function ymdUtcMs(ymd: string): number {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+/** Whole calendar days from today (MYT) until the event date. Negative if past. */
+export function daysUntilCartEvent(eventDate: string, now: Date = new Date()): number | null {
+  const eventYmd = parseCartEventDate(eventDate);
+  if (!eventYmd) return null;
+  const today = mytYmd(now);
+  return Math.round((ymdUtcMs(eventYmd) - ymdUtcMs(today)) / 86_400_000);
+}
+
+export function cartPaymentModeForEventDate(
+  eventDate: string,
+  now: Date = new Date(),
+): CartPaymentMode | null {
+  const days = daysUntilCartEvent(eventDate, now);
+  if (days == null || days < 0) return null;
+  return days >= CART_BALANCE_DUE_DAYS ? "deposit" : "full_payment";
+}
+
+export function planCartPayment(
+  cupSize: CartCupSize,
+  cups: number,
+  eventDate: string,
+  now: Date = new Date(),
+): CartPaymentPlan {
+  const eventDateMyt = parseCartEventDate(eventDate);
+  if (!eventDateMyt) {
+    throw new Error("Event date must be a real calendar date (YYYY-MM-DD).");
+  }
+  const daysUntilEvent = daysUntilCartEvent(eventDateMyt, now);
+  if (daysUntilEvent == null || daysUntilEvent < 0) {
+    throw new Error("Event date is in the past.");
+  }
+  const quote = quoteCartBooking(cupSize, cups);
+  const mode: CartPaymentMode = daysUntilEvent >= CART_BALANCE_DUE_DAYS ? "deposit" : "full_payment";
+  const amountDueNowRm = mode === "deposit" ? CART_DEPOSIT_RM : quote.totalRm;
+  const remainingBalanceRm = roundMoney(quote.totalRm - amountDueNowRm);
+  return {
+    mode,
+    eventDateMyt,
+    daysUntilEvent,
+    quote,
+    totalRm: quote.totalRm,
+    amountDueNowRm,
+    remainingBalanceRm,
+    unitAmountSen: rmToSen(amountDueNowRm),
+    depositRm: mode === "deposit" ? CART_DEPOSIT_RM : 0,
+    paymentTerms: CART_PAYMENT_TERMS,
+  };
+}
+
+export function remainingCartBalanceRm(totalRm: number, amountPaidRm: number): number {
+  return roundMoney(Math.max(0, totalRm - amountPaidRm));
+}
+
+export function missingCartBookingFields(details: CartBookingDetails): string[] {
+  const missing: string[] = [];
+  if (!details.customerName?.trim()) missing.push("customer name");
+  if (!parseCartEventDate(details.eventDate)) missing.push("event date");
+  if (!details.eventTime?.trim()) missing.push("event time/duration");
+  if (!details.location?.trim() || details.location.trim().length < 8) missing.push("full venue address");
+  if (details.cupSize !== "7oz" && details.cupSize !== "13oz") missing.push("cup size (7 oz / 13 oz)");
+  if (details.cups == null || !Number.isFinite(Number(details.cups)) || Number(details.cups) < 1) {
+    missing.push("cup quantity/package tier");
+  }
+  if (details.packageNotes == null || !String(details.packageNotes).trim()) {
+    missing.push("menu/setup notes (or 'none')");
+  }
+  return missing;
+}
+
+export function formatCartQuote(quote: CartQuote, plan?: CartPaymentPlan | null): string {
   const size = quote.cupSize === "13oz" ? "13 oz" : "7 oz";
-  return [
+  const lines = [
     `${quote.cups} cups (${size}) at RM ${quote.perCupRm.toFixed(2)}/cup = RM ${quote.drinksRm.toFixed(2)}`,
     `Event charge RM ${quote.eventChargeRm.toFixed(2)}`,
     `Total RM ${quote.totalRm.toFixed(2)}`,
-    `Deposit to lock the booking: RM ${quote.depositRm.toFixed(2)}`,
-  ].join("\n");
+  ];
+  if (plan) {
+    if (plan.mode === "deposit") {
+      lines.push(`Deposit to lock the booking: RM ${plan.amountDueNowRm.toFixed(2)}`);
+      lines.push(`Remaining balance: RM ${plan.remainingBalanceRm.toFixed(2)}`);
+      lines.push("Full balance payment is due 1 week (7 days) before the event.");
+    } else {
+      lines.push(`Full payment due now: RM ${plan.amountDueNowRm.toFixed(2)}`);
+      lines.push("This event is within 7 days, so full payment is required upfront.");
+    }
+    lines.push(CART_PAYMENT_TERMS);
+  } else {
+    lines.push(`Deposit to lock the booking: RM ${quote.depositRm.toFixed(2)}`);
+  }
+  return lines.join("\n");
+}
+
+export interface CartCheckoutExpectation {
+  paymentMode: CartCheckoutKind;
+  unitAmountSen: number;
+  plan: CartPaymentPlan;
+}
+
+/**
+ * Recalculate the Stripe Checkout charge from the locked pricing table.
+ * Never trust a client-supplied amount.
+ */
+export function expectedCartCheckout(input: {
+  cupSize: CartCupSize;
+  cups: number;
+  eventDate: string;
+  paymentMode?: string | null;
+  unitAmountSen?: number | null;
+  kind?: CartCheckoutKind;
+  totalRm?: number | null;
+  amountPaidRm?: number | null;
+  now?: Date;
+}): CartCheckoutExpectation {
+  const now = input.now ?? new Date();
+  const plan = planCartPayment(input.cupSize, input.cups, input.eventDate, now);
+
+  if (input.kind === "balance") {
+    const totalRm = input.totalRm ?? plan.totalRm;
+    if (roundMoney(totalRm) !== plan.totalRm) {
+      throw new Error("Stored booking total does not match locked pricing.");
+    }
+    const paid = input.amountPaidRm ?? CART_DEPOSIT_RM;
+    const remaining = remainingCartBalanceRm(plan.totalRm, paid);
+    if (remaining <= 0) throw new Error("Booking has no remaining balance.");
+    const unitAmountSen = rmToSen(remaining);
+    if (input.unitAmountSen != null && Number(input.unitAmountSen) !== unitAmountSen) {
+      throw new Error("Checkout amount does not match the remaining balance.");
+    }
+    return { paymentMode: "balance", unitAmountSen, plan };
+  }
+
+  if (input.paymentMode && input.paymentMode !== plan.mode) {
+    throw new Error(
+      `Payment mode must be ${plan.mode} for an event ${plan.daysUntilEvent} day(s) away.`,
+    );
+  }
+  if (input.unitAmountSen != null && Number(input.unitAmountSen) !== plan.unitAmountSen) {
+    throw new Error(
+      `Checkout amount must be ${plan.unitAmountSen} sen for ${plan.mode}.`,
+    );
+  }
+  return { paymentMode: plan.mode, unitAmountSen: plan.unitAmountSen, plan };
+}
+
+export function cartInvoiceNumber(bookingId: string, issuedAt: Date = new Date()): string {
+  const ymd = mytYmd(issuedAt).replace(/-/g, "");
+  const suffix = bookingId.replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase() || "BOOK";
+  return `CART-${ymd}-${suffix}`;
 }
 
 function roundMoney(n: number): number {

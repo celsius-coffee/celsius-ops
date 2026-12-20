@@ -1,9 +1,11 @@
 /**
  * WhatsApp coffee-cart / catering closing agent.
  *
- * Handles customer enquiries on the existing Cloud API webhook. Quotes locked
- * prices, collects event details, and sends a Stripe Checkout link for the
- * flat RM 100 deposit. Never notifies Syafiq. Human inbox replies pause AI.
+ * Handles customer enquiries on the existing Cloud API webhook. Collects
+ * complete event details, quotes locked prices, and sends a PDF invoice plus
+ * a Stripe Checkout link. Payment is RM 100 deposit when the event is >= 7
+ * days away (MYT), otherwise full payment upfront. Never notifies Syafiq.
+ * Human inbox replies pause AI.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import type { Prisma } from "@celsius/db";
@@ -12,11 +14,15 @@ import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
   describeWhatsAppSendError,
   formatCartQuote,
+  missingCartBookingFields,
+  parseCartEventDate,
+  planCartPayment,
   quoteCartBooking,
+  sendWhatsAppCloudPdf,
   sendWhatsAppCloudText,
   type CartCupSize,
 } from "@celsius/shared";
-import { createCartCheckoutLink } from "./checkout";
+import { createCartCheckoutLink, fetchCartInvoicePdf } from "./checkout";
 import {
   customerFacingCollected,
   preserveCartTestFlags,
@@ -50,14 +56,21 @@ Speak like a warm Malaysian teammate. Mix casual BM and English the way the cust
 You handle coffee cart / catering enquiries end to end:
 - Answer questions about the cart, cups, and packages.
 - Quote locked prices only. Never invent a discount.
-- Collect event date, time, location, cup size, and estimated cups or package.
-- When those details are in, send the Stripe Checkout link to lock the booking.
+- Collect ALL of these before quoting a formal package, issuing an invoice, or sending a payment link:
+  customer name, event date (save as YYYY-MM-DD), event time/duration, full venue address, cup size (7 oz / 13 oz), cup quantity/package tier, and menu/setup notes (save "none" if they have none).
+- When those details are in, send the PDF invoice and the Stripe Checkout link to lock the booking.
 
 Locked prices:
 - 7 oz: RM 7.90/cup for 100 cups, RM 6.90/cup for 200 cups, RM 5.90/cup for 300 cups.
 - 13 oz: RM 11.80/cup.
 - Event charge: RM 300 on every booking.
-- Deposit: flat RM 100 only via Stripe Checkout. Never offer RM 200 or any other deposit.
+
+Payment rule (Malaysia time):
+- Event date 7 or more days away: charge a flat RM 100 deposit now. Full balance payment is due 1 week (7 days) before the event.
+- Event date fewer than 7 days away: require full payment upfront (package total + RM 300 event charge). Do not offer the RM 100 deposit.
+- Never offer RM 200 or any other deposit.
+
+Payment terms to state clearly: Full payment due 1 week before event; events within 7 days require full payment upfront.
 
 If the customer asks about something that is not cart or catering, reply briefly and offer to help with a cart booking, or say a teammate can follow up.
 
@@ -120,6 +133,38 @@ async function sendCustomerReply(opts: {
   }
 }
 
+async function sendInvoicePdf(opts: {
+  to: string;
+  from: string;
+  bookingId: string;
+  caption: string;
+}) {
+  try {
+    const invoice = await fetchCartInvoicePdf(opts.bookingId);
+    const result = await sendWhatsAppCloudPdf(opts.to, invoice.bytes, invoice.filename, opts.caption);
+    await recordOutboundMessage({
+      waMessageId: result.messageId,
+      fromNumber: opts.from,
+      toNumber: opts.to,
+      type: "document",
+      body: `[PDF] ${invoice.filename}`,
+      status: result.ok ? "sent" : "failed",
+      raw: {
+        agent: "cart-closing",
+        bookingId: opts.bookingId,
+        error: result.ok ? undefined : describeWhatsAppSendError(result),
+      },
+    });
+    if (!result.ok) {
+      console.error("[cart-closing] invoice PDF send failed:", describeWhatsAppSendError(result));
+    }
+    return result.ok;
+  } catch (e) {
+    console.error("[cart-closing] invoice PDF failed:", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
 export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<boolean> {
   try {
     if (evt.type && evt.type !== "text") return false;
@@ -166,19 +211,22 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     const tools: Anthropic.Tool[] = [
       {
         name: "quote_price",
-        description: "Quote locked cart prices for a cup size and cup count.",
+        description:
+          "Quote locked cart prices. Include eventDate (YYYY-MM-DD) so the quote states deposit vs full payment.",
         input_schema: {
           type: "object",
           properties: {
             cupSize: { type: "string", enum: ["7oz", "13oz"] },
             cups: { type: "number" },
+            eventDate: { type: "string" },
           },
           required: ["cupSize", "cups"],
         },
       },
       {
         name: "save_event_details",
-        description: "Save collected event details for this customer.",
+        description:
+          "Save collected event details. Need customer name, event date, time/duration, full venue address, cup size, cups, and menu/setup notes.",
         input_schema: {
           type: "object",
           properties: {
@@ -195,7 +243,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       {
         name: "create_checkout_link",
         description:
-          "Create the Stripe Checkout link for the flat RM 100 deposit. Only call when date, time, location, cup size and cups are known.",
+          "Create the Stripe Checkout link and PDF invoice. Only call when name, date, time, full venue address, cup size, cups, and notes are known.",
         input_schema: { type: "object", properties: {} },
       },
     ];
@@ -238,12 +286,27 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
           if (tool.name === "quote_price") {
             const cupSize = input.cupSize === "13oz" ? "13oz" : "7oz";
             const cups = Number(input.cups);
-            resultText = formatCartQuote(quoteCartBooking(cupSize, cups));
+            const eventDateRaw =
+              (typeof input.eventDate === "string" && input.eventDate) || nextCollected.eventDate;
+            const eventDate = parseCartEventDate(eventDateRaw);
+            const quote = quoteCartBooking(cupSize, cups);
+            if (eventDate) {
+              const plan = planCartPayment(cupSize, cups, eventDate);
+              resultText = formatCartQuote(quote, plan);
+            } else {
+              resultText =
+                formatCartQuote(quote) +
+                "\nNeed the event date before confirming deposit vs full payment. Full payment due 1 week before event; events within 7 days require full payment upfront.";
+            }
           } else if (tool.name === "save_event_details") {
+            const parsedDate =
+              typeof input.eventDate === "string" ? parseCartEventDate(input.eventDate) : null;
             nextCollected = {
               ...nextCollected,
               ...(typeof input.customerName === "string" ? { customerName: input.customerName } : {}),
-              ...(typeof input.eventDate === "string" ? { eventDate: input.eventDate } : {}),
+              ...(typeof input.eventDate === "string"
+                ? { eventDate: parsedDate ?? input.eventDate }
+                : {}),
               ...(typeof input.eventTime === "string" ? { eventTime: input.eventTime } : {}),
               ...(typeof input.location === "string" ? { location: input.location } : {}),
               ...(input.cupSize === "13oz" || input.cupSize === "7oz" ? { cupSize: input.cupSize } : {}),
@@ -261,16 +324,19 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 status: "quoted",
               },
             });
-            resultText = `Saved: ${JSON.stringify(nextCollected)}`;
+            const missing = missingCartBookingFields(nextCollected);
+            resultText = missing.length
+              ? `Saved: ${JSON.stringify(nextCollected)}. Still missing: ${missing.join(", ")}.`
+              : `Saved complete details: ${JSON.stringify(nextCollected)}`;
           } else if (tool.name === "create_checkout_link") {
             const latest = await prisma.cartBookingThread.findUnique({ where: { id: thread.id } });
             const c = {
               ...nextCollected,
               ...(customerFacingCollected(latest?.collected ?? thread.collected) as Collected),
             };
-            if (!c.eventDate || !c.eventTime || !c.location || !c.cupSize || !c.cups) {
-              resultText =
-                "Missing details. Need date, time, location, cup size and cups before creating the checkout link.";
+            const missing = missingCartBookingFields(c);
+            if (missing.length) {
+              resultText = `Missing details. Need ${missing.join(", ")} before creating the invoice and checkout link.`;
             } else {
               const checkout = await createCartCheckoutLink({
                 phone,
@@ -278,11 +344,24 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 eventDate: c.eventDate,
                 eventTime: c.eventTime,
                 location: c.location,
-                cupSize: c.cupSize,
-                cups: c.cups,
+                cupSize: c.cupSize!,
+                cups: c.cups!,
                 packageNotes: c.packageNotes,
               });
-              resultText = `Checkout link for RM ${checkout.depositRm} deposit: ${checkout.checkoutUrl}`;
+              const pdfSent = await sendInvoicePdf({
+                to: phone,
+                from: evt.toNumber,
+                bookingId: checkout.bookingId,
+                caption:
+                  checkout.paymentMode === "deposit"
+                    ? `Invoice ${checkout.invoiceNumber}. RM 100 deposit due now. Full balance payment is due 1 week (7 days) before the event.`
+                    : `Invoice ${checkout.invoiceNumber}. Full payment of RM ${checkout.amountDueNowRm.toFixed(2)} is due now because the event is within 7 days.`,
+              });
+              const payLine =
+                checkout.paymentMode === "deposit"
+                  ? `Checkout link for RM ${checkout.amountDueNowRm.toFixed(2)} deposit: ${checkout.checkoutUrl}. Remaining balance RM ${checkout.remainingBalanceRm.toFixed(2)} is due 1 week (7 days) before the event.`
+                  : `Checkout link for full payment RM ${checkout.amountDueNowRm.toFixed(2)}: ${checkout.checkoutUrl}. This event is within 7 days, so full payment is required upfront.`;
+              resultText = `${payLine} Invoice ${checkout.invoiceNumber} PDF ${pdfSent ? "sent" : "could not be sent, share the payment link anyway"}.`;
             }
           } else {
             resultText = "Unknown tool";
@@ -296,7 +375,8 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     }
 
     if (!reply) {
-      reply = "Hi, thanks for messaging Celsius. Nak book coffee cart ke? Share date, time, location and anggaran cups, nanti I quote.";
+      reply =
+        "Hi, thanks for messaging Celsius. Nak book coffee cart ke? Share nama, date, time, full venue address, cup size, anggaran cups, and any menu notes, nanti I quote.";
     }
 
     await sendCustomerReply({

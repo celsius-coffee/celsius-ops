@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkCronAuth } from "@celsius/shared";
-import { createCartDepositCheckout, upsertQuotedBooking } from "@/lib/cart-bookings";
+import { createCartCheckout, upsertQuotedBooking } from "@/lib/cart-bookings";
 import type { CartCupSize } from "@celsius/shared";
 
 export const preferredRegion = "iad1";
 
 /**
- * Create a Stripe Checkout link for the flat RM 100 coffee-cart deposit.
+ * Create a Stripe Checkout link for a coffee-cart booking.
  * Called by the backoffice WhatsApp closing agent with CRON_SECRET.
- * Reuses STRIPE_SECRET_KEY already configured on this order app.
+ *
+ * The client must pass paymentMode (`deposit` | `full_payment`) and
+ * unit_amount in sen. The server recalculates both from the locked pricing
+ * table and the event date in Asia/Kuala_Lumpur, and rejects any mismatch.
  */
 export async function POST(request: NextRequest) {
   const cronAuth = checkCronAuth(request.headers);
@@ -27,7 +30,22 @@ export async function POST(request: NextRequest) {
       cupSize?: CartCupSize;
       cups?: number;
       packageNotes?: string;
+      paymentMode?: string;
+      unit_amount?: number;
+      unitAmountSen?: number;
     };
+
+    const paymentMode = body.paymentMode;
+    const unitAmountSen = body.unit_amount ?? body.unitAmountSen;
+    if (paymentMode !== "deposit" && paymentMode !== "full_payment") {
+      return NextResponse.json(
+        { error: "paymentMode must be deposit or full_payment" },
+        { status: 400 },
+      );
+    }
+    if (unitAmountSen == null || !Number.isFinite(Number(unitAmountSen))) {
+      return NextResponse.json({ error: "unit_amount in sen is required" }, { status: 400 });
+    }
 
     let bookingId = body.bookingId;
     if (!bookingId) {
@@ -47,18 +65,32 @@ export async function POST(request: NextRequest) {
       bookingId = created.bookingId;
     }
 
-    const checkout = await createCartDepositCheckout({ bookingId });
+    const checkout = await createCartCheckout({
+      bookingId,
+      paymentMode,
+      unitAmountSen: Number(unitAmountSen),
+    });
     return NextResponse.json({
       ok: true,
       bookingId,
       checkoutUrl: checkout.url,
       sessionId: checkout.sessionId,
-      depositRm: 100,
+      paymentMode: checkout.paymentMode,
+      unit_amount: checkout.unitAmountSen,
+      amountDueNowRm: checkout.amountDueNowRm,
+      remainingBalanceRm: checkout.remainingBalanceRm,
+      totalRm: checkout.totalRm,
+      invoiceNumber: checkout.invoiceNumber,
+      depositRm: checkout.depositRm,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[bookings/checkout]", message);
-    const status = /STRIPE_SECRET_KEY/.test(message) ? 503 : 500;
+    const status = /STRIPE_SECRET_KEY/.test(message)
+      ? 503
+      : /must be|required|Missing details|does not match|in the past|calendar date/.test(message)
+        ? 400
+        : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }
