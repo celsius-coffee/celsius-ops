@@ -4,6 +4,9 @@ import {
   CART_PAYMENT_TERMS,
   cartPaymentModeForEventDate,
   daysUntilCartEvent,
+  CART_BRANDING_ADDON_RM,
+  CART_MAX_DISCOUNT_RM,
+  clampCartDiscountRm,
   expectedCartCheckout,
   formatCartQuote,
   missingCartBookingFields,
@@ -12,6 +15,7 @@ import {
   planCartPayment,
   quoteCartBooking,
   rmToSen,
+  recommendCartPackageCups,
   sevenOzRate,
 } from "../cart-booking-pricing";
 
@@ -29,12 +33,45 @@ describe("cart booking locked pricing", () => {
     expect(sevenOzRate(250)).toBe(6.9);
   });
 
+  it("recommends the matching 100, 200, or 300 cup tier from an estimated count", () => {
+    expect(recommendCartPackageCups(80)).toBe(100);
+    expect(recommendCartPackageCups(100)).toBe(100);
+    expect(recommendCartPackageCups(101)).toBe(200);
+    expect(recommendCartPackageCups(180)).toBe(200);
+    expect(recommendCartPackageCups(200)).toBe(200);
+    expect(recommendCartPackageCups(201)).toBe(300);
+  });
+
   it("quotes 13 oz at RM 11.80 plus the RM 300 event charge", () => {
     const q = quoteCartBooking("13oz", 80);
     expect(q.perCupRm).toBe(11.8);
     expect(q.drinksRm).toBe(944);
     expect(q.eventChargeRm).toBe(300);
     expect(q.totalRm).toBe(1244);
+  });
+
+  it("adds the optional RM 300 custom branding add-on to the listed total", () => {
+    expect(CART_BRANDING_ADDON_RM).toBe(300);
+    const plain = quoteCartBooking("7oz", 100);
+    const branded = quoteCartBooking("7oz", 100, true);
+    expect(plain.brandingRm).toBe(0);
+    expect(plain.totalRm).toBe(1090);
+    expect(branded.brandingRm).toBe(300);
+    expect(branded.totalRm).toBe(1390);
+    const plan = planCartPayment("7oz", 100, "2026-12-22", NOW_MYT_DEC20, 0, true);
+    expect(plan.listedTotalRm).toBe(1390);
+    expect(plan.amountDueNowRm).toBe(1390);
+    const checkout = expectedCartCheckout({
+      cupSize: "7oz",
+      cups: 100,
+      eventDate: "2026-12-22",
+      paymentMode: "full_payment",
+      branding: true,
+      unitAmountSen: 139000,
+      now: NOW_MYT_DEC20,
+    });
+    expect(checkout.plan.totalRm).toBe(1390);
+    expect(checkout.unitAmountSen).toBe(139000);
   });
 
   it("locks the deposit at a flat RM 100", () => {
@@ -59,6 +96,16 @@ describe("cart payment mode by event date in MYT", () => {
     expect(parseCartEventDate("27 Dec 2026")).toBe("2026-12-27");
     expect(parseCartEventDate("27 December 2026")).toBe("2026-12-27");
     expect(parseCartEventDate("next Saturday")).toBeNull();
+  });
+
+  it("resolves month and day without a year to the next upcoming MYT date", () => {
+    expect(parseCartEventDate("13 Jan", NOW_MYT_DEC20)).toBe("2027-01-13");
+    expect(parseCartEventDate("13 January", NOW_MYT_DEC20)).toBe("2027-01-13");
+    expect(parseCartEventDate("Jan 13", NOW_MYT_DEC20)).toBe("2027-01-13");
+    expect(parseCartEventDate("27 Dec", NOW_MYT_DEC20)).toBe("2026-12-27");
+    expect(parseCartEventDate("13 Dec", NOW_MYT_DEC20)).toBe("2027-12-13");
+    expect(parseCartEventDate("13/1", NOW_MYT_DEC20)).toBe("2027-01-13");
+    expect(parseCartEventDate("13 Jan 2026", NOW_MYT_DEC20)).toBe("2026-01-13");
   });
 
   it("charges the RM 100 deposit when the event is 7 or more days away", () => {
@@ -90,6 +137,60 @@ describe("cart payment mode by event date in MYT", () => {
     expect(plan.mode).toBe("full_payment");
     expect(plan.totalRm).toBe(890);
     expect(plan.unitAmountSen).toBe(89000);
+  });
+});
+
+describe("closing discount cap", () => {
+  it("never lets a requested discount exceed RM 100", () => {
+    expect(CART_MAX_DISCOUNT_RM).toBe(100);
+    expect(clampCartDiscountRm(40)).toBe(40);
+    expect(clampCartDiscountRm(100)).toBe(100);
+    expect(clampCartDiscountRm(150)).toBe(100);
+    expect(clampCartDiscountRm(999)).toBe(100);
+    expect(clampCartDiscountRm(-20)).toBe(0);
+  });
+
+  it("applies at most RM 100 off the listed total and checkout amount", () => {
+    const plan = planCartPayment("7oz", 100, "2026-12-22", NOW_MYT_DEC20, 150);
+    expect(plan.listedTotalRm).toBe(1090);
+    expect(plan.discountRm).toBe(100);
+    expect(plan.totalRm).toBe(990);
+    expect(plan.amountDueNowRm).toBe(990);
+    expect(plan.unitAmountSen).toBe(99000);
+
+    const checkout = expectedCartCheckout({
+      cupSize: "7oz",
+      cups: 100,
+      eventDate: "2026-12-22",
+      paymentMode: "full_payment",
+      discountRm: 100,
+      unitAmountSen: 99000,
+      now: NOW_MYT_DEC20,
+    });
+    expect(checkout.plan.totalRm).toBe(990);
+    expect(checkout.unitAmountSen).toBe(99000);
+  });
+
+  it("rejects a checkout discount above the RM 100 server cap", () => {
+    expect(() =>
+      expectedCartCheckout({
+        cupSize: "7oz",
+        cups: 100,
+        eventDate: "2026-12-22",
+        paymentMode: "full_payment",
+        discountRm: 150,
+        unitAmountSen: 94000,
+        now: NOW_MYT_DEC20,
+      }),
+    ).toThrow(/RM 100/);
+  });
+
+  it("keeps the RM 100 deposit and reduces only the remaining balance", () => {
+    const plan = planCartPayment("7oz", 200, "2026-12-27", NOW_MYT_DEC20, 100);
+    expect(plan.listedTotalRm).toBe(1680);
+    expect(plan.totalRm).toBe(1580);
+    expect(plan.amountDueNowRm).toBe(100);
+    expect(plan.remainingBalanceRm).toBe(1480);
   });
 });
 

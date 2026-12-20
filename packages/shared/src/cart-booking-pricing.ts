@@ -7,7 +7,10 @@
  */
 
 export const CART_DEPOSIT_RM = 100;
+export const CART_MAX_DISCOUNT_RM = 100;
 export const CART_EVENT_CHARGE_RM = 300;
+export const CART_BRANDING_ADDON_RM = 300;
+export const CART_BRANDING_NOTE = "Custom cart and cup branding";
 export const CART_13OZ_PER_CUP_RM = 11.8;
 export const CART_BALANCE_DUE_DAYS = 7;
 export const CART_PAYMENT_TERMS =
@@ -24,6 +27,7 @@ export interface CartQuote {
   perCupRm: number;
   drinksRm: number;
   eventChargeRm: number;
+  brandingRm: number;
   totalRm: number;
   depositRm: number;
 }
@@ -33,6 +37,8 @@ export interface CartPaymentPlan {
   eventDateMyt: string;
   daysUntilEvent: number;
   quote: CartQuote;
+  listedTotalRm: number;
+  discountRm: number;
   totalRm: number;
   amountDueNowRm: number;
   remainingBalanceRm: number;
@@ -49,6 +55,8 @@ export interface CartBookingDetails {
   cupSize?: string | null;
   cups?: number | null;
   packageNotes?: string | null;
+  discountRm?: number | null;
+  branding?: boolean | null;
 }
 
 export function sevenOzRate(cups: number): number {
@@ -57,18 +65,61 @@ export function sevenOzRate(cups: number): number {
   return 7.9;
 }
 
-export function quoteCartBooking(cupSize: CartCupSize, cups: number): CartQuote {
+/** Map an estimated cup or guest count onto the 100 / 200 / 300 cart tier. */
+export function recommendCartPackageCups(estimated: number): 100 | 200 | 300 {
+  const qty = Math.max(1, Math.round(estimated));
+  if (qty > 200) return 300;
+  if (qty > 100) return 200;
+  return 100;
+}
+
+export function cartPackageDuration(cups: number): string {
+  const tier = recommendCartPackageCups(cups);
+  if (tier === 300) return "4 hours";
+  if (tier === 200) return "3 hours";
+  return "2 hours";
+}
+
+export function cartPackageBaristas(cups: number): number {
+  const tier = recommendCartPackageCups(cups);
+  if (tier === 300) return 3;
+  if (tier === 200) return 2;
+  return 1;
+}
+
+export function parseCartBrandingFlag(raw: unknown): boolean {
+  if (raw === true || raw === 1) return true;
+  const text = String(raw ?? "").trim().toLowerCase();
+  return text === "true" || text === "yes" || text === "1" || text === "on";
+}
+
+export function cartBrandingFromNotes(notes: string | null | undefined): boolean {
+  return new RegExp(CART_BRANDING_NOTE, "i").test(notes ?? "");
+}
+
+export function withCartBrandingNotes(notes: string | null | undefined, branding: boolean): string {
+  const cleaned = String(notes ?? "")
+    .replace(new RegExp(`^${CART_BRANDING_NOTE}\\.?\\s*`, "i"), "")
+    .trim();
+  if (!branding) return cleaned || "none";
+  if (!cleaned || cleaned.toLowerCase() === "none") return `${CART_BRANDING_NOTE}.`;
+  return `${CART_BRANDING_NOTE}. ${cleaned}`;
+}
+
+export function quoteCartBooking(cupSize: CartCupSize, cups: number, branding = false): CartQuote {
   const qty = Math.max(1, Math.round(cups));
   const perCupRm = cupSize === "13oz" ? CART_13OZ_PER_CUP_RM : sevenOzRate(qty);
   const drinksRm = roundMoney(perCupRm * qty);
   const eventChargeRm = CART_EVENT_CHARGE_RM;
+  const brandingRm = branding ? CART_BRANDING_ADDON_RM : 0;
   return {
     cupSize,
     cups: qty,
     perCupRm,
     drinksRm,
     eventChargeRm,
-    totalRm: roundMoney(drinksRm + eventChargeRm),
+    brandingRm,
+    totalRm: roundMoney(drinksRm + eventChargeRm + brandingRm),
     depositRm: CART_DEPOSIT_RM,
   };
 }
@@ -94,28 +145,37 @@ export function mytYmd(now: Date = new Date()): string {
 const MONTHS: Record<string, number> = {
   jan: 1,
   january: 1,
+  januari: 1,
   feb: 2,
   february: 2,
+  februari: 2,
   mar: 3,
   march: 3,
+  mac: 3,
   apr: 4,
   april: 4,
   may: 5,
+  mei: 5,
   jun: 6,
   june: 6,
   jul: 7,
   july: 7,
+  julai: 7,
   aug: 8,
   august: 8,
+  ogos: 8,
   sep: 9,
   sept: 9,
   september: 9,
   oct: 10,
   october: 10,
+  oktober: 10,
   nov: 11,
   november: 11,
   dec: 12,
   december: 12,
+  dis: 12,
+  disember: 12,
 };
 
 function pad2(n: number): string {
@@ -132,11 +192,23 @@ function ymdIfValid(year: number, month: number, day: number): string | null {
   return `${year}-${pad2(month)}-${pad2(day)}`;
 }
 
+function nextUpcomingMonthDay(month: number, day: number, now: Date): string | null {
+  const today = mytYmd(now);
+  const year = Number(today.slice(0, 4));
+  const thisYear = ymdIfValid(year, month, day);
+  if (thisYear && thisYear >= today) return thisYear;
+  return ymdIfValid(year + 1, month, day);
+}
+
 /**
  * Parse a customer/agent event date into YYYY-MM-DD.
  * Accepts ISO dates, D/M/Y, and "27 Dec 2026" / "27 December 2026".
+ * Month + day without a year resolves to the next upcoming occurrence in MYT.
  */
-export function parseCartEventDate(raw: string | null | undefined): string | null {
+export function parseCartEventDate(
+  raw: string | null | undefined,
+  now: Date = new Date(),
+): string | null {
   const text = (raw ?? "").trim();
   if (!text) return null;
 
@@ -158,6 +230,23 @@ export function parseCartEventDate(raw: string | null | undefined): string | nul
     if (month) return ymdIfValid(Number(namedAlt[3]), month, Number(namedAlt[2]));
   }
 
+  const namedNoYear = text.match(/^(\d{1,2})\s+([A-Za-z]+)$/);
+  if (namedNoYear) {
+    const month = MONTHS[namedNoYear[2].toLowerCase()];
+    if (month) return nextUpcomingMonthDay(month, Number(namedNoYear[1]), now);
+  }
+
+  const namedAltNoYear = text.match(/^([A-Za-z]+)\s+(\d{1,2})$/);
+  if (namedAltNoYear) {
+    const month = MONTHS[namedAltNoYear[1].toLowerCase()];
+    if (month) return nextUpcomingMonthDay(month, Number(namedAltNoYear[2]), now);
+  }
+
+  const dmyNoYear = text.match(/^(\d{1,2})[\/.\-](\d{1,2})$/);
+  if (dmyNoYear) {
+    return nextUpcomingMonthDay(Number(dmyNoYear[2]), Number(dmyNoYear[1]), now);
+  }
+
   return null;
 }
 
@@ -168,7 +257,7 @@ function ymdUtcMs(ymd: string): number {
 
 /** Whole calendar days from today (MYT) until the event date. Negative if past. */
 export function daysUntilCartEvent(eventDate: string, now: Date = new Date()): number | null {
-  const eventYmd = parseCartEventDate(eventDate);
+  const eventYmd = parseCartEventDate(eventDate, now);
   if (!eventYmd) return null;
   const today = mytYmd(now);
   return Math.round((ymdUtcMs(eventYmd) - ymdUtcMs(today)) / 86_400_000);
@@ -183,13 +272,35 @@ export function cartPaymentModeForEventDate(
   return days >= CART_BALANCE_DUE_DAYS ? "deposit" : "full_payment";
 }
 
+/** Clamp a requested closing discount to the RM 100 hard cap. Never exceeds RM 100. */
+export function clampCartDiscountRm(requested: unknown): number {
+  const n = typeof requested === "number" ? requested : Number(requested);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return roundMoney(Math.min(n, CART_MAX_DISCOUNT_RM));
+}
+
+export function cartDiscountFromStoredTotal(
+  listedTotalRm: number,
+  storedTotalRm: number | null | undefined,
+): number {
+  if (storedTotalRm == null || !Number.isFinite(Number(storedTotalRm))) return 0;
+  const discount = roundMoney(listedTotalRm - Number(storedTotalRm));
+  if (discount <= 0) return 0;
+  if (discount > CART_MAX_DISCOUNT_RM) {
+    throw new Error("Stored booking discount exceeds the RM 100 cap.");
+  }
+  return discount;
+}
+
 export function planCartPayment(
   cupSize: CartCupSize,
   cups: number,
   eventDate: string,
   now: Date = new Date(),
+  discountRm: unknown = 0,
+  branding = false,
 ): CartPaymentPlan {
-  const eventDateMyt = parseCartEventDate(eventDate);
+  const eventDateMyt = parseCartEventDate(eventDate, now);
   if (!eventDateMyt) {
     throw new Error("Event date must be a real calendar date (YYYY-MM-DD).");
   }
@@ -197,16 +308,21 @@ export function planCartPayment(
   if (daysUntilEvent == null || daysUntilEvent < 0) {
     throw new Error("Event date is in the past.");
   }
-  const quote = quoteCartBooking(cupSize, cups);
+  const quote = quoteCartBooking(cupSize, cups, branding);
+  const discount = clampCartDiscountRm(discountRm);
+  const listedTotalRm = quote.totalRm;
+  const totalRm = roundMoney(Math.max(0, listedTotalRm - discount));
   const mode: CartPaymentMode = daysUntilEvent >= CART_BALANCE_DUE_DAYS ? "deposit" : "full_payment";
-  const amountDueNowRm = mode === "deposit" ? CART_DEPOSIT_RM : quote.totalRm;
-  const remainingBalanceRm = roundMoney(quote.totalRm - amountDueNowRm);
+  const amountDueNowRm = mode === "deposit" ? CART_DEPOSIT_RM : totalRm;
+  const remainingBalanceRm = roundMoney(totalRm - amountDueNowRm);
   return {
     mode,
     eventDateMyt,
     daysUntilEvent,
     quote,
-    totalRm: quote.totalRm,
+    listedTotalRm,
+    discountRm: discount,
+    totalRm,
     amountDueNowRm,
     remainingBalanceRm,
     unitAmountSen: rmToSen(amountDueNowRm),
@@ -240,9 +356,14 @@ export function formatCartQuote(quote: CartQuote, plan?: CartPaymentPlan | null)
   const lines = [
     `${quote.cups} cups (${size}) at RM ${quote.perCupRm.toFixed(2)}/cup = RM ${quote.drinksRm.toFixed(2)}`,
     `Event charge RM ${quote.eventChargeRm.toFixed(2)}`,
+    ...(quote.brandingRm > 0 ? [`Custom cart and cup branding RM ${quote.brandingRm.toFixed(2)}`] : []),
     `Total RM ${quote.totalRm.toFixed(2)}`,
   ];
   if (plan) {
+    if (plan.discountRm > 0) {
+      lines.push(`Closing discount: RM ${plan.discountRm.toFixed(2)}`);
+      lines.push(`Discounted total: RM ${plan.totalRm.toFixed(2)}`);
+    }
     if (plan.mode === "deposit") {
       lines.push(`Deposit to lock the booking: RM ${plan.amountDueNowRm.toFixed(2)}`);
       lines.push(`Remaining balance: RM ${plan.remainingBalanceRm.toFixed(2)}`);
@@ -277,10 +398,27 @@ export function expectedCartCheckout(input: {
   kind?: CartCheckoutKind;
   totalRm?: number | null;
   amountPaidRm?: number | null;
+  discountRm?: number | null;
+  branding?: boolean | null;
   now?: Date;
 }): CartCheckoutExpectation {
   const now = input.now ?? new Date();
-  const plan = planCartPayment(input.cupSize, input.cups, input.eventDate, now);
+  const branding = input.branding === true;
+  const listedPlan = planCartPayment(input.cupSize, input.cups, input.eventDate, now, 0, branding);
+  const storedDiscount =
+    input.totalRm != null ? cartDiscountFromStoredTotal(listedPlan.listedTotalRm, input.totalRm) : 0;
+  const requestedDiscount = input.discountRm != null ? clampCartDiscountRm(input.discountRm) : storedDiscount;
+  if (input.discountRm != null && Number(input.discountRm) > CART_MAX_DISCOUNT_RM) {
+    throw new Error("Discount cannot exceed RM 100.");
+  }
+  const plan = planCartPayment(
+    input.cupSize,
+    input.cups,
+    input.eventDate,
+    now,
+    Math.max(storedDiscount, requestedDiscount),
+    branding,
+  );
 
   if (input.kind === "balance") {
     const totalRm = input.totalRm ?? plan.totalRm;

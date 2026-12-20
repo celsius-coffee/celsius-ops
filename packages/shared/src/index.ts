@@ -30,13 +30,22 @@ export { checkCronAuth } from "./cron-auth";
 export type { CronAuthResult } from "./cron-auth";
 export {
   CART_DEPOSIT_RM,
+  CART_MAX_DISCOUNT_RM,
   CART_EVENT_CHARGE_RM,
+  CART_BRANDING_ADDON_RM,
+  CART_BRANDING_NOTE,
   CART_13OZ_PER_CUP_RM,
   CART_BALANCE_DUE_DAYS,
   CART_PAYMENT_TERMS,
   quoteCartBooking,
+  parseCartBrandingFlag,
+  cartBrandingFromNotes,
+  withCartBrandingNotes,
   formatCartQuote,
   sevenOzRate,
+  recommendCartPackageCups,
+  cartPackageDuration,
+  cartPackageBaristas,
   rmToSen,
   senToRm,
   mytYmd,
@@ -44,6 +53,8 @@ export {
   daysUntilCartEvent,
   cartPaymentModeForEventDate,
   planCartPayment,
+  clampCartDiscountRm,
+  cartDiscountFromStoredTotal,
   remainingCartBalanceRm,
   missingCartBookingFields,
   expectedCartCheckout,
@@ -80,6 +91,9 @@ export type {
 } from "./cart-booking-payment";
 export {
   CART_CLOSING_FALLBACK_REPLY,
+  CART_EVENTS_HERO_IMAGE_URL,
+  CART_EVENTS_PHOTO_CAPTION,
+  CART_EVENT_DRINK_MENU,
   containsCartEmoji,
   stripCartWhatsAppCopy,
   cartDepositPaidMessage,
@@ -94,10 +108,41 @@ export {
   sendWhatsAppCloudTemplate,
   sendWhatsAppCloudDocument,
   sendWhatsAppCloudPdf,
+  sendWhatsAppCloudFlow,
+  sendWhatsAppCloudLocationRequest,
+  sendWhatsAppCloudImage,
+  buildWhatsAppCloudFlowPayload,
+  buildWhatsAppCloudLocationRequestPayload,
+  buildWhatsAppCloudImagePayload,
   uploadWhatsAppCloudMedia,
   describeWhatsAppSendError,
 } from "./whatsapp-cloud";
 export type { WhatsAppCloudSendResult } from "./whatsapp-cloud";
+export {
+  CART_BOOKING_FLOW_CTA,
+  CART_BOOKING_FLOW_SCREEN,
+  CART_BOOKING_FLOW_VERSION,
+  CART_BOOKING_FLOW_JSON,
+  CART_BOOKING_FLOW_MESSAGE_BODY,
+  CART_LOCATION_REQUEST_BODY,
+  CART_FLOW_CUP_QUANTITIES,
+  cartBookingFlowId,
+  isCartBookingFlowConfigured,
+  formatCartVenueLocation,
+  formatCartVenueText,
+  parseCartCupSize,
+  parseCartFlowCups,
+  parseCartFlowDrinks,
+  formatCartDrinkNotes,
+  parseCartBookingFlowResponse,
+  cartFlowSummary,
+  CART_FLOW_DRINK_OPTIONS,
+} from "./cart-booking-flow";
+export type {
+  CartVenuePin,
+  FormattedCartVenue,
+  ParsedCartBookingFlow,
+} from "./cart-booking-flow";
 // Cart invoice PDF uses pdf-lib. Import from
 // `@celsius/shared/src/cart-booking-invoice` in server code only, never the barrel.
 export { checkCsrf } from "./csrf";

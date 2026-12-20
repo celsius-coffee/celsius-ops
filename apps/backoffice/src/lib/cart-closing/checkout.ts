@@ -21,6 +21,8 @@ export async function createCartCheckoutLink(input: {
   cupSize: CartCupSize;
   cups: number;
   packageNotes?: string | null;
+  discountRm?: number | null;
+  branding?: boolean | null;
 }): Promise<{
   checkoutUrl: string;
   bookingId: string;
@@ -43,6 +45,8 @@ export async function createCartCheckoutLink(input: {
     cupSize: input.cupSize,
     cups: input.cups,
     eventDate,
+    discountRm: input.discountRm,
+    branding: input.branding,
   });
 
   const secret = process.env.CRON_SECRET;
