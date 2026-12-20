@@ -53,8 +53,9 @@ require full payment upfront.
 9. Keep existing WhatsApp Cloud credentials:
    `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`,
    `WHATSAPP_VERIFY_TOKEN`.
-10. From an OWNER/ADMIN phone, send `/test` to +60 11-5459 5369, ask to book a
-    coffee cart, tap **Book Coffee Cart**, submit the Flow, then either tap
+10. From an OWNER/ADMIN phone, send `/test` to +60 11-5459 5369, then send a
+    short greeting such as `Hi`. The first reply is a short welcome plus the
+    **Book Coffee Cart** button. Tap it, submit the Flow, then either tap
     **Send location** or type the venue address.
 
 If `WHATSAPP_CART_BOOKING_FLOW_ID` is unset, the closing agent stays on the

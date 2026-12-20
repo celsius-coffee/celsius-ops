@@ -46,12 +46,13 @@ export async function sendCartBookingFlowMessage(opts: {
   to: string;
   from: string;
   replyToWaId?: string;
+  body?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const flowId = cartBookingFlowId();
   if (!flowId) {
     return { ok: false, error: "WhatsApp cart booking Flow is not configured. Continue in chat." };
   }
-  const body = stripCartWhatsAppCopy(CART_BOOKING_FLOW_MESSAGE_BODY);
+  const body = stripCartWhatsAppCopy(opts.body || CART_BOOKING_FLOW_MESSAGE_BODY);
   const result = await sendWhatsAppCloudFlow(opts.to, {
     flowId,
     body,

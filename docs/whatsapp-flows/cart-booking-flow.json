@@ -18,7 +18,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Share the event date and roughly how many cups or guests you expect. We will match the cart setup. The RM 300 event charge is added on the invoice."
+            "text": "Pick the date, start time, cup size, and roughly how many cups or guests."
           },
           {
             "type": "DatePicker",

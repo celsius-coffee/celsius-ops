@@ -94,6 +94,8 @@ export {
   CART_EVENTS_HERO_IMAGE_URL,
   CART_EVENTS_PHOTO_CAPTION,
   CART_EVENT_DRINK_MENU,
+  cartFirstEnquiryReply,
+  isSimpleCartOpener,
   containsCartEmoji,
   stripCartWhatsAppCopy,
   cartDepositPaidMessage,

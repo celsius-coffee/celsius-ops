@@ -11,6 +11,14 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **WhatsApp cart first auto-reply cleanup (PR, not merged).**
+  First enquiry now sends the events hero photo with a short caption, then a
+  spaced welcome (what the cart is, from RM 5.90/cup, RM 300 setup, RM 100
+  deposit, KL and Selangor) with a Book Coffee Cart CTA. Simple greetings skip
+  the LLM so the first reply stays canned. Customer copy and the closing prompt
+  no longer say halal-friendly. Resume: `/test`, send `Hi`, confirm the short
+  welcome and booking button, then submit the Flow.
+
 - 2026-12-20 — **WhatsApp cart closer follow-up on PR #1309 (not merged).**
   First enquiry sends `https://celsiuscoffee.com/img/events-hero.jpg`. Event
   menu is exactly Black, Latte, Caramel Latte, Hazelnut Latte, Matcha,

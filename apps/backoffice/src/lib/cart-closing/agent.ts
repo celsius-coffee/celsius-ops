@@ -13,9 +13,11 @@ import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
   CART_CLOSING_FALLBACK_REPLY,
+  cartFirstEnquiryReply,
   describeWhatsAppSendError,
   formatCartQuote,
   isCartBookingFlowConfigured,
+  isSimpleCartOpener,
   missingCartBookingFields,
   parseCartEventDate,
   planCartPayment,
@@ -79,6 +81,7 @@ type Collected = {
   cups?: number;
   packageNotes?: string;
   cartPhotoSent?: boolean;
+  firstReplySent?: boolean;
   discountRm?: number;
   branding?: boolean;
 };
@@ -265,6 +268,50 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       }
     }
 
+    const isFirstEnquiry = collected.firstReplySent !== true;
+    if (isFirstEnquiry) {
+      const flowAvailable = isCartBookingFlowConfigured();
+      const welcome = cartFirstEnquiryReply({ bookingFormAvailable: flowAvailable });
+      if (flowAvailable) {
+        const sent = await sendCartBookingFlowMessage({
+          to: phone,
+          from: evt.toNumber,
+          replyToWaId: evt.waMessageId,
+          body: welcome,
+        });
+        if (!sent.ok) {
+          await sendCustomerReply({
+            to: phone,
+            from: evt.toNumber,
+            text: cartFirstEnquiryReply({ bookingFormAvailable: false }),
+            replyToWaId: evt.waMessageId,
+          });
+        }
+      } else {
+        await sendCustomerReply({
+          to: phone,
+          from: evt.toNumber,
+          text: welcome,
+          replyToWaId: evt.waMessageId,
+        });
+      }
+      collected.firstReplySent = true;
+      const currentThread = await prisma.cartBookingThread.findUnique({ where: { id: latestThread.id } });
+      await prisma.cartBookingThread.update({
+        where: { id: latestThread.id },
+        data: {
+          collected: preserveCartTestFlags(currentThread?.collected ?? latestThread.collected, {
+            ...collected,
+            cartPhotoSent: collected.cartPhotoSent === true,
+            firstReplySent: true,
+          }) as Prisma.InputJsonValue,
+        },
+      });
+      if (isSimpleCartOpener(text)) {
+        return true;
+      }
+    }
+
     const tools: Anthropic.Tool[] = [
       {
         name: "quote_price",
@@ -337,10 +384,14 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       },
     ];
 
+    const firstEnquiryNote = isFirstEnquiry
+      ? "First enquiry welcome and booking form were already sent. Do not repeat the welcome.\n\n"
+      : "";
     const messages: Anthropic.MessageParam[] = [
       {
         role: "user",
         content:
+          firstEnquiryNote +
           `Saved details so far: ${JSON.stringify(collected)}\n\n` +
           history
             .map((m) => `${m.direction === "inbound" ? "Customer" : "Celsius"}: ${m.body ?? `[${m.type}]`}`)
