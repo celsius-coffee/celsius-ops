@@ -247,7 +247,7 @@ export function buildWhatsAppCloudFlowPayload(opts: {
           flow_action: "navigate",
           mode: "published",
           flow_action_payload: {
-            screen: opts.screen || "BOOKING",
+            screen: opts.screen || "DETAILS",
           },
         },
       },

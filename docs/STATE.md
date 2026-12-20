@@ -11,13 +11,13 @@ current month.
 
 ## Verified facts
 
-- 2026-12-20 — **WhatsApp cart first auto-reply cleanup (PR, not merged).**
-  First enquiry now sends the events hero photo with a short caption, then a
-  spaced welcome (what the cart is, from RM 5.90/cup, RM 300 setup, RM 100
-  deposit, KL and Selangor) with a Book Coffee Cart CTA. Simple greetings skip
-  the LLM so the first reply stays canned. Customer copy and the closing prompt
-  no longer say halal-friendly. Resume: `/test`, send `Hi`, confirm the short
-  welcome and booking button, then submit the Flow.
+- 2026-12-20 — **WhatsApp cart Flow restructure + no photo (follow-up PR, not merged).**
+  #1312 merged the short welcome only. This follow-up stops the hero photo,
+  restructures the Flow to `DETAILS` then `CUPS`, quotes on submit, and claims
+  inbound `waMessageId` so retries cannot send twice. Resume: republish
+  `docs/whatsapp-flows/cart-booking-flow.json`, keep
+  `WHATSAPP_CART_BOOKING_FLOW_ID`, merge and redeploy backoffice, then
+  `/test` + `Hi`.
 
 - 2026-12-20 — **Stripe outlet settlement tracker (PR, not merged).** Office
   `/finance/stripe-settlements` splits pickup-app Stripe orders by `store_id`

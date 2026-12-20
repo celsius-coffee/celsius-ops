@@ -106,50 +106,31 @@ export async function handleCartBookingFlowReply(opts: {
 
   const summary = cartFlowSummary(parsed.details, parsed.plan);
 
-  if (next.location && missingCartBookingFields(next).length === 0) {
-    const fulfilled = await fulfillCartBookingCheckout({
-      phone: opts.phone,
-      fromNumber: opts.fromNumber,
-      details: next,
+  if (!next.location) {
+    await markCartThreadAwaitingVenue({
+      threadId: opts.threadId,
+      previousCollected: opts.previousCollected,
+      collected: next as Record<string, unknown>,
+      customerName: next.customerName,
     });
-    if (fulfilled.ok) {
-      await saveCollected({
-        threadId: opts.threadId,
-        previous: opts.previousCollected,
-        next: { ...next, awaitingVenue: false },
-        customerName: next.customerName,
-        status: "awaiting_deposit",
-      });
-      return {
-        handled: true,
-        reply: stripCartWhatsAppCopy(fulfilled.reply),
-        sendLocationRequest: false,
-      };
-    }
+    await sendCartLocationRequest({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+    });
     return {
       handled: true,
-      reply: stripCartWhatsAppCopy(`${summary}\n${fulfilled.error}`),
-      sendLocationRequest: false,
+      reply: stripCartWhatsAppCopy(
+        `${summary}\n\nShare the venue next. Tap Send location, or type the full address.`,
+      ),
+      sendLocationRequest: true,
     };
   }
 
-  await markCartThreadAwaitingVenue({
-    threadId: opts.threadId,
-    previousCollected: opts.previousCollected,
-    collected: next as Record<string, unknown>,
-    customerName: next.customerName,
-  });
-  await sendCartLocationRequest({
-    to: opts.phone,
-    from: opts.fromNumber,
-    replyToWaId: opts.replyToWaId,
-  });
   return {
     handled: true,
-    reply: stripCartWhatsAppCopy(
-      `${summary}\nPlease share the venue. Tap Send location to drop a pin, or type the full address.`,
-    ),
-    sendLocationRequest: true,
+    reply: summary,
+    sendLocationRequest: false,
   };
 }
 

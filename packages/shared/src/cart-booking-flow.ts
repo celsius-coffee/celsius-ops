@@ -17,9 +17,9 @@ import {
 } from "./cart-booking-pricing";
 
 export const CART_BOOKING_FLOW_CTA = "Book Coffee Cart";
-export const CART_BOOKING_FLOW_SCREEN = "BOOKING";
+export const CART_BOOKING_FLOW_SCREEN = "DETAILS";
 export const CART_BOOKING_FLOW_VERSION = "7.3";
-export const CART_FLOW_CUP_QUANTITIES = [100, 200, 300] as const;
+export const CART_FLOW_CUP_QUANTITIES = [50, 80, 100, 150, 200, 250, 300, 400, 500] as const;
 
 export const CART_BOOKING_FLOW_MESSAGE_BODY =
   "Tap Book Coffee Cart to share the date and cup count.";
@@ -30,21 +30,33 @@ export const CART_LOCATION_REQUEST_BODY =
 export const CART_BOOKING_FLOW_JSON = {
   version: "7.3",
   routing_model: {
-    BOOKING: ["VENUE"],
-    VENUE: [],
+    DETAILS: [
+      "CUPS",
+    ],
+    CUPS: [],
   },
   screens: [
     {
-      id: "BOOKING",
-      title: "Coffee cart booking",
+      id: "DETAILS",
+      title: "Basic details",
       data: {},
       layout: {
         type: "SingleColumnLayout",
         children: [
-          { type: "TextHeading", text: "Book a Celsius coffee cart" },
+          {
+            type: "TextHeading",
+            text: "Your details",
+          },
           {
             type: "TextBody",
-            text: "Pick the date, start time, cup size, and roughly how many cups or guests.",
+            text: "Name, event date, and start time.",
+          },
+          {
+            type: "TextInput",
+            name: "customer_name",
+            label: "Customer name",
+            required: true,
+            "input-type": "text",
           },
           {
             type: "DatePicker",
@@ -59,52 +71,117 @@ export const CART_BOOKING_FLOW_JSON = {
             label: "Start time",
             required: true,
             "data-source": [
-              { id: "08:00", title: "8:00 AM" },
-              { id: "09:00", title: "9:00 AM" },
-              { id: "10:00", title: "10:00 AM" },
-              { id: "11:00", title: "11:00 AM" },
-              { id: "12:00", title: "12:00 PM" },
-              { id: "13:00", title: "1:00 PM" },
-              { id: "14:00", title: "2:00 PM" },
-              { id: "15:00", title: "3:00 PM" },
-              { id: "16:00", title: "4:00 PM" },
-              { id: "17:00", title: "5:00 PM" },
-              { id: "18:00", title: "6:00 PM" },
-              { id: "19:00", title: "7:00 PM" },
-              { id: "20:00", title: "8:00 PM" },
+              {
+                id: "08:00",
+                title: "8:00 AM",
+              },
+              {
+                id: "08:30",
+                title: "8:30 AM",
+              },
+              {
+                id: "09:00",
+                title: "9:00 AM",
+              },
+              {
+                id: "09:30",
+                title: "9:30 AM",
+              },
+              {
+                id: "10:00",
+                title: "10:00 AM",
+              },
+              {
+                id: "10:30",
+                title: "10:30 AM",
+              },
+              {
+                id: "11:00",
+                title: "11:00 AM",
+              },
+              {
+                id: "11:30",
+                title: "11:30 AM",
+              },
+              {
+                id: "12:00",
+                title: "12:00 PM",
+              },
+              {
+                id: "12:30",
+                title: "12:30 PM",
+              },
+              {
+                id: "13:00",
+                title: "1:00 PM",
+              },
+              {
+                id: "13:30",
+                title: "1:30 PM",
+              },
+              {
+                id: "14:00",
+                title: "2:00 PM",
+              },
+              {
+                id: "14:30",
+                title: "2:30 PM",
+              },
+              {
+                id: "15:00",
+                title: "3:00 PM",
+              },
+              {
+                id: "15:30",
+                title: "3:30 PM",
+              },
+              {
+                id: "16:00",
+                title: "4:00 PM",
+              },
+              {
+                id: "16:30",
+                title: "4:30 PM",
+              },
+              {
+                id: "17:00",
+                title: "5:00 PM",
+              },
+              {
+                id: "17:30",
+                title: "5:30 PM",
+              },
+              {
+                id: "18:00",
+                title: "6:00 PM",
+              },
+              {
+                id: "18:30",
+                title: "6:30 PM",
+              },
+              {
+                id: "19:00",
+                title: "7:00 PM",
+              },
+              {
+                id: "19:30",
+                title: "7:30 PM",
+              },
+              {
+                id: "20:00",
+                title: "8:00 PM",
+              },
             ],
-          },
-          {
-            type: "TextInput",
-            name: "estimated_cups",
-            label: "Cups or guests",
-            required: true,
-            "input-type": "number",
-            "helper-text": "Rough count is fine",
-          },
-          {
-            type: "RadioButtonsGroup",
-            name: "cup_size",
-            label: "Cup size",
-            required: true,
-            "data-source": [
-              { id: "7oz", title: "7 oz", description: "RM 7.90 / 6.90 / 5.90 per cup" },
-              { id: "13oz", title: "13 oz", description: "RM 11.80 per cup" },
-            ],
-          },
-          {
-            type: "TextInput",
-            name: "customer_name",
-            label: "Full name",
-            required: true,
-            "input-type": "text",
           },
           {
             type: "Footer",
             label: "Continue",
             "on-click-action": {
               name: "navigate",
-              next: { type: "screen", name: "VENUE" },
+              next: {
+                type: "screen",
+                name: "CUPS",
+              },
               payload: {},
             },
           },
@@ -112,80 +189,128 @@ export const CART_BOOKING_FLOW_JSON = {
       },
     },
     {
-      id: "VENUE",
-      title: "Venue and notes",
+      id: "CUPS",
+      title: "Cups and event",
       terminal: true,
       success: true,
       data: {},
       layout: {
         type: "SingleColumnLayout",
         children: [
-          { type: "TextHeading", text: "Event venue" },
+          {
+            type: "TextHeading",
+            text: "Cups and event",
+          },
           {
             type: "TextBody",
-            text: "WhatsApp Flows cannot drop a map pin. After you submit, Celsius will send a Send location button. You can also type the venue address here.",
+            text: "Pick the event type, cup size, then how many cups. We will send the quotation next.",
           },
           {
-            type: "TextInput",
-            name: "venue_address",
-            label: "Venue address",
-            required: false,
-            "input-type": "text",
-            "helper-text": "Optional if you will share a pin",
-          },
-          {
-            type: "CheckboxGroup",
-            name: "drinks",
-            label: "Event drinks",
+            type: "Dropdown",
+            name: "event_types",
+            label: "Event type",
             required: true,
-            "min-selected-items": 1,
-            "init-value": [
-              "black",
-              "latte",
-              "caramel_latte",
-              "hazelnut_latte",
-              "matcha",
-              "chocolate",
-            ],
             "data-source": [
-              { id: "black", title: "Black" },
-              { id: "latte", title: "Latte" },
-              { id: "caramel_latte", title: "Caramel Latte" },
-              { id: "hazelnut_latte", title: "Hazelnut Latte" },
-              { id: "matcha", title: "Matcha" },
-              { id: "chocolate", title: "Chocolate" },
-              { id: "oat_milk", title: "Oat Milk" },
+              {
+                id: "corporate",
+                title: "Corporate",
+              },
+              {
+                id: "wedding",
+                title: "Wedding",
+              },
+              {
+                id: "nikah",
+                title: "Nikah",
+              },
+              {
+                id: "private_party",
+                title: "Private party",
+              },
+              {
+                id: "product_launch",
+                title: "Product launch",
+              },
+              {
+                id: "other",
+                title: "Other",
+              },
             ],
           },
           {
-            type: "OptIn",
-            name: "branding",
-            label: "Custom cart and cup branding, +RM 300",
-            required: false,
-            "init-value": false,
+            type: "RadioButtonsGroup",
+            name: "cup_size",
+            label: "Cup size",
+            required: true,
+            "data-source": [
+              {
+                id: "7oz",
+                title: "7 oz",
+                description: "RM 7.90 / 6.90 / 5.90 per cup",
+              },
+              {
+                id: "13oz",
+                title: "13 oz",
+                description: "RM 11.80 per cup",
+              },
+            ],
           },
           {
-            type: "TextArea",
-            name: "notes",
-            label: "Notes",
-            required: false,
-            "helper-text": "Setup or access notes",
+            type: "Dropdown",
+            name: "estimated_cups",
+            label: "How many cups",
+            required: true,
+            "data-source": [
+              {
+                id: "50",
+                title: "50 cups",
+              },
+              {
+                id: "80",
+                title: "80 cups",
+              },
+              {
+                id: "100",
+                title: "100 cups",
+              },
+              {
+                id: "150",
+                title: "150 cups",
+              },
+              {
+                id: "200",
+                title: "200 cups",
+              },
+              {
+                id: "250",
+                title: "250 cups",
+              },
+              {
+                id: "300",
+                title: "300 cups",
+              },
+              {
+                id: "400",
+                title: "400 cups",
+              },
+              {
+                id: "500",
+                title: "500 cups",
+              },
+            ],
           },
           {
             type: "Footer",
-            label: "Submit booking",
+            label: "Get quotation",
             "on-click-action": {
               name: "complete",
               payload: {
-                customer_name: "${screen.BOOKING.form.customer_name}",
-                event_date: "${screen.BOOKING.form.event_date}",
-                start_time: "${screen.BOOKING.form.start_time}",
-                estimated_cups: "${screen.BOOKING.form.estimated_cups}",
-                cup_size: "${screen.BOOKING.form.cup_size}",
-                drinks: "${form.drinks}",
-                branding: "${form.branding}",
-                venue_address: "${form.venue_address}",
-                notes: "${form.notes}",
+                customer_name: "${screen.DETAILS.form.customer_name}",
+                event_date: "${screen.DETAILS.form.event_date}",
+                start_time: "${screen.DETAILS.form.start_time}",
+                event_types: "${form.event_types}",
+                cup_size: "${form.cup_size}",
+                estimated_cups: "${form.estimated_cups}",
               },
             },
           },
@@ -268,6 +393,24 @@ export function parseCartCupSize(raw: unknown): CartCupSize | null {
   if (text === "7oz" || text === "7") return "7oz";
   if (text === "13oz" || text === "13") return "13oz";
   return null;
+}
+
+export const CART_FLOW_EVENT_TYPES = [
+  { id: "corporate", title: "Corporate" },
+  { id: "wedding", title: "Wedding" },
+  { id: "nikah", title: "Nikah" },
+  { id: "private_party", title: "Private party" },
+  { id: "product_launch", title: "Product launch" },
+  { id: "other", title: "Other" },
+] as const;
+
+export function parseCartFlowEventType(raw: unknown): string | null {
+  const text = asTrimmedString(raw).toLowerCase().replace(/\s+/g, "_");
+  if (!text) return null;
+  const hit = CART_FLOW_EVENT_TYPES.find(
+    (item) => item.id === text || item.title.toLowerCase().replace(/\s+/g, "_") === text,
+  );
+  return hit?.title ?? null;
 }
 
 export const CART_FLOW_DRINK_OPTIONS = [
@@ -376,9 +519,16 @@ export function parseCartBookingFlowResponse(
   const eventTime = [formatStartTimeLabel(startTime), duration].filter(Boolean).join(", ");
   const venue = formatCartVenueText(asTrimmedString(raw.venue_address ?? raw.venueAddress ?? raw.location));
   const drinks = parseCartFlowDrinks(raw.drinks ?? raw.drink_choices ?? raw.menu);
+  const eventType = parseCartFlowEventType(raw.event_types ?? raw.event_type ?? raw.eventType);
   const notesRaw = asTrimmedString(raw.notes ?? raw.package_notes ?? raw.packageNotes);
   const branding = parseCartBrandingFlag(raw.branding ?? raw.custom_branding ?? raw.brandingAddon);
-  const packageNotes = withCartBrandingNotes(formatCartDrinkNotes(drinks, notesRaw), branding);
+  const drinkNotes = formatCartDrinkNotes(drinks, notesRaw);
+  const typedNotes = eventType
+    ? drinkNotes && drinkNotes.toLowerCase() !== "none"
+      ? `Event: ${eventType}. ${drinkNotes}`
+      : `Event: ${eventType}.`
+    : drinkNotes;
+  const packageNotes = withCartBrandingNotes(typedNotes, branding);
 
   if (!customerName) throw new Error("Flow is missing the customer name.");
   if (!eventDate) throw new Error("Flow event date must be a real calendar date.");
@@ -415,18 +565,29 @@ export function parseCartBookingFlowResponse(
 export function cartFlowSummary(details: CartBookingDetails, plan: CartPaymentPlan | null): string {
   const size = details.cupSize === "13oz" ? "13 oz" : "7 oz";
   const lines = [
-    `Thanks ${details.customerName}. Booking details received.`,
-    `${details.eventDate}, ${details.eventTime}. ${details.cups} cups (${size}).`,
+    details.customerName ? `Thanks ${details.customerName}.` : "Thanks.",
+    "",
+    "Quotation",
+    "",
+    `${details.eventDate}, ${details.eventTime}.`,
+    `${details.cups} cups, ${size}.`,
   ];
   if (plan) {
+    lines.push(
+      "",
+      `RM ${plan.quote.perCupRm.toFixed(2)} / cup`,
+      `Drinks RM ${plan.quote.drinksRm.toFixed(2)}`,
+      `Event setup RM ${plan.quote.eventChargeRm.toFixed(2)}`,
+    );
+    if (plan.quote.brandingRm > 0) {
+      lines.push(`Custom branding RM ${plan.quote.brandingRm.toFixed(2)}`);
+    }
+    lines.push(`Total RM ${plan.totalRm.toFixed(2)}`);
+    lines.push("");
     if (plan.mode === "deposit") {
-      lines.push(
-        `Total RM ${plan.totalRm.toFixed(2)} including the RM 300 event charge. RM 100 deposit locks the date today.`,
-      );
+      lines.push("RM 100 deposit locks the date today.");
     } else {
-      lines.push(
-        `Total RM ${plan.totalRm.toFixed(2)} including the RM 300 event charge. Full payment is required because the event is within 7 days.`,
-      );
+      lines.push("Full payment is required because the event is within 7 days.");
     }
   }
   return stripCartWhatsAppCopy(lines.join("\n"));

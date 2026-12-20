@@ -21,34 +21,40 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(docsJson).toEqual(CART_BOOKING_FLOW_JSON);
     expect(docsJson.version).toBe("7.3");
 
-    const booking = docsJson.screens.find((s: { id: string }) => s.id === "BOOKING");
-    const venue = docsJson.screens.find((s: { id: string }) => s.id === "VENUE");
-    const types = booking.layout.children.map((c: { type: string }) => c.type);
-    expect(types).toContain("DatePicker");
-    expect(types).toContain("RadioButtonsGroup");
-    expect(types).toContain("Dropdown");
-    expect(types).toContain("TextInput");
-    expect(venue.layout.children.map((c: { type: string }) => c.type)).toEqual(
-      expect.arrayContaining(["TextInput", "CheckboxGroup", "OptIn", "TextArea"]),
-    );
-    const drinks = venue.layout.children.find((c: { name?: string }) => c.name === "drinks");
-    expect(drinks["data-source"].map((o: { title: string }) => o.title)).toEqual([
-      "Black",
-      "Latte",
-      "Caramel Latte",
-      "Hazelnut Latte",
-      "Matcha",
-      "Chocolate",
-      "Oat Milk",
+    const details = docsJson.screens.find((s: { id: string }) => s.id === "DETAILS");
+    const cupsScreen = docsJson.screens.find((s: { id: string }) => s.id === "CUPS");
+    expect(docsJson.screens.map((s: { id: string }) => s.id)).toEqual(["DETAILS", "CUPS"]);
+    expect(details.layout.children.map((c: { name?: string }) => c.name).filter(Boolean)).toEqual([
+      "customer_name",
+      "event_date",
+      "start_time",
     ]);
+    expect(details.layout.children.map((c: { type: string }) => c.type)).toEqual(
+      expect.arrayContaining(["TextInput", "DatePicker", "Dropdown"]),
+    );
+    const cupsFields = cupsScreen.layout.children.map((c: { name?: string }) => c.name).filter(Boolean);
+    expect(cupsFields).toEqual(["event_types", "cup_size", "estimated_cups"]);
+    expect(cupsScreen.layout.children.find((c: { name?: string }) => c.name === "cup_size").type).toBe(
+      "RadioButtonsGroup",
+    );
+    expect(cupsScreen.layout.children.find((c: { name?: string }) => c.name === "estimated_cups").type).toBe(
+      "Dropdown",
+    );
+    expect(cupsScreen.terminal).toBe(true);
     expect(JSON.stringify(docsJson)).not.toMatch(/Vanilla/i);
+    expect(JSON.stringify(docsJson)).not.toMatch(/BOOKING|VENUE/);
 
-    const cupSize = booking.layout.children.find((c: { name?: string }) => c.name === "cup_size");
-    expect(cupSize["data-source"].map((o: { title: string }) => o.title)).toEqual(["7 oz", "13 oz"]);
-    const cups = booking.layout.children.find((c: { name?: string }) => c.name === "estimated_cups");
-    expect(cups.type).toBe("TextInput");
-    expect(cups.label).toBe("Cups or guests");
-    expect(JSON.stringify(docsJson)).not.toMatch(/pick the event date, start time, cup size, and package/i);
+    const startTime = details.layout.children.find((c: { name?: string }) => c.name === "start_time");
+    expect(startTime["data-source"].map((o: { id: string }) => o.id)).toContain("08:30");
+    const eventTypes = cupsScreen.layout.children.find((c: { name?: string }) => c.name === "event_types");
+    expect(eventTypes["data-source"].map((o: { id: string }) => o.id)).toEqual([
+      "corporate",
+      "wedding",
+      "nikah",
+      "private_party",
+      "product_launch",
+      "other",
+    ]);
   });
 
   it("keeps customer-facing Flow copy emoji-free and without em-dashes", () => {
@@ -59,9 +65,10 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(CART_BOOKING_FLOW_CTA).toBe("Book Coffee Cart");
     expect(containsCartEmoji(CART_BOOKING_FLOW_MESSAGE_BODY)).toBe(false);
     expect(CART_BOOKING_FLOW_MESSAGE_BODY).toBe("Tap Book Coffee Cart to share the date and cup count.");
+    expect(CART_BOOKING_FLOW_JSON.screens[0].id).toBe("DETAILS");
     expect(CART_BOOKING_FLOW_JSON.screens[0].layout.children[1]).toMatchObject({
       type: "TextBody",
-      text: "Pick the date, start time, cup size, and roughly how many cups or guests.",
+      text: "Name, event date, and start time.",
     });
     expect(containsCartEmoji(CART_LOCATION_REQUEST_BODY)).toBe(false);
     expect(CART_LOCATION_REQUEST_BODY).not.toContain("—");
@@ -77,7 +84,7 @@ describe("nfm_reply parsing and server-side pricing", () => {
         start_time: "14:00",
         estimated_cups: "180",
         cup_size: "7oz",
-        venue_address: "Dewan Serbaguna Shah Alam",
+        event_types: "wedding",
         drinks: ["black", "latte", "caramel_latte", "oat_milk"],
         branding: true,
         notes: "Need extra oat milk",
@@ -93,8 +100,9 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(parsed.details.eventTime).toBe("2:00 PM, 3 hours");
     expect(parsed.details.cupSize).toBe("7oz");
     expect(parsed.details.cups).toBe(200);
+    expect(parsed.details.packageNotes).toContain("Event: Wedding");
     expect(parsed.details.packageNotes).toContain("Drinks: Black, Latte, Caramel Latte, Oat Milk");
-    expect(parsed.venueKnown).toBe(true);
+    expect(parsed.venueKnown).toBe(false);
     expect(parsed.ignoredClientTotals.totalRm).toBe(1);
     expect(parsed.plan?.mode).toBe("deposit");
     expect(parsed.plan?.amountDueNowRm).toBe(100);
