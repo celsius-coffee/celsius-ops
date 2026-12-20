@@ -1,6 +1,7 @@
 -- Coffee-cart WhatsApp closing agent: conversation threads + RM 100 deposit bookings.
 -- Captured for reproducibility per docs/database-migrations.md (never auto-run).
--- NOT YET APPLIED to production. Apply only after owner approval.
+-- APPLIED to prod 2026-12-20 as supabase migration 20261220104610.
+-- This file is the never-executed audit trail CI's migration-guard checks.
 -- RLS enabled: server-only via Prisma (privileged connection). No policies needed.
 
 CREATE TABLE IF NOT EXISTS "CartBookingThread" (
