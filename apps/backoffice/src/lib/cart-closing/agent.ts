@@ -41,9 +41,7 @@ import { CART_CLOSING_SYSTEM } from "./prompt";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 import { fulfillCartBookingCheckout } from "./fulfill";
 import {
-  customerAskedForCartPhoto,
   sendCartBookingFlowMessage,
-  sendCartHeroPhoto,
   sendCartLocationRequest,
 } from "./interactive";
 import {
@@ -51,6 +49,7 @@ import {
   handleCartBookingLocationPin,
   handleCartTypedVenueIfAwaiting,
 } from "./flow-inbound";
+import { claimCartCollectedFlag, claimCartInboundMessage } from "./claim-flag";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = process.env.CART_CLOSING_MODEL || "claude-sonnet-4-6";
@@ -80,8 +79,8 @@ type Collected = {
   cupSize?: CartCupSize;
   cups?: number;
   packageNotes?: string;
-  cartPhotoSent?: boolean;
   firstReplySent?: boolean;
+  lastHandledWaMessageId?: string;
   discountRm?: number;
   branding?: boolean;
 };
@@ -178,12 +177,23 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       return true;
     }
 
+    const claimedInbound = await claimCartInboundMessage({
+      threadId: thread.id,
+      waMessageId: evt.waMessageId,
+    });
+    if (!claimedInbound) {
+      console.log(`[cart-closing] skip duplicate inbound ${evt.waMessageId ?? ""}`);
+      return true;
+    }
+    const claimedThread =
+      (await prisma.cartBookingThread.findUnique({ where: { id: thread.id } })) ?? thread;
+
     if (kind === "nfm_reply") {
       const handled = await handleCartBookingFlowReply({
         threadId: thread.id,
         phone,
         fromNumber: evt.toNumber,
-        previousCollected: thread.collected,
+        previousCollected: claimedThread.collected,
         responseJson: evt.nfmReplyJson,
         replyToWaId: evt.waMessageId,
       });
@@ -203,7 +213,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
         threadId: thread.id,
         phone,
         fromNumber: evt.toNumber,
-        previousCollected: thread.collected,
+        previousCollected: claimedThread.collected,
         pin: evt.location!,
       });
       if (handled.reply) {
@@ -221,7 +231,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       threadId: thread.id,
       phone,
       fromNumber: evt.toNumber,
-      previousCollected: thread.collected,
+      previousCollected: claimedThread.collected,
       text,
     });
     if (typedVenue.handled && typedVenue.reply) {
@@ -237,8 +247,8 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     if (!agentEnabled()) return true;
 
     const latestThread = typedVenue.handled
-      ? ((await prisma.cartBookingThread.findUnique({ where: { id: thread.id } })) ?? thread)
-      : thread;
+      ? ((await prisma.cartBookingThread.findUnique({ where: { id: thread.id } })) ?? claimedThread)
+      : claimedThread;
 
     const testMeta = readCartTestCollected(latestThread.collected);
     const history = await loadHistory(
@@ -247,68 +257,38 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     );
     const collected = customerFacingCollected(latestThread.collected) as Collected;
 
-    const shouldSendPhoto = collected.cartPhotoSent !== true || customerAskedForCartPhoto(text);
-    if (shouldSendPhoto) {
-      const photo = await sendCartHeroPhoto({
-        to: phone,
-        from: evt.toNumber,
-        replyToWaId: evt.waMessageId,
-      });
-      if (photo.ok) {
-        collected.cartPhotoSent = true;
-        await prisma.cartBookingThread.update({
-          where: { id: latestThread.id },
-          data: {
-            collected: preserveCartTestFlags(latestThread.collected, {
-              ...collected,
-              cartPhotoSent: true,
-            }) as Prisma.InputJsonValue,
-          },
-        });
-      }
-    }
-
     const isFirstEnquiry = collected.firstReplySent !== true;
     if (isFirstEnquiry) {
-      const flowAvailable = isCartBookingFlowConfigured();
-      const welcome = cartFirstEnquiryReply({ bookingFormAvailable: flowAvailable });
-      if (flowAvailable) {
-        const sent = await sendCartBookingFlowMessage({
-          to: phone,
-          from: evt.toNumber,
-          replyToWaId: evt.waMessageId,
-          body: welcome,
-        });
-        if (!sent.ok) {
-          await sendCustomerReply({
-            to: phone,
-            from: evt.toNumber,
-            text: cartFirstEnquiryReply({ bookingFormAvailable: false }),
-            replyToWaId: evt.waMessageId,
-          });
-        }
+      const claimedFirstReply = await claimCartCollectedFlag({
+        threadId: latestThread.id,
+        flag: "firstReplySent",
+      });
+      if (!claimedFirstReply) {
+        return true;
       } else {
+        const flowAvailable = isCartBookingFlowConfigured();
         await sendCustomerReply({
           to: phone,
           from: evt.toNumber,
-          text: welcome,
+          text: cartFirstEnquiryReply({ bookingFormAvailable: flowAvailable }),
           replyToWaId: evt.waMessageId,
         });
-      }
-      collected.firstReplySent = true;
-      const currentThread = await prisma.cartBookingThread.findUnique({ where: { id: latestThread.id } });
-      await prisma.cartBookingThread.update({
-        where: { id: latestThread.id },
-        data: {
-          collected: preserveCartTestFlags(currentThread?.collected ?? latestThread.collected, {
-            ...collected,
-            cartPhotoSent: collected.cartPhotoSent === true,
-            firstReplySent: true,
-          }) as Prisma.InputJsonValue,
-        },
-      });
-      if (isSimpleCartOpener(text)) {
-        return true;
+        if (flowAvailable) {
+          const sent = await sendCartBookingFlowMessage({
+            to: phone,
+            from: evt.toNumber,
+            replyToWaId: evt.waMessageId,
+          });
+          if (!sent.ok) {
+            console.error("[cart-closing] first-enquiry Flow send failed:", sent.error);
+          }
+        } else {
+          console.warn("[cart-closing] WHATSAPP_CART_BOOKING_FLOW_ID is unset; first enquiry has no Flow button");
+        }
+        collected.firstReplySent = true;
+        if (isSimpleCartOpener(text)) {
+          return true;
+        }
       }
     }
 
@@ -374,12 +354,6 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
         name: "request_venue_location",
         description:
           "Send WhatsApp's native Send location button so the customer can drop a venue pin. They may also type the address.",
-        input_schema: { type: "object", properties: {} },
-      },
-      {
-        name: "send_cart_photo",
-        description:
-          "Send the live mobile espresso bar photo from celsiuscoffee.com/events. Use on the first enquiry or when they ask how the cart looks or what is included.",
         input_schema: { type: "object", properties: {} },
       },
     ];
@@ -532,15 +506,6 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 ? "Booking Flow sent with the Book Coffee Cart button."
                 : sent.error || "Could not send the booking Flow.";
             }
-          } else if (tool.name === "send_cart_photo") {
-            const sent = await sendCartHeroPhoto({
-              to: phone,
-              from: evt.toNumber,
-              replyToWaId: evt.waMessageId,
-            });
-            resultText = sent.ok
-              ? "Cart photo sent."
-              : sent.error || "Could not send the cart photo.";
           } else if (tool.name === "request_venue_location") {
             const sent = await sendCartLocationRequest({
               to: phone,
