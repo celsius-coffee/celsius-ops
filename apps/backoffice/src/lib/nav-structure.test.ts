@@ -108,6 +108,8 @@ describe("shell placement", () => {
     expect(locate("/finance/compliance", owner)?.page?.label).toBe("Today");
     expect(locate("/finance", owner)?.page?.label).toBe("Overview");
     expect(locate("/finance/cashflow", owner)?.page?.tabs.map((t) => t.label)).toEqual(["Cash flow", "Bank statements", "Regular bills"]);
+    expect(locate("/finance/recon", owner)?.page?.tabs.map((t) => t.label)).toEqual(["Bank inbox", "Payouts", "Stripe settlements"]);
+    expect(locate("/finance/stripe-settlements", owner)?.page?.label).toBe("Bank inbox");
   });
 
   it("the home page belongs to no section", () => {
