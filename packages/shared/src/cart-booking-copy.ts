@@ -17,7 +17,7 @@ export function stripCartWhatsAppCopy(text: string): string {
     .replace(/\u2013/g, "-")
     .replace(EMOJI_RE, "")
     .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
+    .replace(/\n{4,}/g, "\n\n\n")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/ +,/g, ",")
     .trim();
@@ -35,16 +35,42 @@ export const CART_EVENT_DRINK_MENU = [
 ] as const;
 
 export const CART_EVENTS_PHOTO_CAPTION = stripCartWhatsAppCopy(
-  [
-    "Celsius mobile espresso bar",
-    "Tell us the date and roughly how many cups or guests. We will match the cart setup and price.",
-    "Menu: Black, Latte, Caramel Latte, Hazelnut Latte, Matcha, Chocolate. Oat milk available. Halal-friendly.",
-    "KL, Shah Alam, PJ, Subang, Putrajaya, Cyberjaya, Nilai, Selangor. Need 2m x 2m and a 13A socket.",
-  ].join("\n"),
+  ["Celsius Coffee Cart", "", "Live espresso bar for your event."].join("\n"),
 );
 
+export function cartFirstEnquiryReply(opts?: { bookingFormAvailable?: boolean }): string {
+  const cta =
+    opts?.bookingFormAvailable === false
+      ? "What is the event date, and roughly how many cups?"
+      : "Tap Book Coffee Cart to start.";
+  return stripCartWhatsAppCopy(
+    [
+      "Celsius Coffee Cart",
+      "",
+      "Live espresso for weddings, corporate, and private events.",
+      "",
+      "From RM 5.90 / cup",
+      "RM 300 event setup",
+      "RM 100 deposit to lock the date",
+      "",
+      "KL and Selangor",
+      "",
+      cta,
+    ].join("\n"),
+  );
+}
+
+export function isSimpleCartOpener(text: string): boolean {
+  const body = text.trim().toLowerCase().replace(/[!?.,]+$/g, "");
+  if (!body || body.length > 72) return false;
+  if (/\d/.test(body)) return false;
+  return /^(hi|hello|hey|hai|helo|yo|salam|assalamualaikum|good (morning|afternoon|evening)|nak tanya|info|price|harga|menu|details?|coffee cart|cart|book(ing)?( a| the)?( coffee)? cart|nak book( cart)?)$/i.test(
+    body,
+  );
+}
+
 export const CART_CLOSING_FALLBACK_REPLY =
-  "Hi, thanks for messaging Celsius Coffee.\nWhat is the event date, and roughly how many cups?";
+  "Hi, thanks for messaging Celsius Coffee.\n\nWhat is the event date, and roughly how many cups?";
 
 export function cartDepositPaidMessage(opts: {
   remainingRm: number;

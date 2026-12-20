@@ -58,6 +58,11 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(containsCartEmoji(CART_BOOKING_FLOW_CTA)).toBe(false);
     expect(CART_BOOKING_FLOW_CTA).toBe("Book Coffee Cart");
     expect(containsCartEmoji(CART_BOOKING_FLOW_MESSAGE_BODY)).toBe(false);
+    expect(CART_BOOKING_FLOW_MESSAGE_BODY).toBe("Tap Book Coffee Cart to share the date and cup count.");
+    expect(CART_BOOKING_FLOW_JSON.screens[0].layout.children[1]).toMatchObject({
+      type: "TextBody",
+      text: "Pick the date, start time, cup size, and roughly how many cups or guests.",
+    });
     expect(containsCartEmoji(CART_LOCATION_REQUEST_BODY)).toBe(false);
     expect(CART_LOCATION_REQUEST_BODY).not.toContain("—");
   });

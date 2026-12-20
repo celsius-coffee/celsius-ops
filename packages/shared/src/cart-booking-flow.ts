@@ -22,7 +22,7 @@ export const CART_BOOKING_FLOW_VERSION = "7.3";
 export const CART_FLOW_CUP_QUANTITIES = [100, 200, 300] as const;
 
 export const CART_BOOKING_FLOW_MESSAGE_BODY =
-  "Tap Book Coffee Cart to share the date and roughly how many cups or guests you expect. After you submit, you can drop a venue pin or type the address.";
+  "Tap Book Coffee Cart to share the date and cup count.";
 
 export const CART_LOCATION_REQUEST_BODY =
   "Please share the event venue. Tap Send location to drop a pin, or type the full venue address here.";
@@ -44,7 +44,7 @@ export const CART_BOOKING_FLOW_JSON = {
           { type: "TextHeading", text: "Book a Celsius coffee cart" },
           {
             type: "TextBody",
-            text: "Share the event date and roughly how many cups or guests you expect. We will match the cart setup. The RM 300 event charge is added on the invoice.",
+            text: "Pick the date, start time, cup size, and roughly how many cups or guests.",
           },
           {
             type: "DatePicker",

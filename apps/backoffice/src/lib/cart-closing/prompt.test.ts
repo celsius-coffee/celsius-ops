@@ -8,11 +8,15 @@ describe("cart closing sales prompt", () => {
     expect(containsCartEmoji(CART_CLOSING_SYSTEM)).toBe(false);
     expect(CART_CLOSING_SYSTEM).not.toContain("—");
     expect(CART_CLOSING_SYSTEM).toContain("Never use emojis");
+    expect(CART_CLOSING_SYSTEM).toContain("Never mention dietary certification");
     expect(CART_CLOSING_SYSTEM).toContain("Match the customer's language");
     expect(CART_CLOSING_SYSTEM).toContain("Step 1. First reply.");
     expect(CART_CLOSING_SYSTEM).toContain("Step 2. Recommend, quote, and one-tap form.");
     expect(CART_CLOSING_SYSTEM).toContain("Do not force a package choice");
+    expect(CART_CLOSING_SYSTEM).toContain("already sent on the first enquiry");
+    expect(CART_CLOSING_SYSTEM).toContain("Do not dump the menu");
     expect(CART_CLOSING_SYSTEM).toContain("roughly how many cups or guests");
+    expect(CART_CLOSING_SYSTEM.toLowerCase()).not.toMatch(/halal/);
     expect(CART_CLOSING_SYSTEM).toContain("Only list all three packages if the customer asks");
     expect(CART_CLOSING_SYSTEM).toContain("Always quote the standard listed price first");
     expect(CART_CLOSING_SYSTEM).toContain("Never proactively mention or offer a discount");
