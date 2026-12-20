@@ -11,6 +11,14 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **Procurement-loop watchdog owner WhatsApp cut.** `runLoopWatchdog`
+  still runs on `/api/cron/procurement-loop` (invoice/receiving chases, cold-prompt
+  reprompts, consumption, weekly pars unchanged) and still computes/logs findings
+  (`alerted=false`). The scheduled `ops_list` "Celsius ops update / Procurement loop
+  check" send to the owner is removed. No other backoffice path sent that scheduled
+  owner digest (`sendList` remains for staff/manager ops nudges). Resume: merge the
+  cut PR; no env flag, no cron change.
+
 - 2026-12-20 — **WhatsApp coffee-cart closing agent (PR, not merged).** Customer
   chats on +60 11-5459 5369 go through the existing backoffice webhook
   `/api/whatsapp/webhook`. Claude quotes locked cart prices, collects event
@@ -3319,6 +3327,11 @@ _Format: `YYYY-MM-DD — <symptom> — <evidence> — <hypothesis/fix> — <bloc
   windows is the error bar on the conclusion.
 
 ## Resume pointer
+
+- 2026-12-20 — **Watchdog owner WhatsApp cut is on a PR, not merged.** After merge,
+  confirm the next procurement-loop cron JSON still includes `watchdog.findings` and
+  that Ammar's phone no longer gets the 09:00/15:00/21:00/03:00 MYT `ops_list`
+  "Procurement loop check" messages. The cron itself stays in `vercel.json`.
 
 - 2026-12-04 — **iPay88 TNG: waiting on NTT DATA** (whitelist of the 3 callback/webhook
   paths on all 3 merchants + risk approval; the owner sends the onboarding PDF). Before
