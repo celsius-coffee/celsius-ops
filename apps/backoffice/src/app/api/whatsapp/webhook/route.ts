@@ -24,18 +24,7 @@ import { verifyWhatsAppSignature } from "@/lib/whatsapp";
 export const maxDuration = 60;
 import { storeWhatsAppMedia } from "@/lib/whatsapp-media";
 import { recordInboundMessage } from "@/lib/whatsapp-store";
-import { handleInboundAck } from "@/lib/ops-pulse/inbound";
-import { handleReminderAck } from "@/lib/ops-reminders";
-import { handleInstructionAck } from "@/lib/ops-instructions";
-import { handleOutletDeliveryReply } from "@/lib/inventory/exec/outlet-delivery-check";
-import { handleInternalInbound } from "@/lib/ops-intake";
-import { handleStaffInbound } from "@/lib/hr/agent/staff-assistant";
-import { handleHrConfirmReply } from "@/lib/hr/agent/pending";
-import { handleStaffLoopReply } from "@/lib/hr/pt-loop/inbound";
-import { handleSupplierMessage } from "@/lib/inventory/agents/supplier-chat-agent";
-import { sendPendingPurchaseOrders } from "@/lib/inventory/procurement-po-send";
-import { captureSupplierDocument } from "@/lib/inventory/agents/invoice-capture";
-import { handleCartClosingInbound } from "@/lib/cart-closing/agent";
+import { routeInboundWhatsAppMessage } from "@/lib/whatsapp/route-inbound";
 
 // GET — webhook verification handshake.
 export async function GET(request: NextRequest) {
@@ -111,165 +100,13 @@ export async function POST(request: NextRequest) {
           timestamp: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : undefined,
           raw: msg,
         });
-        // 2) Ops workspace acks: a staff member replying "DONE"/"OK" (etc.)
-        // closes the loop on what was pushed to them — open OpsAlerts (leads),
-        // assigned reminders, and pending instruction acks. Each is independent
-        // and best-effort; one staff reply can clear all three batches (the
-        // digest-batch model). Never let this break the webhook — Meta needs a
-        // fast 200.
-        let consumedByAck = false;
-        try {
-          const reply = msg.text?.body ?? "";
-          const [alertAck, reminderAck, instructionAck, outletReply] = await Promise.all([
-            handleInboundAck(msg.from, reply).catch((e) => {
-              console.error("[ops-pulse] alert ack failed:", e);
-              return null;
-            }),
-            handleReminderAck(msg.from, reply).catch((e) => {
-              console.error("[ops-reminders] ack failed:", e);
-              return null;
-            }),
-            handleInstructionAck(msg.from, reply).catch((e) => {
-              console.error("[ops-instructions] ack failed:", e);
-              return null;
-            }),
-            // An outlet staff member answering "did this delivery arrive?" — gates the
-            // supplier chase (procurement). Best-effort; never blocks the 200 to Meta.
-            handleOutletDeliveryReply(msg.from, reply).catch((e) => {
-              console.error("[outlet-confirm] reply failed:", e);
-              return null;
-            }),
-          ]);
-          if (alertAck?.resolved || reminderAck?.completed || instructionAck?.acked || outletReply) {
-            consumedByAck = true;
-            console.log(
-              `[ops-workspace] ack from=${msg.from} alerts=${alertAck?.resolved ?? 0} reminders=${reminderAck?.completed ?? 0} instructions=${instructionAck?.acked ?? 0}${outletReply ? ` outletDelivery=${outletReply.result}` : ""}`,
-            );
-          }
-        } catch (err) {
-          console.error("[ops-workspace] inbound ack failed:", err);
-        }
-        // 2b) Internal bug/problem intake: a message from an owner/admin/manager
-        // phone files a SystemReport (text + screenshots), acks the reporter, and
-        // pings the owner — and MUST NOT fall through to the supplier flows below
-        // (the agent would reply to a manager; a manager's screenshot would be
-        // vision-read as a supplier invoice). Non-internal senders pass straight
-        // through. Internally guarded, never throws.
-        // 2a2) HR write confirmations: "CONFIRM <code>" / "REJECT <code>" on a
-        // staged HR change. Deterministic (regex + phone-identity check inside,
-        // no LLM), runs BEFORE the intake/assistant paths so an approval from
-        // the owner/HOO can never be swallowed as a question or bug report.
-        // Consumes only real codes; everything else passes through untouched.
-        let consumedByHrConfirm = false;
-        if (isNewInbound && msg.type === "text") {
-          consumedByHrConfirm = await handleHrConfirmReply(msg.from, body);
-        }
-        let fromInternal = false;
-        if (isNewInbound && !consumedByHrConfirm) {
-          const intake = await handleInternalInbound({
-            fromNumber: msg.from,
-            text: body,
-            mediaUrl,
-            waMessageId: msg.id,
-            type: msg.type,
-            consumedByAck,
-          });
-          fromInternal = intake.internal;
-        }
-        // 2c) PT scheduling loop: roster acks ("OK"/"CANNOT Sat"), open-shift
-        // claims ("TAKE 4f2a"), and availability replies from staff phones
-        // (docs/design/pt-loop.md). Gated inside on the sender matching an
-        // ACTIVE staff phone with an outstanding prompt (or a TAKE code), so
-        // customer/supplier numbers pass straight through. Consuming here
-        // stops the supplier agent from answering a staffer. Never throws.
-        // Runs BEFORE the HR staff assistant (2d): loop replies are protocol
-        // messages the general assistant must not swallow.
-        let consumedByLoop = false;
-        if (isNewInbound && !consumedByHrConfirm && !fromInternal && msg.type === "text") {
-          try {
-            consumedByLoop = await handleStaffLoopReply(msg.from, body);
-          } catch (err) {
-            console.error("[pt-loop] inbound failed:", err);
-          }
-        }
-        // 2d) HR staff assistant (hr_ops_agent): a message from an ACTIVE
-        // STAFF-role phone is ALWAYS consumed here (even with the kill switch
-        // off) so it can never fall through to the supplier flows — a staff MC
-        // photo must not be vision-read as a supplier invoice, and the
-        // supplier agent must never reply to a barista. Replies only when the
-        // agent's registry mode is shadow/armed. Internally guarded, never
-        // throws.
-        let fromStaff = false;
-        if (isNewInbound && !consumedByHrConfirm && !fromInternal && !consumedByAck && !consumedByLoop) {
-          const staffRes = await handleStaffInbound({
-            fromNumber: msg.from,
-            text: body,
-            waMessageId: msg.id,
-            type: msg.type,
-            mediaUrl,
-          });
-          fromStaff = staffRes.handled;
-        }
-        // 3) Supplier-chat AI agent (full-auto, flag-gated + allow-listed). Reads
-        // the message in PO context, auto-replies in the supplier's language, and
-        // edits the PO for clear low-risk cases; substitutions / cancellations /
-        // low-confidence escalate to a human. It's internally guarded and never
-        // throws, so we AWAIT it (serverless can freeze after the response, so a
-        // fire-and-forget promise might not run) — it still returns fast for
-        // non-suppliers and when the flag is off. TODO: Telegram monitor mirror.
-        // Skip on a re-delivery (isNewInbound === false): otherwise two concurrent Meta
-        // re-deliveries could both pass the agent's own check and double-apply a PO edit +
-        // double-reply. The @unique wamid makes the first inbound store the atomic claim.
-        let agentCapturedInvoice = false;
-        if (isNewInbound && !consumedByHrConfirm && !fromInternal && !consumedByLoop && !fromStaff && (msg.type === "text" || msg.type === "document" || msg.type === "image")) {
-          const agentRes = await handleSupplierMessage({
-            fromNumber: msg.from,
-            toNumber: businessNumber,
-            text: body ?? "",
-            waMessageId: msg.id,
-            type: msg.type,
-            mediaId: msg.document?.id ?? msg.image?.id ?? null,
-          });
-          agentCapturedInvoice = !!agentRes?.invoiceCaptured;
-        }
-        // 3b) Universal invoice capture: any supplier document the agent did NOT
-        // capture (OFF suppliers, no open PO, invoice arriving after the PO
-        // completed, ad-hoc bills) still gets vision-read and filed as a DRAFT
-        // invoice for human review. Internal only — never replies. Trusts the
-        // parser's docType, so PoP/DO/SOA photos are left for their own flows.
-        if (isNewInbound && !fromInternal && !fromStaff && (msg.type === "document" || msg.type === "image") && !agentCapturedInvoice) {
-          await captureSupplierDocument({
-            fromNumber: msg.from,
-            type: msg.type,
-            mediaId: msg.document?.id ?? msg.image?.id ?? null,
-          });
-        }
-        // 4) Queued PO delivery: this inbound just (re)opened the supplier's 24h
-        // window — deliver any PO blocks waiting behind a cold-send template
-        // prompt (raw.poPromptFor with no raw.poSentFor). Best-effort, internally
-        // deduped, never throws.
-        if (isNewInbound && !fromInternal && !fromStaff) {
-          await sendPendingPurchaseOrders(msg.from);
-        }
-        // 5) Coffee-cart / catering closing agent for customer numbers that
-        // were not consumed by staff, HR, ops, or supplier flows. Internally
-        // guarded (kill switch, AI pause, 24h window) and never throws.
-        if (
-          isNewInbound &&
-          !consumedByHrConfirm &&
-          !fromInternal &&
-          !consumedByLoop &&
-          !fromStaff &&
-          msg.type === "text"
-        ) {
-          await handleCartClosingInbound({
-            fromNumber: msg.from,
-            toNumber: businessNumber,
-            text: body ?? "",
-            waMessageId: msg.id,
-            type: msg.type,
-          });
-        }
+        await routeInboundWhatsAppMessage({
+          msg,
+          businessNumber,
+          mediaUrl,
+          isNewInbound,
+          body,
+        });
       }
       for (const status of value.statuses ?? []) {
         console.log(

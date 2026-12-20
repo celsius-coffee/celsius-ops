@@ -6,6 +6,7 @@
  * flat RM 100 deposit. Never notifies Syafiq. Human inbox replies pause AI.
  */
 import Anthropic from "@anthropic-ai/sdk";
+import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
@@ -16,6 +17,11 @@ import {
   type CartCupSize,
 } from "@celsius/shared";
 import { createCartCheckoutLink } from "./checkout";
+import {
+  customerFacingCollected,
+  preserveCartTestFlags,
+  readCartTestCollected,
+} from "./test-mode";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -68,10 +74,14 @@ type Collected = {
   packageNotes?: string;
 };
 
-async function loadHistory(phone: string) {
+async function loadHistory(phone: string, sinceIso?: string) {
   const tail = phone.slice(-9);
+  const since = sinceIso ? new Date(sinceIso) : null;
   const rows = await prisma.whatsAppMessage.findMany({
-    where: { OR: [{ fromNumber: { endsWith: tail } }, { toNumber: { endsWith: tail } }] },
+    where: {
+      OR: [{ fromNumber: { endsWith: tail } }, { toNumber: { endsWith: tail } }],
+      ...(since && !Number.isNaN(since.getTime()) ? { timestamp: { gte: since } } : {}),
+    },
     orderBy: { timestamp: "desc" },
     take: 24,
     select: { direction: true, body: true, type: true },
@@ -146,8 +156,12 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       return true;
     }
 
-    const history = await loadHistory(phone);
-    const collected = (thread.collected ?? {}) as Collected;
+    const testMeta = readCartTestCollected(thread.collected);
+    const history = await loadHistory(
+      phone,
+      testMeta.testMode === true ? testMeta.testStartedAt : undefined,
+    );
+    const collected = customerFacingCollected(thread.collected) as Collected;
 
     const tools: Anthropic.Tool[] = [
       {
@@ -215,7 +229,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
 
       messages.push({ role: "assistant", content: resp.content });
       const toolResults: Anthropic.ToolResultBlockParam[] = [];
-      let nextCollected = { ...collected, ...(thread.collected as Collected) };
+      let nextCollected = { ...collected, ...(customerFacingCollected(thread.collected) as Collected) };
 
       for (const tool of toolUses) {
         const input = (tool.input ?? {}) as Record<string, unknown>;
@@ -239,7 +253,10 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             await prisma.cartBookingThread.update({
               where: { id: thread.id },
               data: {
-                collected: nextCollected,
+                collected: preserveCartTestFlags(
+                  thread.collected,
+                  nextCollected as Record<string, unknown>,
+                ) as Prisma.InputJsonValue,
                 customerName: nextCollected.customerName ?? thread.customerName,
                 status: "quoted",
               },
@@ -247,7 +264,10 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             resultText = `Saved: ${JSON.stringify(nextCollected)}`;
           } else if (tool.name === "create_checkout_link") {
             const latest = await prisma.cartBookingThread.findUnique({ where: { id: thread.id } });
-            const c = { ...nextCollected, ...((latest?.collected ?? {}) as Collected) };
+            const c = {
+              ...nextCollected,
+              ...(customerFacingCollected(latest?.collected ?? thread.collected) as Collected),
+            };
             if (!c.eventDate || !c.eventTime || !c.location || !c.cupSize || !c.cups) {
               resultText =
                 "Missing details. Need date, time, location, cup size and cups before creating the checkout link.";
