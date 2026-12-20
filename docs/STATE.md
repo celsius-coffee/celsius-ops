@@ -11,6 +11,17 @@ current month.
 
 ## Verified facts
 
+- 2026-12-20 — **Stripe outlet settlement tracker (PR, not merged).** Office
+  `/finance/stripe-settlements` splits pickup-app Stripe orders by `store_id`
+  (MYT periods), caches exact Stripe fees/refunds, and records HQ → Tamarind /
+  Conezion Maybank transfers. `/api/checkout/create-payment-intent` now writes
+  `storeId` on PaymentIntent metadata. Migration
+  `20261220_150000_stripe_outlet_settlements` is **not applied** (listed in
+  `KNOWN_UNAPPLIED.json`). Celsius Office Vercel currently has **no**
+  `STRIPE_SECRET_KEY` — fee sync will 503 until that key is copied from the
+  order project. Resume: owner reviews the PR, apply the SQL, add
+  `STRIPE_SECRET_KEY` to `celsius-backoffice`, then Sync Stripe Fees.
+
 - 2026-12-20 — **Cart booking payment rule, PDF invoice, balance reminder (PR, not merged).**
   Event date >= 7 days away in MYT: RM 100 deposit, balance due 7 days before the event.
   Event date < 7 days: full payment upfront. Checkout recalculates from the locked
