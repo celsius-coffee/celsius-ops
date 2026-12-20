@@ -11,15 +11,10 @@ current month.
 
 ## Verified facts
 
-- 2026-12-20 — **WhatsApp cart Flow restructure + first-reply dedupe (PR #1312, not merged).**
-  Flow JSON is now two screens: `DETAILS` (name, DatePicker, 30-min start time)
-  then `CUPS` (event type, cup size, cup count). Submit immediately sends a
-  server quotation, then asks for venue. First enquiry sends only the short
-  welcome text and the Flow button aimed at `DETAILS`. The events hero photo
-  is no longer sent. Inbound `waMessageId` is claimed on the thread so a Meta
-  retry cannot send the welcome or Flow twice. Production `/test` at 16:36 UTC
-  still ran `main`, which sent the old photo twice and never sent the Flow
-  button on first enquiry. Resume: republish
+- 2026-12-20 — **WhatsApp cart Flow restructure + no photo (follow-up PR, not merged).**
+  #1312 merged the short welcome only. This follow-up stops the hero photo,
+  restructures the Flow to `DETAILS` then `CUPS`, quotes on submit, and claims
+  inbound `waMessageId` so retries cannot send twice. Resume: republish
   `docs/whatsapp-flows/cart-booking-flow.json`, keep
   `WHATSAPP_CART_BOOKING_FLOW_ID`, merge and redeploy backoffice, then
   `/test` + `Hi`.
