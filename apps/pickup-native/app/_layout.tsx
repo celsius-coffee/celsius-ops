@@ -14,6 +14,7 @@ import { useFonts } from "expo-font";
 import { SplashPoster } from "../components/SplashPoster";
 import { LogoIntro } from "../components/LogoIntro";
 import { MaintenanceBanner } from "../components/MaintenanceBanner";
+import { ForceUpdateGate } from "../components/ForceUpdateGate";
 import { GlobalCartPill } from "../components/GlobalCartPill";
 import { BottomNav } from "../components/BottomNav";
 import { StripeUrlHandler } from "../components/StripeUrlHandler";
@@ -195,6 +196,7 @@ const RootLayout = function RootLayout() {
   // doing here is *priming* the cache, not pinning it. The tab will
   // still refetch on its own poll cadence; we just gave it a head start.
   const phoneForPrefetch = useApp((s) => s.phone);
+  const sessionTokenForPrefetch = useApp((s) => s.sessionToken);
   const loyaltyIdForPrefetch = useApp((s) => s.loyaltyId);
   useEffect(() => {
     if (!phoneForPrefetch) return;
@@ -204,13 +206,16 @@ const RootLayout = function RootLayout() {
         queryFn: () => fetchRewards(phoneForPrefetch),
       })
       .catch(() => {});
+    // History requires a Bearer token. Prefetching with only a phone
+    // 401s and used to look like "No orders yet" on the Orders tab.
+    if (!sessionTokenForPrefetch) return;
     queryClient
       .prefetchQuery({
         queryKey: ["order-history", phoneForPrefetch],
         queryFn: () => fetchOrderHistory(phoneForPrefetch, 20),
       })
       .catch(() => {});
-  }, [phoneForPrefetch]);
+  }, [phoneForPrefetch, sessionTokenForPrefetch]);
   useEffect(() => {
     if (!loyaltyIdForPrefetch) return;
     queryClient
@@ -372,6 +377,7 @@ const RootLayout = function RootLayout() {
                     <Stack.Screen name="account" options={{ animation: "none" }} />
                   </Stack>
                   <MaintenanceBanner />
+                  <ForceUpdateGate />
                   {/* BottomNav + "View cart" pill are mounted globally
                       here, not inside each screen. Earlier they were
                       in index.tsx / menu.tsx / orders.tsx / etc., each

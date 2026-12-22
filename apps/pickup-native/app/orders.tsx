@@ -33,6 +33,7 @@ type OrdersTabKey = "active" | "past";
 
 export default function OrdersTab() {
   const phone = useApp((s) => s.phone);
+  const sessionToken = useApp((s) => s.sessionToken);
   const signOutReset = useApp((s) => s.signOutReset);
   const queryClient = useQueryClient();
   const cart = useApp((s) => s.cart);
@@ -65,7 +66,7 @@ export default function OrdersTab() {
   const { data, isLoading, isError, error, isFetching, refetch, isRefetching } = useQuery({
     queryKey: ["order-history", phone],
     queryFn: () => (phone ? fetchOrderHistory(phone, 20) : Promise.resolve([])),
-    enabled: !!phone,
+    enabled: !!phone && !!sessionToken,
     // Always refetch on tab focus — customers expect a just-placed order
     // to appear in In progress immediately. The 5-min staleTime that
     // used to live here masked the new order until pull-to-refresh.
@@ -145,7 +146,7 @@ export default function OrdersTab() {
       <Stack.Screen options={{ headerShown: false }} />
       <EspressoHeader title="Orders" showCart={false} />
 
-      {!phone ? (
+      {!phone || !sessionToken ? (
         <View className="flex-1 items-center justify-center px-6">
           <ClipboardList size={48} color="#8E8E93" strokeWidth={1.25} />
           <Text
@@ -158,7 +159,9 @@ export default function OrdersTab() {
             className="text-muted-fg text-sm text-center mt-1"
             style={{ fontFamily: "SpaceGrotesk_400Regular" }}
           >
-            Your past orders will live here once you sign in.
+            {phone && !sessionToken
+              ? "Your session is missing. Sign in again and your orders will show up."
+              : "Your past orders will live here once you sign in."}
           </Text>
           <Pressable
             onPress={() => router.push("/account")}

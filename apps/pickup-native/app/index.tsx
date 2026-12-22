@@ -112,6 +112,7 @@ export default function Home() {
   const setOutlet = useApp((s) => s.setOutlet);
   const member = useApp((s) => s.member);
   const phone = useApp((s) => s.phone);
+  const sessionToken = useApp((s) => s.sessionToken);
   const loyaltyId = useApp((s) => s.loyaltyId);
   // addToCart/clearCart used to live here for the home reorder
   // affordance; now that lives only on the Orders tab.
@@ -151,7 +152,7 @@ export default function Home() {
   const orders = useQuery({
     queryKey: ["order-history-home", phone],
     queryFn: () => (phone ? fetchOrderHistory(phone, 5) : Promise.resolve([])),
-    enabled: !!phone,
+    enabled: !!phone && !!sessionToken,
     staleTime: 30_000,
     refetchInterval: 30_000,
   });
@@ -681,7 +682,50 @@ export default function Home() {
               everything else (paid, preparing) → yellow (warning, in-flight)
             so the customer's eye reads the meaning before the label.
             Order number stays espresso for high-contrast headline. */}
-        {activeOrder && (() => {
+        {phone && (!sessionToken || (orders.isError && !orders.data)) ? (
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync();
+              if (!sessionToken) router.push("/account");
+              else void orders.refetch();
+            }}
+            className="mx-4 mt-4 rounded-2xl active:opacity-85"
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+              backgroundColor: "rgba(185,28,28,0.10)",
+              borderWidth: 1,
+              borderColor: "rgba(185,28,28,0.25)",
+            }}
+          >
+            <View className="flex-row items-center gap-3">
+              <View
+                className="w-9 h-9 rounded-full items-center justify-center"
+                style={{ backgroundColor: "rgba(185,28,28,0.15)" }}
+              >
+                <Clock4 size={18} color="#B91C1C" strokeWidth={2} />
+              </View>
+              <View className="flex-1">
+                <Text
+                  className="text-[10px] uppercase tracking-widest"
+                  style={{ fontFamily: "SpaceGrotesk_700Bold", color: "#B91C1C", letterSpacing: 1.5 }}
+                >
+                  {!sessionToken ? "Sign in" : "Couldn't load"}
+                </Text>
+                <Text
+                  className="text-espresso text-[14px] mt-0.5"
+                  style={{ fontFamily: "Peachi-Bold" }}
+                  numberOfLines={2}
+                >
+                  {!sessionToken
+                    ? "Sign in to see a live order"
+                    : "Tap to retry loading your live order"}
+                </Text>
+              </View>
+              <ChevronRight size={16} color="#B91C1C" />
+            </View>
+          </Pressable>
+        ) : activeOrder && (() => {
           const s = (activeOrder.status ?? "").toLowerCase();
           const tone =
             s === "ready" || s === "completed"
@@ -1030,6 +1074,7 @@ export default function Home() {
             here.") to make a stronger first impression than a 3-line
             card. Same trigger conditions as the prior nudge. */}
         {!activeOrder &&
+          !(phone && (!sessionToken || (orders.isError && !orders.data))) &&
           !(phone && (recent.data?.length ?? 0) > 0) &&
           affordableRewards.length === 0 &&
           featured.length === 0 &&

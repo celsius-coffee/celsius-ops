@@ -324,7 +324,7 @@ export default function PickupSettingsPage() {
         {/* Min app version */}
         <Card icon={<AppWindow className="h-4.5 w-4.5 text-violet-600" />} bg="bg-violet-50"
               title="Minimum app version"
-              sub="Force-update older installs. App reads this on launch.">
+              sub="Force-update older store binaries. The app compares the installed native version on launch. Raise the minimum only after the new App Store / Play build is live, or customers are locked out with nowhere to update.">
           <div className="grid grid-cols-2 gap-3">
             <Field label="iOS min version">
               <input type="text"

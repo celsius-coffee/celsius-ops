@@ -11,6 +11,19 @@ current month.
 
 ## Verified facts
 
+- 2026-12-22 — **pickup-native store upload + compulsory update (PR, not merged).**
+  App Store / Play still serve **1.0.3** (iOS 6 Jun, Play 5 Jun). `app.json` was
+  already 1.0.4/13/11 but `.github/workflows/pickup-native-build.yml` has never
+  been run. #1316 merged and OTA run 50976028756 confirmed runtime **1.0.3**.
+  Production `min_app_version` is `{ios:1.0.1, android:1.0.1, forceUpdate:true}`
+  but the client never read it on launch. This PR bumps to **1.0.5 / 14 / 12**,
+  adds a launch gate on the native binary version, and stops a failed home
+  history fetch from hiding a live order. Do not merge until Ammar wants the
+  customer OTA. Do not raise the production minimum until the 1.0.5 store
+  builds are approved and live. Resume: owner reviews the PR; after merge,
+  run the store-build workflow on main, submit from EAS, add the build
+  runtimes, then raise min to 1.0.5.
+
 - 2026-12-22 — **Cart closing QA after #1314 (PR, not merged).** Cup counts are no longer
   clamped to 100/200/300. 50 and 80 quote as the 100-cup minimum and the
   quotation says so. 150, 250, 400, and 500 are priced at that exact count
@@ -3482,6 +3495,8 @@ _Format: `YYYY-MM-DD — <symptom> — <evidence> — <hypothesis/fix> — <bloc
   windows is the error bar on the conclusion.
 
 ## Resume pointer
+
+- 2026-12-22 — **Store upload + compulsory update for remaining "No orders yet" paths is on a PR, not merged.** After review: merge only when the customer OTA is wanted; then cut 1.0.5 store builds from main, submit, record runtimes, and only then set min_app_version to 1.0.5. Raising the minimum before the stores approve 1.0.5 locks customers out.
 
 - 2026-12-22 — **"No orders yet" session fix is on a PR, not merged.** After the
   order app deploys, a signed-in phone whose stored JWT has expired should see
