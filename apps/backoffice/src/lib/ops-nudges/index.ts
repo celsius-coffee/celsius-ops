@@ -21,6 +21,8 @@ import { resolveRecipients, resolveOutletTeam, resolveOutletSupervisors } from "
 import { sendClockInNudge, sendStockCountNudge, sendOpsDigest, sendAuditNudge, sendReviewNudge } from "@/lib/ops-pulse/sender";
 import type { Assignee, Breach, RouteKey } from "@/lib/ops-pulse/types";
 import { THRESHOLDS } from "@/lib/ops-pulse/config";
+import { getSupabaseAdmin } from "@/lib/pickup/supabase";
+import { CONFIRMED_STATUSES, findDeliveryProblems, type DeliveryOrder } from "./order-delivery";
 
 export type NudgesMode = "off" | "shadow" | "armed";
 // Default ARMED (owner go-live 2026-06-28, "full auto"). Kill switch / staging
@@ -929,4 +931,83 @@ export async function runRosterPublishNudges(now = new Date()): Promise<NudgeRun
   const headline = `${managerLines.length} outlet roster${managerLines.length === 1 ? "" : "s"} not published for this week`;
   const managerSent = await sendManagerDigestToOps(headline, managerLines, mode);
   return { mode, ranAt, items: managerLines.length, staffSent: 0, managerSent };
+}
+
+// ── 8. Paid order the outlet hasn't seen → on-shift team + managers ──────────
+// Added after app orders came out ~20 min late (C-7242, C-4937) and customers
+// were the ones who told us. Once per order and problem. Detection only: it never
+// changes an order.
+export async function runOrderDeliveryNudges(now = new Date()): Promise<NudgeRunResult> {
+  const mode = nudgesMode();
+  const ranAt = now.toISOString();
+  const none = { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (mode === "off") return none;
+
+  // 6h matches the till's own missed-docket window.
+  const { data, error } = await getSupabaseAdmin()
+    .from("orders")
+    .select(
+      "id, order_number, store_id, status, table_number, total, created_at, updated_at, prep_started_at, payment_checkout_id, kitchen_docket_printed_at",
+    )
+    .in("status", ["pending", ...CONFIRMED_STATUSES])
+    .is("kitchen_docket_printed_at", null)
+    .gte("created_at", new Date(now.getTime() - 6 * 3_600_000).toISOString())
+    .limit(200);
+  if (error) throw new Error(`orders: ${error.message}`);
+
+  const problems = findDeliveryProblems((data ?? []) as DeliveryOrder[], now);
+  if (problems.length === 0) return none;
+
+  const outlets = await prisma.outlet.findMany({
+    where: { pickupStoreId: { in: [...new Set(problems.map((p) => p.order.store_id))] } },
+    select: { id: true, name: true, pickupStoreId: true },
+  });
+  const outletByStore = new Map(outlets.map((o) => [o.pickupStoreId, o]));
+
+  const byOutlet = new Map<string, { name: string; lines: string[] }>();
+  const managerLines: string[] = [];
+  for (const p of problems) {
+    const outlet = outletByStore.get(p.order.store_id);
+    if (!outlet) {
+      console.error(`[ops-nudge:orders] no outlet for store ${p.order.store_id} (${p.order.order_number})`);
+      continue;
+    }
+    if (mode === "armed") {
+      const { isNew } = await recordBreach(
+        {
+          signal: "ORDER_NOT_DELIVERED",
+          outletId: outlet.id,
+          outletName: outlet.name,
+          severity: "HIGH",
+          routeKey: "operations",
+          dedupeKey: `ORDER_NOT_DELIVERED:${p.kind}:${p.order.id}`,
+          summary: `${outlet.name} ${p.summary}`,
+          detail: { orderId: p.order.id, orderNumber: p.order.order_number, kind: p.kind, minutes: p.minutes },
+        },
+        null,
+      );
+      if (!isNew) continue;
+    }
+    const g = byOutlet.get(outlet.id) ?? { name: outlet.name, lines: [] };
+    g.lines.push(p.summary);
+    byOutlet.set(outlet.id, g);
+    managerLines.push(`${outlet.name}: ${p.summary}`);
+  }
+  if (managerLines.length === 0) return none;
+
+  let staffSent = 0;
+  for (const [outletId, g] of byOutlet) {
+    if (mode === "shadow") {
+      console.log("[ops-nudge:orders:shadow]", JSON.stringify({ outlet: g.name, lines: g.lines }));
+      continue;
+    }
+    for (const t of await resolveOutletTeam(outletId, now)) {
+      if (!t.phone) continue;
+      const r = await sendOpsDigest(t.phone, `App orders to check at ${g.name}:`, g.lines);
+      if (r.ok) staffSent += 1;
+      else console.error(`[ops-nudge:orders] team nudge to ${t.name} failed:`, r.error);
+    }
+  }
+  const managerSent = await sendManagerDigestToOps("App orders to check", managerLines, mode);
+  return { mode, ranAt, items: managerLines.length, staffSent, managerSent };
 }

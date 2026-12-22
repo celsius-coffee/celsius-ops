@@ -4,6 +4,7 @@ import { queryCheckoutStatus, queryTransaction } from "./client";
 import { markRmOrderPaid, markRmOrderFailed } from "./order-status";
 import { notifyOrderPreparing } from "@/lib/push/templates";
 import { isIpay88Checkout } from "@/lib/payments/checkout-query";
+import { mayAlsoBePaidOnStripe, shouldAskHostedGateway } from "@/lib/payments/settle-route";
 import { reconcileIpay88Order } from "@/lib/ipay88/settle";
 
 /**
@@ -40,10 +41,6 @@ export interface ReconcileResult {
   source: ReconcileSource;
   rmStatus?: string;
 }
-
-// RM Direct-mode methods whose confirmation rides on a best-effort webhook.
-// Kept in sync with the same set in the cron + the order tracking views.
-const RM_METHODS = new Set(["fpx", "tng", "boost", "shopeepay", "grabpay", "duitnow", "card"]);
 
 export async function reconcileRmOrder(
   target: {
@@ -101,7 +98,10 @@ export async function reconcileRmOrder(
       const r = await reconcileIpay88Order({ orderId: row.id });
       return { status: r.status, source: r.source === "error" ? "error" : "ipay88" };
     }
-    if (!ipay88Routed && row.payment_method && !RM_METHODS.has(row.payment_method)) {
+    // Route on the checkout id, never on the method alone: an Apple Pay order
+    // switched to FPX is paid at RM. A webhook naming a transaction is also
+    // always worth verifying (matched to this order below).
+    if (row.payment_method && !target.transactionId && !shouldAskHostedGateway(row)) {
       return { status: row.status, source: "not_rm" };
     }
 
@@ -162,6 +162,12 @@ export async function reconcileRmOrder(
     }
     if (!rm) {
       return { status: row.status === "failed" ? "failed" : "pending", source: "no_checkout_id" };
+    }
+
+    // The customer has since moved to Apple/Google Pay: the dead hosted
+    // checkout must not fail an order they are paying on Stripe right now.
+    if (mayAlsoBePaidOnStripe(row)) {
+      return { status: row.status, source: "rm", rmStatus: rm.status };
     }
 
     if (rm.status === "FAILED" || rm.status === "CANCELLED" || rm.status === "EXPIRED") {

@@ -16,7 +16,8 @@ export type OpsSignal =
   | "NO_CLOCK_IN"
   | "POS_NOT_OPEN"
   | "RESTOCK_NEEDED"
-  | "ROSTER_MISSING";
+  | "ROSTER_MISSING"
+  | "ORDER_NOT_DELIVERED";
 
 export type Severity = "LOW" | "MED" | "HIGH";
 

@@ -6,7 +6,8 @@ import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { checkCronAuth } from "@celsius/shared";
-import { isIpay88Checkout, queryOrderCheckout } from "@/lib/payments/checkout-query";
+import { queryOrderCheckout } from "@/lib/payments/checkout-query";
+import { mayAlsoBePaidOnStripe, shouldAskHostedGateway } from "@/lib/payments/settle-route";
 import { markRmOrderPaid, markRmOrderFailed } from "@/lib/revenue-monster/order-status";
 import {
   lookupConnectedAccountId,
@@ -39,8 +40,6 @@ type OrderLite = {
   payment_checkout_id: string | null;
   total: number | null;
 };
-
-const RM_METHODS = new Set(["fpx", "tng", "boost", "shopeepay", "grabpay", "duitnow", "card"]);
 
 export async function GET(request: NextRequest) {
   const cronAuth = checkCronAuth(request.headers);
@@ -117,10 +116,11 @@ async function runReconcile(): Promise<NextResponse> {
       // method incl. Apple/Google Pay) take the same branch — the query
       // dispatches to iPay88's Requery. UNPAID (no paid record yet) is left
       // alone here; the customer may still be on iPay88's page.
-      if (
-        isIpay88Checkout(order.payment_checkout_id) ||
-        (order.payment_method && RM_METHODS.has(order.payment_method))
-      ) {
+      //
+      // Routed on the checkout id, not the method: an order placed with Apple
+      // Pay and switched to FPX is paid at RM (see settle-route.ts).
+      if (shouldAskHostedGateway(order)) {
+        const askStripeToo = mayAlsoBePaidOnStripe(order);
         if (!order.payment_checkout_id) {
           result.unresolved += 1;
           continue;
@@ -129,25 +129,35 @@ async function runReconcile(): Promise<NextResponse> {
           payment_checkout_id: order.payment_checkout_id,
           store_id: order.store_id,
           total: order.total,
+        }).catch((err) => {
+          // A gateway timeout must not stop us asking Stripe below.
+          if (askStripeToo) return null;
+          throw err;
         });
-        if (rm.status === "SUCCESS") {
+        if (rm?.status === "SUCCESS") {
           const paid = await markRmOrderPaid({ orderId: order.id }, rm.transactionId);
           if (paid) result.advanced += 1;
           else      result.unresolved += 1;
-        } else if (rm.status === "FAILED" || rm.status === "CANCELLED" || rm.status === "EXPIRED") {
-          // No-op for rows already failed (markRmOrderFailed is gated on
-          // status='pending'); only counts a fresh pending → failed flip.
-          if (order.status === "pending") {
-            await markRmOrderFailed(
-              { orderId: order.id },
-              `${rm.gateway === "ipay88" ? "ipay88" : "rm"}_${rm.status.toLowerCase()}`,
-            );
-            result.failed += 1;
-          }
-        } else {
-          result.unresolved += 1;
+          continue;
         }
-        continue;
+        // Latest pick is a Stripe wallet: fall through to the Stripe check
+        // instead of failing the order on its abandoned hosted checkout.
+        if (!askStripeToo) {
+          if (rm?.status === "FAILED" || rm?.status === "CANCELLED" || rm?.status === "EXPIRED") {
+            // No-op for rows already failed (markRmOrderFailed is gated on
+            // status='pending'); only counts a fresh pending → failed flip.
+            if (order.status === "pending") {
+              await markRmOrderFailed(
+                { orderId: order.id },
+                `${rm.gateway === "ipay88" ? "ipay88" : "rm"}_${rm.status.toLowerCase()}`,
+              );
+              result.failed += 1;
+            }
+          } else {
+            result.unresolved += 1;
+          }
+          continue;
+        }
       }
 
       // Failed Stripe orders are swept too: payment_failed fires on a
