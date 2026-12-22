@@ -192,6 +192,11 @@ export function isCartBalanceReminderDue(
   return days >= 0 && days <= 7;
 }
 
+/** FPX and other delayed methods can complete the session before funds settle. */
+export function isCartCheckoutSessionPaid(session: { payment_status?: string | null }): boolean {
+  return session.payment_status === "paid";
+}
+
 export function cartCheckoutKindFromMetadata(
   metadata: Record<string, string> | null | undefined,
 ): CartCheckoutKind {

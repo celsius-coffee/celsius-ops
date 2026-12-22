@@ -249,7 +249,7 @@ export function buildWhatsAppCloudFlowPayload(opts: {
           mode: "published",
           flow_action_payload: {
             screen: opts.screen || "DETAILS",
-            ...(opts.data ? { data: opts.data } : {}),
+            ...(opts.data && Object.keys(opts.data).length > 0 ? { data: opts.data } : {}),
           },
         },
       },

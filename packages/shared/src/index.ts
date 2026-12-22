@@ -82,6 +82,7 @@ export {
   selectCartBalanceReminders,
   isCartBalanceReminderDue,
   cartCheckoutKindFromMetadata,
+  isCartCheckoutSessionPaid,
 } from "./cart-booking-payment";
 export type {
   CartPaymentBookingState,
@@ -155,6 +156,8 @@ export {
   cartVenueIsPending,
   cartVenueForCheckout,
   buildCartFlowPrefillData,
+  cartFlowNavigateData,
+  validateCartFlowCloudPayload,
   parseCartQuoteEdit,
   cartStartTimeIdFromEventTime,
   CART_FLOW_DRINK_OPTIONS,

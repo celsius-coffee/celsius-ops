@@ -241,16 +241,13 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       "60123456789",
       expect.objectContaining({
         screen: "DETAILS",
-        data: expect.objectContaining({
-          customer_name: "Aina Rahman",
-          event_date: "2026-12-27",
-          start_time: "14:00",
-          event_types: "wedding",
-          cup_size: "7oz",
-          estimated_cups: "200",
-        }),
+        data: { customer_name: "Aina Rahman" },
       }),
     );
+    const firstCall = flowSend.mock.calls[0]?.[1] as { data?: Record<string, string> };
+    expect(firstCall.data).not.toHaveProperty("start_time");
+    expect(firstCall.data).not.toHaveProperty("cup_size");
+    expect(firstCall.data).not.toHaveProperty("estimated_cups");
   });
 
   it("sends the native Send location pin picker when the customer taps Share Location", async () => {
@@ -377,6 +374,34 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
         body: expect.stringContaining("best event rate"),
       }),
     );
+  });
+
+  it("retries the published BOOKING screen when Meta rejects DETAILS with 131009", async () => {
+    flowSend
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        error: "(#131009) Parameter value is not valid",
+        errorCode: 131009,
+      })
+      .mockResolvedValueOnce({ ok: true, status: 200, messageId: "wamid.flow2" });
+    const sent = await sendCartBookingFlowMessage({
+      to: "60176683816",
+      from: "601154595369",
+    });
+    expect(sent.ok).toBe(true);
+    expect(flowSend).toHaveBeenNthCalledWith(
+      1,
+      "60176683816",
+      expect.objectContaining({ screen: "DETAILS" }),
+    );
+    expect(flowSend).toHaveBeenNthCalledWith(
+      2,
+      "60176683816",
+      expect.objectContaining({ screen: "BOOKING" }),
+    );
+    const retry = flowSend.mock.calls[1]?.[1] as { data?: unknown };
+    expect(retry.data).toBeUndefined();
   });
 
   it("falls back when WHATSAPP_CART_BOOKING_FLOW_ID is unset", async () => {

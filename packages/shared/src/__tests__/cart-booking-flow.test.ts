@@ -5,10 +5,14 @@ import {
   CART_BOOKING_FLOW_CTA,
   CART_BOOKING_FLOW_JSON,
   CART_BOOKING_FLOW_MESSAGE_BODY,
+  CART_BOOKING_FLOW_SCREEN,
   CART_LOCATION_REQUEST_BODY,
   CART_VENUE_PENDING,
   buildCartFlowPrefillData,
+  buildWhatsAppCloudFlowPayload,
+  cartFlowNavigateData,
   cartVenueIsPending,
+  validateCartFlowCloudPayload,
   containsCartEmoji,
   formatCartVenueLocation,
   parseCartBookingFlowResponse,
@@ -40,12 +44,8 @@ describe("cart booking WhatsApp Flow JSON", () => {
       "${data.customer_name}",
     );
     expect(details.data.customer_name.__example__).toBe("");
-    expect(cupsScreen.data.estimated_cups.type).toBe("string");
-    expect(details.layout.children.find((c: { type: string }) => c.type === "Footer")["on-click-action"].payload).toEqual({
-      event_types: "${data.event_types}",
-      cup_size: "${data.cup_size}",
-      estimated_cups: "${data.estimated_cups}",
-    });
+    expect(details.layout.children.find((c: { name?: string }) => c.name === "start_time")["init-value"]).toBeUndefined();
+    expect(details.layout.children.find((c: { type: string }) => c.type === "Footer")["on-click-action"].payload).toEqual({});
     expect(JSON.stringify(docsJson)).not.toMatch(/open_url|EmbeddedLink|data_channel_uri|data_api_version/);
     const cupsFields = cupsScreen.layout.children.map((c: { name?: string }) => c.name).filter(Boolean);
     expect(cupsFields).toEqual(["event_types", "cup_size", "estimated_cups"]);
@@ -209,6 +209,42 @@ describe("venue pin formatting", () => {
       cup_size: "7oz",
       estimated_cups: "200",
     });
+  });
+
+  it("builds a first-enquiry Flow payload Meta will accept", () => {
+    const data = cartFlowNavigateData(
+      buildCartFlowPrefillData({}),
+      CART_BOOKING_FLOW_SCREEN,
+    );
+    const payload = buildWhatsAppCloudFlowPayload({
+      to: "60176683816",
+      flowId: "123456789012345",
+      body: CART_BOOKING_FLOW_MESSAGE_BODY,
+      cta: CART_BOOKING_FLOW_CTA,
+      screen: CART_BOOKING_FLOW_SCREEN,
+      flowToken: "cart-60176683816-1797858834587",
+      data,
+    });
+    expect(validateCartFlowCloudPayload(payload)).toEqual([]);
+    const parameters = (payload.interactive as { action: { parameters: Record<string, unknown> } }).action.parameters;
+    expect(parameters.flow_message_version).toBe("3");
+    expect(parameters.flow_action).toBe("navigate");
+    expect(parameters.mode).toBe("published");
+    expect(parameters.flow_cta).toBe("Book Coffee Cart");
+    expect((parameters.flow_action_payload as { screen: string; data: Record<string, string> }).screen).toBe("DETAILS");
+    expect((parameters.flow_action_payload as { data: Record<string, string> }).data).toEqual({
+      customer_name: "",
+    });
+    const invalid = buildWhatsAppCloudFlowPayload({
+      to: "60176683816",
+      flowId: "123456789012345",
+      body: CART_BOOKING_FLOW_MESSAGE_BODY,
+      cta: CART_BOOKING_FLOW_CTA,
+      screen: "DETAILS",
+      flowToken: "cart-token",
+      data: { start_time: "", cup_size: "", estimated_cups: "" },
+    });
+    expect(validateCartFlowCloudPayload(invalid).join(" ")).toMatch(/not declared|not a valid option/);
   });
 
   it("parses a natural cup-count edit", () => {

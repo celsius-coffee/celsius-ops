@@ -11,6 +11,18 @@ current month.
 
 ## Verified facts
 
+- 2026-12-22 — **Cart Flow 131009 and Stripe paid check (on the closing-loop PR).**
+  Production main at 21 Dec 13:14 and 13:21 UTC sent `flow_action_payload.screen`
+  `DETAILS` to the still-published Flow whose first screen is `BOOKING`
+  (the 20 Dec nfm_reply still returned venue/drinks). Meta answered
+  `(#131009) Parameter value is not valid`. Empty dropdown `data` values
+  would fail the same way after republish, so the send now only includes
+  declared TextInput data and retries `BOOKING` with no data on 131009.
+  Cart `checkout.session.completed` marks paid only when
+  `payment_status === "paid"`. `checkout.session.async_payment_succeeded`
+  and `payment_intent.succeeded` still confirm after FPX settles.
+  `discountRm` was not changed.
+
 - 2026-12-20 — **WhatsApp cart closing loop (PR, not merged).** First reply
   sends the events hero photo, the approved greeting, `https://celsiuscoffee.com/events`,
   and the Book Coffee Cart Flow. Flow submit now creates Stripe Checkout

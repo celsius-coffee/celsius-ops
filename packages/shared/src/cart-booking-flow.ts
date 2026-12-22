@@ -63,26 +63,6 @@ export const CART_BOOKING_FLOW_JSON = {
         customer_name: {
           type: "string",
           __example__: ""
-        },
-        event_date: {
-          type: "string",
-          __example__: ""
-        },
-        start_time: {
-          type: "string",
-          __example__: ""
-        },
-        event_types: {
-          type: "string",
-          __example__: ""
-        },
-        cup_size: {
-          type: "string",
-          __example__: ""
-        },
-        estimated_cups: {
-          type: "string",
-          __example__: ""
         }
       },
       layout: {
@@ -109,15 +89,13 @@ export const CART_BOOKING_FLOW_JSON = {
             name: "event_date",
             label: "Event date",
             required: true,
-            "helper-text": "Malaysia date of the event",
-            "init-value": "${data.event_date}"
+            "helper-text": "Malaysia date of the event"
           },
           {
             type: "Dropdown",
             name: "start_time",
             label: "Start time",
             required: true,
-            "init-value": "${data.start_time}",
             "data-source": [
               {
                 id: "08:00",
@@ -230,11 +208,7 @@ export const CART_BOOKING_FLOW_JSON = {
                 type: "screen",
                 name: "CUPS"
               },
-              payload: {
-                event_types: "${data.event_types}",
-                cup_size: "${data.cup_size}",
-                estimated_cups: "${data.estimated_cups}"
-              }
+              payload: {}
             }
           }
         ]
@@ -245,20 +219,7 @@ export const CART_BOOKING_FLOW_JSON = {
       title: "Cups and event",
       terminal: true,
       success: true,
-      data: {
-        event_types: {
-          type: "string",
-          __example__: ""
-        },
-        cup_size: {
-          type: "string",
-          __example__: ""
-        },
-        estimated_cups: {
-          type: "string",
-          __example__: ""
-        }
-      },
+      data: {},
       layout: {
         type: "SingleColumnLayout",
         children: [
@@ -275,7 +236,6 @@ export const CART_BOOKING_FLOW_JSON = {
             name: "event_types",
             label: "Event type",
             required: true,
-            "init-value": "${data.event_types}",
             "data-source": [
               {
                 id: "corporate",
@@ -308,7 +268,6 @@ export const CART_BOOKING_FLOW_JSON = {
             name: "cup_size",
             label: "Cup size",
             required: true,
-            "init-value": "${data.cup_size}",
             "data-source": [
               {
                 id: "7oz",
@@ -327,7 +286,6 @@ export const CART_BOOKING_FLOW_JSON = {
             name: "estimated_cups",
             label: "How many cups",
             required: true,
-            "init-value": "${data.estimated_cups}",
             "data-source": [
               {
                 id: "50",
@@ -564,6 +522,122 @@ export function cartFlowCupsId(cups: number | null | undefined): string {
   const qty = Number(cups);
   if ((CART_FLOW_CUP_QUANTITIES as readonly number[]).includes(qty)) return String(qty);
   return String(recommendCartPackageCups(qty));
+}
+
+const FLOW_TOKEN_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+
+type FlowScreen = {
+  id: string;
+  data?: Record<string, { type?: string }>;
+  layout?: { children?: Array<Record<string, unknown>> };
+};
+
+function flowScreens(): FlowScreen[] {
+  return CART_BOOKING_FLOW_JSON.screens as unknown as FlowScreen[];
+}
+
+function screenById(screenId: string): FlowScreen | undefined {
+  return flowScreens().find((screen) => screen.id === screenId);
+}
+
+function componentOptionIds(screen: FlowScreen, name: string): string[] | null {
+  const component = screen.layout?.children?.find((child) => child.name === name);
+  const source = component?.["data-source"];
+  if (!Array.isArray(source)) return null;
+  return source
+    .map((item) => (item && typeof item === "object" ? String((item as { id?: string }).id ?? "") : ""))
+    .filter(Boolean);
+}
+
+/**
+ * Data object for flow_action_payload. Only TextInput may be empty.
+ * Dropdown, radio, and date init-values reject "" and Meta returns
+ * (#131009) Parameter value is not valid. Keys that are not declared on
+ * the target screen are omitted for the same reason.
+ */
+export function cartFlowNavigateData(
+  prefill: CartFlowPrefillData,
+  screenId: string = CART_BOOKING_FLOW_SCREEN,
+): Record<string, string> | undefined {
+  const screen = screenById(screenId);
+  const declared = new Set(Object.keys(screen?.data ?? {}));
+  if (!screen || declared.size === 0) return undefined;
+  const data: Record<string, string> = {};
+  const candidates: Record<string, string> = { ...prefill };
+  for (const key of declared) {
+    const value = (candidates[key] ?? "").trim();
+    const options = componentOptionIds(screen, key);
+    if (options) {
+      if (options.includes(value)) data[key] = value;
+      continue;
+    }
+    if (key === "event_date") {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(value)) data[key] = value;
+      continue;
+    }
+    data[key] = value;
+  }
+  return Object.keys(data).length ? data : undefined;
+}
+
+export function validateCartFlowCloudPayload(payload: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  if (payload.messaging_product !== "whatsapp") errors.push("messaging_product must be whatsapp");
+  if (payload.type !== "interactive") errors.push("type must be interactive");
+  const to = String(payload.to ?? "");
+  if (!/^[1-9][0-9]{7,14}$/.test(to)) errors.push("to must be digits without a leading zero");
+  const interactive = payload.interactive as Record<string, unknown> | undefined;
+  if (!interactive || interactive.type !== "flow") errors.push("interactive.type must be flow");
+  const body = (interactive?.body as { text?: string } | undefined)?.text ?? "";
+  if (!body.trim() || body.length > 1024) errors.push("flow body must be 1-1024 characters");
+  if (body.includes("\u2014") || body.includes("\u2013")) errors.push("flow body must not contain dashes");
+  const action = interactive?.action as Record<string, unknown> | undefined;
+  if (action?.name !== "flow") errors.push("action.name must be flow");
+  const parameters = action?.parameters as Record<string, unknown> | undefined;
+  if (!parameters) {
+    errors.push("flow parameters are missing");
+    return errors;
+  }
+  if (parameters.flow_message_version !== "3") errors.push("flow_message_version must be 3");
+  if (parameters.flow_action !== "navigate") errors.push("flow_action must be navigate");
+  if (parameters.mode !== "published") errors.push("mode must be published");
+  const flowId = String(parameters.flow_id ?? "");
+  if (!/^\d{5,}$/.test(flowId) && flowId !== "flow-123") {
+    if (!flowId.trim()) errors.push("flow_id is required");
+  }
+  const cta = String(parameters.flow_cta ?? "");
+  if (!cta.trim() || cta.length > 30 || /\p{Extended_Pictographic}/u.test(cta)) {
+    errors.push("flow_cta must be 1-30 characters and emoji-free");
+  }
+  const token = String(parameters.flow_token ?? "");
+  if (!FLOW_TOKEN_RE.test(token)) errors.push("flow_token must be 1-128 chars of letters, digits, . _ : -");
+  const actionPayload = parameters.flow_action_payload as Record<string, unknown> | undefined;
+  const screenId = String(actionPayload?.screen ?? "");
+  const screen = screenById(screenId);
+  if (!screen) errors.push(`flow_action_payload.screen ${screenId || "(missing)"} is not in the Flow JSON`);
+  if (actionPayload && "data" in actionPayload) {
+    const data = actionPayload.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      errors.push("flow_action_payload.data must be an object");
+    } else {
+      const declared = new Set(Object.keys(screen?.data ?? {}));
+      for (const [key, raw] of Object.entries(data as Record<string, unknown>)) {
+        if (!declared.has(key)) errors.push(`data.${key} is not declared on screen ${screenId}`);
+        if (typeof raw !== "string") {
+          errors.push(`data.${key} must be a string`);
+          continue;
+        }
+        const options = screen ? componentOptionIds(screen, key) : null;
+        if (options && !options.includes(raw)) {
+          errors.push(`data.${key} is not a valid option id`);
+        }
+        if (key === "event_date" && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+          errors.push("data.event_date must be YYYY-MM-DD");
+        }
+      }
+    }
+  }
+  return errors;
 }
 
 export function buildCartFlowPrefillData(collected: {

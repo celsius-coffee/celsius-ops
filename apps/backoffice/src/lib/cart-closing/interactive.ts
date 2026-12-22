@@ -17,6 +17,7 @@ import {
   CART_SHARE_LOCATION_BUTTON_ID,
   CART_SHARE_LOCATION_BUTTON_TITLE,
   buildCartFlowPrefillData,
+  cartFlowNavigateData,
   cartBookingFlowId,
   describeWhatsAppSendError,
   sendWhatsAppCloudCtaUrl,
@@ -61,7 +62,7 @@ export async function sendCartBookingFlowMessage(opts: {
     return { ok: false, error: "WhatsApp cart booking Flow is not configured. Continue in chat." };
   }
   const body = stripCartWhatsAppCopy(opts.body || CART_BOOKING_FLOW_MESSAGE_BODY);
-  const data = buildCartFlowPrefillData({
+  const prefill = buildCartFlowPrefillData({
     customerName: typeof opts.collected?.customerName === "string" ? opts.collected.customerName : "",
     eventDate: typeof opts.collected?.eventDate === "string" ? opts.collected.eventDate : "",
     eventTime: typeof opts.collected?.eventTime === "string" ? opts.collected.eventTime : "",
@@ -71,15 +72,30 @@ export async function sendCartBookingFlowMessage(opts: {
     cupSize: typeof opts.collected?.cupSize === "string" ? opts.collected.cupSize : "",
     cups: typeof opts.collected?.cups === "number" ? opts.collected.cups : null,
   });
-  const result = await sendWhatsAppCloudFlow(opts.to, {
+  // Only keys declared on DETAILS. Empty dropdown/date values are omitted;
+  // Meta rejects them with (#131009) Parameter value is not valid.
+  const data = cartFlowNavigateData(prefill, CART_BOOKING_FLOW_SCREEN);
+  let result = await sendWhatsAppCloudFlow(opts.to, {
     flowId,
     body,
     cta: CART_BOOKING_FLOW_CTA,
     screen: CART_BOOKING_FLOW_SCREEN,
-    flowToken: `cart-${opts.to}-${Date.now()}`,
+    flowToken: `cart-${opts.to.replace(/[^0-9]/g, "")}-${Date.now()}`,
     replyToWaId: opts.replyToWaId,
-    data: { ...data },
+    ...(data ? { data } : {}),
   });
+  // Live Meta Flow published before the DETAILS/CUPS JSON still opens on BOOKING.
+  // Navigating to DETAILS against that Flow is the 131009 seen on 21 Dec.
+  if (!result.ok && result.errorCode === 131009) {
+    result = await sendWhatsAppCloudFlow(opts.to, {
+      flowId,
+      body,
+      cta: CART_BOOKING_FLOW_CTA,
+      screen: "BOOKING",
+      flowToken: `cart-${opts.to.replace(/[^0-9]/g, "")}-${Date.now()}`,
+      replyToWaId: opts.replyToWaId,
+    });
+  }
   await recordInteractiveSend({
     to: opts.to,
     from: opts.from,

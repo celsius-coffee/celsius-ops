@@ -38,6 +38,7 @@ import {
   parseCartEventDate,
   planCartPayment,
   remainingCartBalanceRm,
+  isCartCheckoutSessionPaid,
   cartDiscountFromStoredTotal,
   clampCartDiscountRm,
   cartBrandingFromNotes,
@@ -603,7 +604,7 @@ export async function confirmCartBookingPayment(session: Stripe.Checkout.Session
   if (session.metadata?.kind !== "cart_booking") return false;
   const bookingId = session.metadata.bookingId;
   if (!bookingId) return false;
-  const sessionPaid = session.payment_status === "paid" || session.status === "complete";
+  const sessionPaid = isCartCheckoutSessionPaid(session);
 
   const booking = await getBooking(bookingId);
   if (!booking) {
