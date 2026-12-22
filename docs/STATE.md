@@ -11,6 +11,22 @@ current month.
 
 ## Verified facts
 
+- 2026-12-22 — **"No orders yet" after paid orders (PR, not merged).** Production
+  `GET /api/loyalty/orders` without a Bearer returns **401 Unauthorized**
+  (`STRICT_CUSTOMER_AUTH` is on). Customer JWTs last 30 days; the app persists
+  the token and never refreshes it, and the Orders tab treats a failed fetch
+  (`data` undefined) as an empty list. Incident 21 Dec 2026, Conezion:
+  `C-4937` and `C-9318` for `+601123093828` / `member-1784727096681-3etb` are
+  stored with that canonical phone, so the Oct phone-variant fix would have
+  returned them. Reinstall clears AsyncStorage and the next OTP mints a fresh
+  token. Fix: history reads accept a signature-valid token for 2 years from
+  `iat`, look up by session phone variants **or** loyalty id, and return a
+  replacement token. Clients persist it and show a retry/sign-in state instead
+  of "No orders yet". Pending orders stay in progress past 10 minutes.
+  Resume: merge, redeploy `celsius-pickup-app`, then the next pickup-native OTA.
+  No migration. Existing installs with a stored token recover on the server
+  deploy alone; installs with a phone and no token need one OTP sign-in.
+
 - 2026-12-22 — **Cart Flow 131009 and Stripe paid check (on the closing-loop PR).**
   Production main at 21 Dec 13:14 and 13:21 UTC sent `flow_action_payload.screen`
   `DETAILS` to the still-published Flow whose first screen is `BOOKING`
@@ -3452,6 +3468,12 @@ _Format: `YYYY-MM-DD — <symptom> — <evidence> — <hypothesis/fix> — <bloc
   windows is the error bar on the conclusion.
 
 ## Resume pointer
+
+- 2026-12-22 — **"No orders yet" session fix is on a PR, not merged.** After the
+  order app deploys, a signed-in phone whose stored JWT has expired should see
+  C-4937 / C-9318-style history again without reinstalling. Then merge the
+  pickup-native OTA so failed loads stop rendering as an empty list, and so
+  pending bank payments stay in "In progress". No migration.
 
 - 2026-12-20 — **Watchdog owner WhatsApp cut is on a PR, not merged.** After merge,
   confirm the next procurement-loop cron JSON still includes `watchdog.findings` and

@@ -9,8 +9,11 @@ import type { NextRequest } from "next/server";
 // Payload shape:
 //   { sub: <member_id>, phone: <e164>, iat: <unix>, exp: <unix> }
 
-const SECRET =
-  process.env.CUSTOMER_JWT_SECRET ?? process.env.JWT_SECRET ?? "";
+// Read lazily so a test can set CUSTOMER_JWT_SECRET after this module
+// has already been imported by another file in the same vitest process.
+function secret(): string {
+  return process.env.CUSTOMER_JWT_SECRET ?? process.env.JWT_SECRET ?? "";
+}
 const DEFAULT_TTL_SEC = 60 * 60 * 24 * 30; // 30 days
 
 export type CustomerSession = {
@@ -35,8 +38,9 @@ function fromB64url(s: string): Buffer {
 }
 
 function hmac(payload: string): string {
-  if (!SECRET) throw new Error("CUSTOMER_JWT_SECRET / JWT_SECRET not set");
-  return b64url(createHmac("sha256", SECRET).update(payload).digest());
+  const key = secret();
+  if (!key) throw new Error("CUSTOMER_JWT_SECRET / JWT_SECRET not set");
+  return b64url(createHmac("sha256", key).update(payload).digest());
 }
 
 /** Sign a customer session token. Returns null only if the secret is
@@ -47,7 +51,7 @@ export function signCustomerSession(args: {
   phone:    string;
   ttlSec?:  number;
 }): string | null {
-  if (!SECRET) return null;
+  if (!secret()) return null;
   const now = Math.floor(Date.now() / 1000);
   const payload: CustomerSession = {
     sub:   args.memberId ?? "",
@@ -61,10 +65,38 @@ export function signCustomerSession(args: {
   return `${head}.${body}.${sig}`;
 }
 
-/** Verify and parse. Returns null on any failure (bad shape, bad
- *  signature, expired, missing secret). Does NOT throw. */
-export function verifyCustomerSession(token: string | null | undefined): CustomerSession | null {
-  if (!token || !SECRET) return null;
+/** How long after issue a signed token may still unlock order history.
+ *  The app persists the JWT and never refreshes it. Once `exp` passes,
+ *  STRICT_CUSTOMER_AUTH answers 401, and the Orders tab renders that
+ *  failure as "No orders yet". Deleting the app clears the dead token
+ *  and a fresh OTP mints a new one — which is why a reinstall "fixes"
+ *  it, and why existing installs stay stuck. Two years from `iat`
+ *  covers every token issued since customer JWTs shipped. The history
+ *  endpoint also returns a fresh token so clients that store it slide
+ *  the window. Other routes still reject expired tokens. */
+export const ORDER_HISTORY_MAX_AGE_SEC = 60 * 60 * 24 * 730;
+
+/** Re-issue when the presented token is inside this window of expiry,
+ *  or already past it. Clients that persist the replacement stop
+ *  depending on the long read grace. */
+export const SESSION_REFRESH_WITHIN_SEC = 60 * 60 * 24 * 7;
+
+export type InspectedSession = {
+  session: CustomerSession;
+  expired: boolean;
+};
+
+/** Verify signature and parse. Returns null on any failure (bad shape,
+ *  bad signature, missing secret). Does NOT throw.
+ *
+ *  Default: expired tokens are rejected, matching every member-scoped
+ *  route. `allowExpired` is only for the read-only order-history path,
+ *  and still rejects a token older than ORDER_HISTORY_MAX_AGE_SEC. */
+export function inspectCustomerSession(
+  token: string | null | undefined,
+  opts?: { allowExpired?: boolean; nowSec?: number },
+): InspectedSession | null {
+  if (!token || !secret()) return null;
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const [head, body, sig] = parts;
@@ -80,18 +112,49 @@ export function verifyCustomerSession(token: string | null | undefined): Custome
   } catch {
     return null;
   }
-  if (typeof parsed.exp !== "number" || parsed.exp < Math.floor(Date.now() / 1000)) {
-    return null;
+  if (typeof parsed.exp !== "number") return null;
+  const now = opts?.nowSec ?? Math.floor(Date.now() / 1000);
+  const expired = parsed.exp < now;
+  if (!opts?.allowExpired) {
+    if (expired) return null;
+    return { session: parsed, expired: false };
   }
-  return parsed;
+  if (typeof parsed.iat !== "number") return null;
+  if (now > parsed.iat + ORDER_HISTORY_MAX_AGE_SEC) return null;
+  return { session: parsed, expired };
+}
+
+/** Verify and parse. Returns null on any failure (bad shape, bad
+ *  signature, expired, missing secret). Does NOT throw. */
+export function verifyCustomerSession(token: string | null | undefined): CustomerSession | null {
+  return inspectCustomerSession(token)?.session ?? null;
+}
+
+function bearerToken(req: NextRequest): string | null {
+  const auth = req.headers.get("authorization");
+  if (!auth || !auth.toLowerCase().startsWith("bearer ")) return null;
+  return auth.slice(7).trim();
 }
 
 /** Pull and verify the bearer token off a NextRequest. Null when
  *  absent / invalid — callers decide whether absence is fatal. */
 export function readCustomerSession(req: NextRequest): CustomerSession | null {
-  const auth = req.headers.get("authorization");
-  if (!auth || !auth.toLowerCase().startsWith("bearer ")) return null;
-  return verifyCustomerSession(auth.slice(7).trim());
+  const token = bearerToken(req);
+  if (!token) return null;
+  return verifyCustomerSession(token);
+}
+
+/** Like readCustomerSession, but order history may accept a signature-
+ *  valid token whose 30-day `exp` has passed. */
+export function readOrderHistorySession(req: NextRequest): InspectedSession | null {
+  const token = bearerToken(req);
+  if (!token) return null;
+  return inspectCustomerSession(token, { allowExpired: true });
+}
+
+/** True when the history endpoint should hand back a replacement JWT. */
+export function shouldRefreshSession(session: CustomerSession, nowSec = Math.floor(Date.now() / 1000)): boolean {
+  return session.exp - nowSec < SESSION_REFRESH_WITHIN_SEC;
 }
 
 /** Strict mode flag — set STRICT_CUSTOMER_AUTH=true in the order

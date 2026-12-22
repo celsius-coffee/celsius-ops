@@ -84,6 +84,7 @@ export function OrdersView() {
   const [phone, setPhone] = useState<string | null>(null);
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [authExpired, setAuthExpired] = useState(false);
   const [tab, setTab] = useState<Tab>("active");
 
   useEffect(() => {
@@ -93,9 +94,9 @@ export function OrdersView() {
       setOrders([]);
       return;
     }
-    // Send the session token as a Bearer header so the request still
-    // resolves when STRICT_CUSTOMER_AUTH is on (the order API matches
-    // the signed phone against the queried phone).
+    // Send the session token as a Bearer header. Strict auth is on in
+    // production: a missing or expired token used to 401, and this view
+    // sat on "Loading…" with a small error instead of the order list.
     fetch(`/api/loyalty/orders?phone=${encodeURIComponent(p)}&limit=20`, {
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     })
@@ -105,7 +106,23 @@ export function OrdersView() {
         // as an error, never as "you have no orders" (and an error body
         // object would crash orders.filter below).
         const list = Array.isArray(data?.orders) ? data.orders : Array.isArray(data) ? data : null;
+        if (r.status === 401 || r.status === 403) {
+          setAuthExpired(true);
+          throw new Error(data?.error ?? `HTTP ${r.status}`);
+        }
         if (!r.ok || !list) throw new Error(data?.error ?? `HTTP ${r.status}`);
+        // Persist a refreshed JWT when the server slides an expired session.
+        if (typeof data?.sessionToken === "string" && data.sessionToken) {
+          try {
+            const raw = window.localStorage.getItem("celsius-pickup");
+            const parsed = raw ? JSON.parse(raw) : { state: {} };
+            const state = parsed.state ?? {};
+            state.sessionToken = data.sessionToken;
+            window.localStorage.setItem("celsius-pickup", JSON.stringify({ ...parsed, state }));
+          } catch {
+            /* ignore */
+          }
+        }
         setOrders(list as Order[]);
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
@@ -156,6 +173,54 @@ export function OrdersView() {
           actionHref="/account"
           actionLabel="Sign in"
         />
+      ) : authExpired ? (
+        <div className="flex flex-col items-center justify-center px-6 py-16">
+          <ClipboardList size={48} color="#8E8E93" strokeWidth={1.25} />
+          <p className="mt-4 text-base" style={{ fontFamily: "var(--font-display)", fontWeight: 700 }}>
+            Sign in to see your orders
+          </p>
+          <p className="text-sm text-[#6E6E73] mt-1 text-center">
+            Your session expired. Sign in again and your orders will show up.
+          </p>
+          <button
+            type="button"
+            className="mt-6 rounded-full bg-[#160800] text-white px-5 py-3 font-bold active:opacity-80"
+            onClick={() => {
+              try {
+                const raw = window.localStorage.getItem("celsius-pickup");
+                const parsed = raw ? JSON.parse(raw) : { state: {} };
+                const state = parsed.state ?? {};
+                state.phone = null;
+                state.sessionToken = null;
+                state.loyaltyId = null;
+                state.member = null;
+                window.localStorage.setItem("celsius-pickup", JSON.stringify({ ...parsed, state }));
+              } catch {
+                /* ignore */
+              }
+              window.location.href = "/account";
+            }}
+          >
+            Sign in
+          </button>
+        </div>
+      ) : error && orders === null ? (
+        <div className="flex flex-col items-center justify-center px-6 py-16">
+          <ClipboardList size={48} color="#8E8E93" strokeWidth={1.25} />
+          <p className="mt-4 text-base" style={{ fontFamily: "var(--font-display)", fontWeight: 700 }}>
+            Couldn&apos;t load orders
+          </p>
+          <p className="text-sm text-[#6E6E73] mt-1 text-center">
+            Check your connection and try again. Your orders are still there.
+          </p>
+          <button
+            type="button"
+            className="mt-6 rounded-full bg-[#160800] text-white px-5 py-3 font-bold active:opacity-80"
+            onClick={() => window.location.reload()}
+          >
+            Try again
+          </button>
+        </div>
       ) : orders === null ? (
         <div className="p-8 text-center text-[#8E8E93] text-sm">Loading…</div>
       ) : orders.length === 0 ? (
