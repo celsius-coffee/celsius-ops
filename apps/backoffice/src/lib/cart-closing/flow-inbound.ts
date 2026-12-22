@@ -1,0 +1,461 @@
+/**
+ * Deterministic handlers for WhatsApp Flow nfm_reply, reply buttons, native
+ * location pins, and typed venue / quote edits.
+ * Recalculates pricing server-side. Never trusts client-submitted totals.
+ * Checkout is created at quotation time so Proceed Booking can open Stripe.
+ */
+import type { Prisma } from "@celsius/db";
+import { prisma } from "@/lib/prisma";
+import {
+  CART_ADJUST_BUTTON_ID,
+  CART_DISCOUNT_HOLD_REPLY,
+  CART_SHARE_LOCATION_BUTTON_ID,
+  cartFlowSummary,
+  cartVenueForCheckout,
+  cartVenueIsPending,
+  formatCartVenueLocation,
+  formatCartVenueText,
+  isCartDiscountRequest,
+  parseCartBookingFlowResponse,
+  parseCartQuoteEdit,
+  planCartPayment,
+  stripCartWhatsAppCopy,
+  type CartBookingDetails,
+  type CartCupSize,
+  type CartVenuePin,
+} from "@celsius/shared";
+import { fulfillCartBookingCheckout } from "./fulfill";
+import {
+  markCartThreadAwaitingVenue,
+  sendCartBookingFlowMessage,
+  sendCartLocationRequest,
+  sendCartProceedBookingCta,
+  sendCartQuoteActionButtons,
+} from "./interactive";
+import {
+  customerFacingCollected,
+  preserveCartTestFlags,
+} from "./test-mode";
+
+export type CollectedCartDetails = CartBookingDetails & {
+  awaitingVenue?: boolean;
+  venueLat?: number;
+  venueLng?: number;
+  venueName?: string;
+  venueAddress?: string;
+  discountRm?: number;
+  startTime?: string;
+  eventTypeId?: string;
+  checkoutUrl?: string;
+  bookingId?: string;
+  quoteSent?: boolean;
+};
+
+export function readCollectedCartDetails(collected: unknown): CollectedCartDetails {
+  return customerFacingCollected(collected) as CollectedCartDetails;
+}
+
+async function saveCollected(opts: {
+  threadId: string;
+  previous: unknown;
+  next: CollectedCartDetails;
+  customerName?: string | null;
+  status?: string;
+}) {
+  await prisma.cartBookingThread.update({
+    where: { id: opts.threadId },
+    data: {
+      collected: preserveCartTestFlags(opts.previous, opts.next as Record<string, unknown>) as Prisma.InputJsonValue,
+      customerName: opts.customerName ?? undefined,
+      status: opts.status ?? "quoted",
+    },
+  });
+}
+
+async function persistBookingVenue(phone: string, location: string) {
+  await prisma.cartBooking.updateMany({
+    where: {
+      phone,
+      status: { in: ["quoted", "awaiting_deposit", "awaiting_full_payment", "paid"] },
+    },
+    data: { location },
+  });
+}
+
+export async function sendCartQuotationWithCheckout(opts: {
+  threadId: string;
+  phone: string;
+  fromNumber: string;
+  previousCollected: unknown;
+  details: CollectedCartDetails;
+  replyToWaId?: string;
+  now?: Date;
+}): Promise<{ handled: boolean; reply: string; checkoutUrl: string | null }> {
+  const plan = opts.details.cupSize && opts.details.cups && opts.details.eventDate
+    ? planCartPayment(
+        opts.details.cupSize === "13oz" ? "13oz" : "7oz",
+        Number(opts.details.cups),
+        opts.details.eventDate,
+        opts.now ?? new Date(),
+        0,
+        opts.details.branding === true,
+      )
+    : null;
+  const summary = cartFlowSummary(opts.details, plan);
+  const checkoutDetails: CollectedCartDetails = {
+    ...opts.details,
+    location: cartVenueForCheckout(opts.details.location),
+    packageNotes: opts.details.packageNotes?.trim() ? opts.details.packageNotes : "none",
+    discountRm: 0,
+  };
+
+  const fulfilled = await fulfillCartBookingCheckout({
+    phone: opts.phone,
+    fromNumber: opts.fromNumber,
+    details: checkoutDetails,
+  });
+
+  if (!fulfilled.ok) {
+    await saveCollected({
+      threadId: opts.threadId,
+      previous: opts.previousCollected,
+      next: { ...checkoutDetails, quoteSent: true },
+      customerName: checkoutDetails.customerName,
+    });
+    await sendCartQuoteActionButtons({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+    });
+    return {
+      handled: true,
+      reply: stripCartWhatsAppCopy(
+        `${summary}\n\nCould not create the Stripe payment link yet. ${fulfilled.error} Tap Adjust if you need to change a detail.`,
+      ),
+      checkoutUrl: null,
+    };
+  }
+
+  const next: CollectedCartDetails = {
+    ...checkoutDetails,
+    checkoutUrl: fulfilled.checkoutUrl,
+    bookingId: fulfilled.bookingId,
+    quoteSent: true,
+    awaitingVenue: cartVenueIsPending(checkoutDetails.location),
+  };
+  await saveCollected({
+    threadId: opts.threadId,
+    previous: opts.previousCollected,
+    next,
+    customerName: next.customerName,
+    status: "awaiting_deposit",
+  });
+
+  const cta = await sendCartProceedBookingCta({
+    to: opts.phone,
+    from: opts.fromNumber,
+    body: `${summary}\n\n${fulfilled.reply}`,
+    checkoutUrl: fulfilled.checkoutUrl,
+    replyToWaId: opts.replyToWaId,
+  });
+  await sendCartQuoteActionButtons({
+    to: opts.phone,
+    from: opts.fromNumber,
+    replyToWaId: opts.replyToWaId,
+  });
+
+  if (!cta.ok) {
+    return {
+      handled: true,
+      reply: stripCartWhatsAppCopy(`${summary}\n\n${fulfilled.reply}\n${fulfilled.checkoutUrl}`),
+      checkoutUrl: fulfilled.checkoutUrl,
+    };
+  }
+
+  return { handled: true, reply: "", checkoutUrl: fulfilled.checkoutUrl };
+}
+
+export async function handleCartBookingFlowReply(opts: {
+  threadId: string;
+  phone: string;
+  fromNumber: string;
+  previousCollected: unknown;
+  responseJson: string | Record<string, unknown> | null | undefined;
+  replyToWaId?: string;
+  now?: Date;
+}): Promise<{ handled: boolean; reply: string; sendLocationRequest: boolean; checkoutUrl: string | null }> {
+  let parsed;
+  try {
+    parsed = parseCartBookingFlowResponse(opts.responseJson, opts.now);
+  } catch (e) {
+    return {
+      handled: true,
+      reply: stripCartWhatsAppCopy(
+        e instanceof Error
+          ? `Could not read the booking form. ${e.message} Please try Book Coffee Cart again, or type the details here.`
+          : "Could not read the booking form. Please try again, or type the details here.",
+      ),
+      sendLocationRequest: false,
+      checkoutUrl: null,
+    };
+  }
+
+  if (!parsed.plan) {
+    return {
+      handled: true,
+      reply: "That event date is not available. Please pick a future date in Malaysia time.",
+      sendLocationRequest: false,
+      checkoutUrl: null,
+    };
+  }
+
+  const previous = readCollectedCartDetails(opts.previousCollected);
+  const next: CollectedCartDetails = {
+    ...previous,
+    customerName: parsed.details.customerName ?? undefined,
+    eventDate: parsed.details.eventDate ?? undefined,
+    eventTime: parsed.details.eventTime ?? undefined,
+    startTime: parsed.startTime,
+    eventTypeId: parsed.eventTypeId,
+    cupSize: parsed.details.cupSize as CartCupSize,
+    cups: parsed.details.cups ?? undefined,
+    packageNotes: parsed.details.packageNotes ?? "none",
+    branding: parsed.details.branding === true,
+    location: parsed.details.location ?? previous.location,
+    discountRm: 0,
+    awaitingVenue: cartVenueIsPending(parsed.details.location ?? previous.location),
+  };
+
+  const quoted = await sendCartQuotationWithCheckout({
+    threadId: opts.threadId,
+    phone: opts.phone,
+    fromNumber: opts.fromNumber,
+    previousCollected: opts.previousCollected,
+    details: next,
+    replyToWaId: opts.replyToWaId,
+    now: opts.now,
+  });
+
+  return {
+    handled: true,
+    reply: quoted.reply,
+    sendLocationRequest: false,
+    checkoutUrl: quoted.checkoutUrl,
+  };
+}
+
+export async function handleCartClosingButton(opts: {
+  threadId: string;
+  phone: string;
+  fromNumber: string;
+  previousCollected: unknown;
+  buttonId?: string | null;
+  buttonTitle?: string | null;
+  replyToWaId?: string;
+}): Promise<{ handled: boolean; reply: string }> {
+  const id = (opts.buttonId || "").trim();
+  const title = (opts.buttonTitle || "").trim().toLowerCase();
+  const previous = readCollectedCartDetails(opts.previousCollected);
+
+  if (id === CART_ADJUST_BUTTON_ID || title === "adjust" || title === "edit details") {
+    const sent = await sendCartBookingFlowMessage({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+      collected: previous as Record<string, unknown>,
+      body: "Tap Book Coffee Cart to update any detail. We will send a fresh quotation after you submit.",
+    });
+    return {
+      handled: true,
+      reply: sent.ok
+        ? ""
+        : "Please type the detail you want to change, for example 150 cups or 13 oz.",
+    };
+  }
+
+  if (id === CART_SHARE_LOCATION_BUTTON_ID || title === "share location" || title === "change location") {
+    await markCartThreadAwaitingVenue({
+      threadId: opts.threadId,
+      previousCollected: opts.previousCollected,
+      collected: previous as Record<string, unknown>,
+      customerName: previous.customerName,
+    });
+    const sent = await sendCartLocationRequest({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+    });
+    return {
+      handled: true,
+      reply: sent.ok
+        ? ""
+        : "Please type the full venue name or address here.",
+    };
+  }
+
+  return { handled: false, reply: "" };
+}
+
+export async function handleCartBookingLocationPin(opts: {
+  threadId: string;
+  phone: string;
+  fromNumber: string;
+  previousCollected: unknown;
+  pin: CartVenuePin;
+}): Promise<{ handled: boolean; reply: string }> {
+  const formatted = formatCartVenueLocation(opts.pin);
+  if (!formatted) {
+    return {
+      handled: true,
+      reply: "Could not read that location pin. Please tap Send location again, or type the full venue address.",
+    };
+  }
+
+  const previous = readCollectedCartDetails(opts.previousCollected);
+  const next: CollectedCartDetails = {
+    ...previous,
+    location: formatted.location,
+    venueLat: formatted.latitude ?? undefined,
+    venueLng: formatted.longitude ?? undefined,
+    venueName: formatted.name ?? undefined,
+    venueAddress: formatted.address ?? undefined,
+    awaitingVenue: false,
+    packageNotes: previous.packageNotes?.trim() ? previous.packageNotes : "none",
+  };
+
+  await saveCollected({
+    threadId: opts.threadId,
+    previous: opts.previousCollected,
+    next,
+    customerName: next.customerName,
+    status: previous.checkoutUrl ? "awaiting_deposit" : "quoted",
+  });
+  await persistBookingVenue(opts.phone, formatted.location);
+
+  if (previous.checkoutUrl) {
+    return {
+      handled: true,
+      reply: stripCartWhatsAppCopy(
+        `Venue pin saved.\n${formatted.location}\nTap Proceed Booking if you have not paid yet.`,
+      ),
+    };
+  }
+
+  if (!next.customerName || !next.eventDate || !next.cupSize || !next.cups) {
+    return {
+      handled: true,
+      reply: stripCartWhatsAppCopy(`Venue pin saved.\n${formatted.location}`),
+    };
+  }
+
+  const quoted = await sendCartQuotationWithCheckout({
+    threadId: opts.threadId,
+    phone: opts.phone,
+    fromNumber: opts.fromNumber,
+    previousCollected: opts.previousCollected,
+    details: next,
+  });
+  return {
+    handled: true,
+    reply: quoted.reply
+      ? stripCartWhatsAppCopy(`Venue pin saved.\n${quoted.reply}`)
+      : "Venue pin saved.",
+  };
+}
+
+export async function handleCartTypedVenueIfAwaiting(opts: {
+  threadId: string;
+  phone: string;
+  fromNumber: string;
+  previousCollected: unknown;
+  text: string;
+}): Promise<{ handled: boolean; reply?: string }> {
+  const previous = readCollectedCartDetails(opts.previousCollected);
+  if (previous.awaitingVenue !== true) return { handled: false };
+  const venue = formatCartVenueText(opts.text);
+  if (!venue) return { handled: false };
+  if (/\?$/.test(venue) || /^(hi|hello|hey|salam)\b/i.test(venue)) return { handled: false };
+
+  const next: CollectedCartDetails = {
+    ...previous,
+    location: venue,
+    awaitingVenue: false,
+    packageNotes: previous.packageNotes?.trim() ? previous.packageNotes : "none",
+  };
+  await saveCollected({
+    threadId: opts.threadId,
+    previous: opts.previousCollected,
+    next,
+    customerName: next.customerName,
+    status: previous.checkoutUrl ? "awaiting_deposit" : "quoted",
+  });
+  await persistBookingVenue(opts.phone, venue);
+
+  if (previous.checkoutUrl) {
+    return {
+      handled: true,
+      reply: stripCartWhatsAppCopy(
+        `Venue address saved.\n${venue}\nTap Proceed Booking if you have not paid yet.`,
+      ),
+    };
+  }
+
+  const quoted = await sendCartQuotationWithCheckout({
+    threadId: opts.threadId,
+    phone: opts.phone,
+    fromNumber: opts.fromNumber,
+    previousCollected: opts.previousCollected,
+    details: next,
+  });
+  return {
+    handled: true,
+    reply: quoted.reply
+      ? stripCartWhatsAppCopy(`Venue address saved.\n${quoted.reply}`)
+      : "Venue address saved.",
+  };
+}
+
+export async function handleCartQuoteFollowUpText(opts: {
+  threadId: string;
+  phone: string;
+  fromNumber: string;
+  previousCollected: unknown;
+  text: string;
+  replyToWaId?: string;
+  now?: Date;
+}): Promise<{ handled: boolean; reply?: string }> {
+  const previous = readCollectedCartDetails(opts.previousCollected);
+  if (previous.quoteSent !== true && !previous.cups) return { handled: false };
+
+  if (isCartDiscountRequest(opts.text)) {
+    await sendCartQuoteActionButtons({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+      body: CART_DISCOUNT_HOLD_REPLY,
+    });
+    return { handled: true, reply: "" };
+  }
+
+  const edit = parseCartQuoteEdit(opts.text);
+  if (!edit || !previous.eventDate || !previous.cupSize || !previous.cups || !previous.customerName) {
+    return { handled: false };
+  }
+
+  const next: CollectedCartDetails = {
+    ...previous,
+    cups: edit.cups ?? previous.cups,
+    cupSize: edit.cupSize ?? previous.cupSize,
+    discountRm: 0,
+  };
+  const quoted = await sendCartQuotationWithCheckout({
+    threadId: opts.threadId,
+    phone: opts.phone,
+    fromNumber: opts.fromNumber,
+    previousCollected: opts.previousCollected,
+    details: next,
+    replyToWaId: opts.replyToWaId,
+    now: opts.now,
+  });
+  return { handled: true, reply: quoted.reply };
+}

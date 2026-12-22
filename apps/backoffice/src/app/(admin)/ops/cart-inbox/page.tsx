@@ -35,6 +35,12 @@ type ThreadDetail = {
     location: string | null;
     cups: number | null;
     depositRm: number;
+    paymentType?: string | null;
+    amountDueNowRm?: number | null;
+    amountPaidRm?: number | null;
+    invoiceNumber?: string | null;
+    remainingBalanceRm?: number | null;
+    totalRm?: number | null;
   }>;
   messages: Array<{
     id: string;
@@ -235,12 +241,28 @@ export default function CartInboxPage() {
               </div>
 
               {detail.bookings[0] && (
-                <div className="border-b px-4 py-2 text-xs text-text-2">
-                  Booking {detail.bookings[0].status}
-                  {detail.bookings[0].eventDate ? ` · ${detail.bookings[0].eventDate}` : ""}
-                  {detail.bookings[0].location ? ` · ${detail.bookings[0].location}` : ""}
-                  {detail.bookings[0].cups ? ` · ${detail.bookings[0].cups} cups` : ""}
-                  {` · deposit RM ${detail.bookings[0].depositRm}`}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-2 text-xs text-text-2">
+                  <span>
+                    Booking {detail.bookings[0].status}
+                    {detail.bookings[0].eventDate ? ` · ${detail.bookings[0].eventDate}` : ""}
+                    {detail.bookings[0].location ? ` · ${detail.bookings[0].location}` : ""}
+                    {detail.bookings[0].cups ? ` · ${detail.bookings[0].cups} cups` : ""}
+                    {detail.bookings[0].paymentType === "full_payment"
+                      ? ` · full payment RM ${detail.bookings[0].amountDueNowRm ?? detail.bookings[0].totalRm ?? ""}`
+                      : ` · deposit RM ${detail.bookings[0].depositRm}`}
+                    {detail.bookings[0].remainingBalanceRm
+                      ? ` · balance RM ${detail.bookings[0].remainingBalanceRm}`
+                      : ""}
+                    {detail.bookings[0].invoiceNumber ? ` · ${detail.bookings[0].invoiceNumber}` : ""}
+                  </span>
+                  <a
+                    className="text-brand underline"
+                    href={`/api/cart-inbox/invoice/${encodeURIComponent(detail.bookings[0].id)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Download invoice PDF
+                  </a>
                 </div>
               )}
 

@@ -1,0 +1,254 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  CART_BOOKING_FLOW_CTA,
+  CART_BOOKING_FLOW_JSON,
+  CART_BOOKING_FLOW_MESSAGE_BODY,
+  CART_BOOKING_FLOW_SCREEN,
+  CART_LOCATION_REQUEST_BODY,
+  CART_VENUE_PENDING,
+  buildCartFlowPrefillData,
+  buildWhatsAppCloudFlowPayload,
+  cartFlowNavigateData,
+  cartVenueIsPending,
+  validateCartFlowCloudPayload,
+  containsCartEmoji,
+  formatCartVenueLocation,
+  parseCartBookingFlowResponse,
+  parseCartQuoteEdit,
+  planCartPayment,
+} from "../index";
+
+const NOW = new Date("2026-12-20T02:00:00.000Z");
+
+describe("cart booking WhatsApp Flow JSON", () => {
+  it("matches the publishable docs JSON and uses native tap-to-pick inputs", () => {
+    const docsPath = path.resolve(__dirname, "../../../../docs/whatsapp-flows/cart-booking-flow.json");
+    const docsJson = JSON.parse(readFileSync(docsPath, "utf8"));
+    expect(docsJson).toEqual(CART_BOOKING_FLOW_JSON);
+    expect(docsJson.version).toBe("7.3");
+
+    const details = docsJson.screens.find((s: { id: string }) => s.id === "DETAILS");
+    const cupsScreen = docsJson.screens.find((s: { id: string }) => s.id === "CUPS");
+    expect(docsJson.screens.map((s: { id: string }) => s.id)).toEqual(["DETAILS", "CUPS"]);
+    expect(details.layout.children.map((c: { name?: string }) => c.name).filter(Boolean)).toEqual([
+      "customer_name",
+      "event_date",
+      "start_time",
+    ]);
+    expect(details.layout.children.map((c: { type: string }) => c.type)).toEqual(
+      expect.arrayContaining(["TextInput", "DatePicker", "Dropdown"]),
+    );
+    expect(details.layout.children.find((c: { name?: string }) => c.name === "customer_name")["init-value"]).toBe(
+      "${data.customer_name}",
+    );
+    expect(details.data.customer_name.__example__).toBe("");
+    expect(details.layout.children.find((c: { name?: string }) => c.name === "start_time")["init-value"]).toBeUndefined();
+    expect(details.layout.children.find((c: { type: string }) => c.type === "Footer")["on-click-action"].payload).toEqual({});
+    expect(JSON.stringify(docsJson)).not.toMatch(/open_url|EmbeddedLink|data_channel_uri|data_api_version/);
+    const cupsFields = cupsScreen.layout.children.map((c: { name?: string }) => c.name).filter(Boolean);
+    expect(cupsFields).toEqual(["event_types", "cup_size", "estimated_cups"]);
+    expect(cupsScreen.layout.children.find((c: { name?: string }) => c.name === "cup_size").type).toBe(
+      "RadioButtonsGroup",
+    );
+    expect(cupsScreen.layout.children.find((c: { name?: string }) => c.name === "estimated_cups").type).toBe(
+      "Dropdown",
+    );
+    expect(cupsScreen.terminal).toBe(true);
+    expect(JSON.stringify(docsJson)).not.toMatch(/Vanilla/i);
+    expect(JSON.stringify(docsJson)).not.toMatch(/BOOKING|VENUE/);
+
+    const startTime = details.layout.children.find((c: { name?: string }) => c.name === "start_time");
+    expect(startTime["data-source"].map((o: { id: string }) => o.id)).toContain("08:30");
+    const eventTypes = cupsScreen.layout.children.find((c: { name?: string }) => c.name === "event_types");
+    expect(eventTypes["data-source"].map((o: { id: string }) => o.id)).toEqual([
+      "corporate",
+      "wedding",
+      "nikah",
+      "private_party",
+      "product_launch",
+      "other",
+    ]);
+  });
+
+  it("keeps customer-facing Flow copy emoji-free and without em-dashes", () => {
+    const blob = JSON.stringify(CART_BOOKING_FLOW_JSON);
+    expect(containsCartEmoji(blob)).toBe(false);
+    expect(blob).not.toContain("—");
+    expect(containsCartEmoji(CART_BOOKING_FLOW_CTA)).toBe(false);
+    expect(CART_BOOKING_FLOW_CTA).toBe("Book Coffee Cart");
+    expect(containsCartEmoji(CART_BOOKING_FLOW_MESSAGE_BODY)).toBe(false);
+    expect(CART_BOOKING_FLOW_MESSAGE_BODY).toBe("Tap Book Coffee Cart to share the date and cup count.");
+    expect(CART_BOOKING_FLOW_JSON.screens[0].id).toBe("DETAILS");
+    expect(CART_BOOKING_FLOW_JSON.screens[0].layout.children[1]).toMatchObject({
+      type: "TextBody",
+      text: "Name, event date, and start time.",
+    });
+    expect(containsCartEmoji(CART_LOCATION_REQUEST_BODY)).toBe(false);
+    expect(CART_LOCATION_REQUEST_BODY).not.toContain("—");
+  });
+});
+
+describe("nfm_reply parsing and server-side pricing", () => {
+  it("parses Flow fields and recalculates the RM 100 deposit for events 7+ days away", () => {
+    const parsed = parseCartBookingFlowResponse(
+      JSON.stringify({
+        customer_name: "Aina Rahman",
+        event_date: "2026-12-27",
+        start_time: "14:00",
+        estimated_cups: "180",
+        cup_size: "7oz",
+        event_types: "wedding",
+        drinks: ["black", "latte", "caramel_latte", "oat_milk"],
+        branding: true,
+        notes: "Need extra oat milk",
+        totalRm: 1,
+        amountDueNowRm: 1,
+        paymentMode: "full_payment",
+      }),
+      NOW,
+    );
+
+    expect(parsed.details.customerName).toBe("Aina Rahman");
+    expect(parsed.details.eventDate).toBe("2026-12-27");
+    expect(parsed.details.eventTime).toBe("2:00 PM, 3 hours");
+    expect(parsed.details.cupSize).toBe("7oz");
+    expect(parsed.details.cups).toBe(200);
+    expect(parsed.details.packageNotes).toContain("Event: Wedding");
+    expect(parsed.details.packageNotes).toContain("Drinks: Black, Latte, Caramel Latte, Oat Milk");
+    expect(parsed.venueKnown).toBe(false);
+    expect(parsed.ignoredClientTotals.totalRm).toBe(1);
+    expect(parsed.plan?.mode).toBe("deposit");
+    expect(parsed.plan?.amountDueNowRm).toBe(100);
+    expect(parsed.details.branding).toBe(true);
+    expect(parsed.details.packageNotes).toContain("Custom cart and cup branding");
+    expect(parsed.plan?.totalRm).toBe(planCartPayment("7oz", 200, "2026-12-27", NOW, 0, true).totalRm);
+    expect(parsed.plan?.totalRm).toBe(1980);
+    expect(parsed.startTime).toBe("14:00");
+    expect(parsed.eventTypeId).toBe("wedding");
+  });
+
+  it("parses array event types from an older published Flow payload", () => {
+    const parsed = parseCartBookingFlowResponse(
+      {
+        customer_name: "Ammar",
+        event_date: "2027-01-13",
+        start_time: "13:00",
+        cup_size: "7oz",
+        estimated_cups: "300",
+        event_types: ["private_party"],
+        venue_address: "Setia Eco Glades",
+      },
+      NOW,
+    );
+    expect(parsed.details.packageNotes).toContain("Event: Private party");
+    expect(parsed.eventTypeId).toBe("private_party");
+    expect(parsed.venueKnown).toBe(true);
+    expect(parsed.plan?.amountDueNowRm).toBe(100);
+  });
+
+  it("requires full payment when the Flow date is within 7 days, ignoring client totals", () => {
+    const parsed = parseCartBookingFlowResponse(
+      {
+        customer_name: "Aina Rahman",
+        event_date: "2026-12-22",
+        start_time: "10:00",
+        duration: "2 hours",
+        cup_size: "13 oz",
+        cups: "100 cups",
+        notes: "",
+        total: 50,
+      },
+      NOW,
+    );
+    expect(parsed.venueKnown).toBe(false);
+    expect(parsed.details.packageNotes).toBe("none");
+    expect(parsed.plan?.mode).toBe("full_payment");
+    expect(parsed.plan?.amountDueNowRm).toBe(1480);
+    expect(parsed.ignoredClientTotals.total).toBe(50);
+  });
+});
+
+describe("venue pin formatting", () => {
+  it("builds a Google Maps link and readable address from a WhatsApp location pin", () => {
+    const formatted = formatCartVenueLocation({
+      latitude: 3.0738,
+      longitude: 101.5183,
+      name: "Shah Alam Convention Centre",
+      address: "Seksyen 14, Shah Alam",
+    });
+    expect(formatted?.mapsUrl).toBe("https://maps.google.com/?q=3.0738,101.5183");
+    expect(formatted?.location).toContain("Shah Alam Convention Centre");
+    expect(formatted?.location).toContain("Seksyen 14, Shah Alam");
+    expect(formatted?.location).toContain("https://maps.google.com/?q=3.0738,101.5183");
+    expect(formatted?.location.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it("treats a missing venue as pending so checkout can still be created", () => {
+    expect(cartVenueIsPending(null)).toBe(true);
+    expect(cartVenueIsPending(CART_VENUE_PENDING)).toBe(true);
+    expect(cartVenueIsPending("Setia Eco Glades")).toBe(false);
+  });
+
+  it("builds Flow prefill data from saved answers", () => {
+    expect(
+      buildCartFlowPrefillData({
+        customerName: "Aina Rahman",
+        eventDate: "2026-12-27",
+        eventTime: "2:00 PM, 3 hours",
+        cupSize: "7oz",
+        cups: 200,
+        packageNotes: "Event: Wedding.",
+      }),
+    ).toEqual({
+      customer_name: "Aina Rahman",
+      event_date: "2026-12-27",
+      start_time: "14:00",
+      event_types: "wedding",
+      cup_size: "7oz",
+      estimated_cups: "200",
+    });
+  });
+
+  it("builds a first-enquiry Flow payload Meta will accept", () => {
+    const data = cartFlowNavigateData(
+      buildCartFlowPrefillData({}),
+      CART_BOOKING_FLOW_SCREEN,
+    );
+    const payload = buildWhatsAppCloudFlowPayload({
+      to: "60176683816",
+      flowId: "123456789012345",
+      body: CART_BOOKING_FLOW_MESSAGE_BODY,
+      cta: CART_BOOKING_FLOW_CTA,
+      screen: CART_BOOKING_FLOW_SCREEN,
+      flowToken: "cart-60176683816-1797858834587",
+      data,
+    });
+    expect(validateCartFlowCloudPayload(payload)).toEqual([]);
+    const parameters = (payload.interactive as { action: { parameters: Record<string, unknown> } }).action.parameters;
+    expect(parameters.flow_message_version).toBe("3");
+    expect(parameters.flow_action).toBe("navigate");
+    expect(parameters.mode).toBe("published");
+    expect(parameters.flow_cta).toBe("Book Coffee Cart");
+    expect((parameters.flow_action_payload as { screen: string; data: Record<string, string> }).screen).toBe("DETAILS");
+    expect((parameters.flow_action_payload as { data: Record<string, string> }).data).toEqual({
+      customer_name: "",
+    });
+    const invalid = buildWhatsAppCloudFlowPayload({
+      to: "60176683816",
+      flowId: "123456789012345",
+      body: CART_BOOKING_FLOW_MESSAGE_BODY,
+      cta: CART_BOOKING_FLOW_CTA,
+      screen: "DETAILS",
+      flowToken: "cart-token",
+      data: { start_time: "", cup_size: "", estimated_cups: "" },
+    });
+    expect(validateCartFlowCloudPayload(invalid).join(" ")).toMatch(/not declared|not a valid option/);
+  });
+
+  it("parses a natural cup-count edit", () => {
+    expect(parseCartQuoteEdit("change to 150 cups")).toEqual({ cups: 200 });
+    expect(parseCartQuoteEdit("make it 13 oz")).toEqual({ cupSize: "13oz" });
+  });
+});

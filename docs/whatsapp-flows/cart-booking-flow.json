@@ -1,0 +1,176 @@
+{
+  "version": "7.3",
+  "routing_model": {
+    "DETAILS": ["CUPS"],
+    "CUPS": []
+  },
+  "screens": [
+    {
+      "id": "DETAILS",
+      "title": "Basic details",
+      "data": {
+        "customer_name": {
+          "type": "string",
+          "__example__": ""
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Your details"
+          },
+          {
+            "type": "TextBody",
+            "text": "Name, event date, and start time."
+          },
+          {
+            "type": "TextInput",
+            "name": "customer_name",
+            "label": "Customer name",
+            "required": true,
+            "input-type": "text",
+            "init-value": "${data.customer_name}"
+          },
+          {
+            "type": "DatePicker",
+            "name": "event_date",
+            "label": "Event date",
+            "required": true,
+            "helper-text": "Malaysia date of the event"
+          },
+          {
+            "type": "Dropdown",
+            "name": "start_time",
+            "label": "Start time",
+            "required": true,
+            "data-source": [
+              { "id": "08:00", "title": "8:00 AM" },
+              { "id": "08:30", "title": "8:30 AM" },
+              { "id": "09:00", "title": "9:00 AM" },
+              { "id": "09:30", "title": "9:30 AM" },
+              { "id": "10:00", "title": "10:00 AM" },
+              { "id": "10:30", "title": "10:30 AM" },
+              { "id": "11:00", "title": "11:00 AM" },
+              { "id": "11:30", "title": "11:30 AM" },
+              { "id": "12:00", "title": "12:00 PM" },
+              { "id": "12:30", "title": "12:30 PM" },
+              { "id": "13:00", "title": "1:00 PM" },
+              { "id": "13:30", "title": "1:30 PM" },
+              { "id": "14:00", "title": "2:00 PM" },
+              { "id": "14:30", "title": "2:30 PM" },
+              { "id": "15:00", "title": "3:00 PM" },
+              { "id": "15:30", "title": "3:30 PM" },
+              { "id": "16:00", "title": "4:00 PM" },
+              { "id": "16:30", "title": "4:30 PM" },
+              { "id": "17:00", "title": "5:00 PM" },
+              { "id": "17:30", "title": "5:30 PM" },
+              { "id": "18:00", "title": "6:00 PM" },
+              { "id": "18:30", "title": "6:30 PM" },
+              { "id": "19:00", "title": "7:00 PM" },
+              { "id": "19:30", "title": "7:30 PM" },
+              { "id": "20:00", "title": "8:00 PM" }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "navigate",
+              "next": {
+                "type": "screen",
+                "name": "CUPS"
+              },
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "CUPS",
+      "title": "Cups and event",
+      "terminal": true,
+      "success": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Cups and event"
+          },
+          {
+            "type": "TextBody",
+            "text": "Pick the event type, cup size, then how many cups. We will send the quotation next."
+          },
+          {
+            "type": "Dropdown",
+            "name": "event_types",
+            "label": "Event type",
+            "required": true,
+            "data-source": [
+              { "id": "corporate", "title": "Corporate" },
+              { "id": "wedding", "title": "Wedding" },
+              { "id": "nikah", "title": "Nikah" },
+              { "id": "private_party", "title": "Private party" },
+              { "id": "product_launch", "title": "Product launch" },
+              { "id": "other", "title": "Other" }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "cup_size",
+            "label": "Cup size",
+            "required": true,
+            "data-source": [
+              {
+                "id": "7oz",
+                "title": "7 oz",
+                "description": "RM 7.90 / 6.90 / 5.90 per cup"
+              },
+              {
+                "id": "13oz",
+                "title": "13 oz",
+                "description": "RM 11.80 per cup"
+              }
+            ]
+          },
+          {
+            "type": "Dropdown",
+            "name": "estimated_cups",
+            "label": "How many cups",
+            "required": true,
+            "data-source": [
+              { "id": "50", "title": "50 cups" },
+              { "id": "80", "title": "80 cups" },
+              { "id": "100", "title": "100 cups" },
+              { "id": "150", "title": "150 cups" },
+              { "id": "200", "title": "200 cups" },
+              { "id": "250", "title": "250 cups" },
+              { "id": "300", "title": "300 cups" },
+              { "id": "400", "title": "400 cups" },
+              { "id": "500", "title": "500 cups" }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Get quotation",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "customer_name": "${screen.DETAILS.form.customer_name}",
+                "event_date": "${screen.DETAILS.form.event_date}",
+                "start_time": "${screen.DETAILS.form.start_time}",
+                "event_types": "${form.event_types}",
+                "cup_size": "${form.cup_size}",
+                "estimated_cups": "${form.estimated_cups}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -407,6 +407,8 @@ export const NAV_SECTIONS: NavSection[] = [
         items: [
           // Bank ↔ books.
           { label: "Bank inbox", href: "/finance/recon", icon: <Scale className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Payouts", href: "/finance/payouts", icon: <Banknote className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Stripe settlements", href: "/finance/stripe-settlements", icon: <CreditCard className={ICON_SIZE} />, moduleKey: "finance:reports" },
         ],
       },
       {

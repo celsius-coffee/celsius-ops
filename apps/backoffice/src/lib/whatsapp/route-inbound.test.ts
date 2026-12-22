@@ -143,6 +143,17 @@ describe("WhatsApp cart closing test mode routing", () => {
     seq = 0;
   });
 
+  it("does not route a Meta retry of the same inbound to the closing agent", async () => {
+    await routeInboundWhatsAppMessage({
+      msg: { from: CUSTOMER_PHONE, id: "wamid.retry", type: "text", text: { body: "Hi" } },
+      businessNumber: BUSINESS,
+      mediaUrl: null,
+      isNewInbound: false,
+      body: "Hi",
+    });
+    expect(closing).not.toHaveBeenCalled();
+  });
+
   it("lets an internal owner enter test mode with /test and then routes Hi and a booking ask to the closing agent", async () => {
     await inbound(OWNER_PHONE, "/test");
 
@@ -227,5 +238,80 @@ describe("WhatsApp cart closing test mode routing", () => {
     );
     expect(db.thread).toBeNull();
     expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it("routes a customer Flow nfm_reply and a location pin to the closing agent", async () => {
+    await routeInboundWhatsAppMessage({
+      msg: {
+        from: CUSTOMER_PHONE,
+        id: "wamid.flow",
+        type: "interactive",
+        interactive: {
+          type: "nfm_reply",
+          nfm_reply: { name: "flow", body: "Sent", response_json: "{\"cups\":\"200\"}" },
+        },
+      },
+      businessNumber: BUSINESS,
+      mediaUrl: null,
+      isNewInbound: true,
+      body: "{\"cups\":\"200\"}",
+    });
+    await routeInboundWhatsAppMessage({
+      msg: {
+        from: CUSTOMER_PHONE,
+        id: "wamid.pin",
+        type: "location",
+        location: { latitude: 3.07, longitude: 101.52, name: "SACC", address: "Shah Alam" },
+      },
+      businessNumber: BUSINESS,
+      mediaUrl: null,
+      isNewInbound: true,
+      body: "SACC Shah Alam 3.07 101.52",
+    });
+
+    expect(closing).toHaveBeenCalledTimes(2);
+    expect(closing).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        fromNumber: CUSTOMER_PHONE,
+        type: "interactive",
+        nfmReplyJson: "{\"cups\":\"200\"}",
+      }),
+    );
+    expect(closing).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        fromNumber: CUSTOMER_PHONE,
+        type: "location",
+        location: expect.objectContaining({ latitude: 3.07, longitude: 101.52 }),
+      }),
+    );
+  });
+
+  it("routes Adjust and Share Location button taps to the closing agent", async () => {
+    await routeInboundWhatsAppMessage({
+      msg: {
+        from: CUSTOMER_PHONE,
+        id: "wamid.adjust",
+        type: "interactive",
+        interactive: {
+          type: "button_reply",
+          button_reply: { id: "cart_adjust", title: "Adjust" },
+        },
+      },
+      businessNumber: BUSINESS,
+      mediaUrl: null,
+      isNewInbound: true,
+      body: "Adjust",
+    });
+
+    expect(closing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fromNumber: CUSTOMER_PHONE,
+        type: "interactive",
+        buttonReplyId: "cart_adjust",
+        buttonReplyTitle: "Adjust",
+      }),
+    );
   });
 });

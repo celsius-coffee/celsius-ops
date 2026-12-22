@@ -30,6 +30,60 @@ export interface InboundWhatsAppMessage {
   text?: { body?: string };
   image?: { id?: string; caption?: string; mime_type?: string };
   document?: { id?: string; caption?: string; filename?: string; mime_type?: string };
+  location?: {
+    latitude?: number;
+    longitude?: number;
+    name?: string;
+    address?: string;
+  };
+  interactive?: {
+    type?: string;
+    nfm_reply?: { name?: string; body?: string; response_json?: string };
+    button_reply?: { id?: string; title?: string };
+  };
+}
+
+export function cartInboundTextFromMessage(msg: InboundWhatsAppMessage, body: string | null): string {
+  if (body) return body;
+  if (msg.type === "location") {
+    const pin = msg.location;
+    return [pin?.name, pin?.address, pin?.latitude, pin?.longitude].filter((v) => v != null && v !== "").join(" ");
+  }
+  if (msg.interactive?.type === "nfm_reply") {
+    return msg.interactive.nfm_reply?.response_json || "[Flow submitted]";
+  }
+  if (msg.interactive?.type === "button_reply") {
+    return msg.interactive.button_reply?.title || msg.interactive.button_reply?.id || "[Button]";
+  }
+  return "";
+}
+
+function isCartClosingInboundType(type: string, msg: InboundWhatsAppMessage): boolean {
+  if (type === "text") return true;
+  if (type === "location") return true;
+  if (type === "interactive" && msg.interactive?.type === "nfm_reply") return true;
+  if (type === "interactive" && msg.interactive?.type === "button_reply") return true;
+  return false;
+}
+
+async function routeCartClosingMessage(opts: {
+  msg: InboundWhatsAppMessage;
+  businessNumber: string;
+  body: string | null;
+}): Promise<void> {
+  const { msg, businessNumber, body } = opts;
+  if (!isCartClosingInboundType(msg.type, msg)) return;
+  await handleCartClosingInbound({
+    fromNumber: msg.from,
+    toNumber: businessNumber,
+    text: cartInboundTextFromMessage(msg, body),
+    waMessageId: msg.id,
+    type: msg.type,
+    nfmReplyJson: msg.interactive?.nfm_reply?.response_json ?? null,
+    buttonReplyId: msg.interactive?.button_reply?.id ?? null,
+    buttonReplyTitle: msg.interactive?.button_reply?.title ?? null,
+    location: msg.location ?? null,
+  });
 }
 
 export async function handleCartClosingTestInbound(opts: {
@@ -38,6 +92,7 @@ export async function handleCartClosingTestInbound(opts: {
   text: string | null;
   waMessageId: string;
   type: string;
+  msg?: InboundWhatsAppMessage;
 }): Promise<boolean> {
   const operator = await findCartTestOperator(opts.fromNumber);
   if (!operator) return false;
@@ -66,7 +121,13 @@ export async function handleCartClosingTestInbound(opts: {
     return true;
   }
 
-  if (opts.type === "text") {
+  if (opts.msg && isCartClosingInboundType(opts.type, opts.msg)) {
+    await routeCartClosingMessage({
+      msg: opts.msg,
+      businessNumber: opts.toNumber,
+      body: opts.text,
+    });
+  } else if (opts.type === "text") {
     await handleCartClosingInbound({
       fromNumber: opts.fromNumber,
       toNumber: opts.toNumber,
@@ -98,6 +159,7 @@ export async function routeInboundWhatsAppMessage(opts: {
         text: body,
         waMessageId: msg.id,
         type: msg.type,
+        msg,
       });
       if (consumedByCartTest) return;
     } catch (err) {
@@ -218,14 +280,8 @@ export async function routeInboundWhatsAppMessage(opts: {
     !fromInternal &&
     !consumedByLoop &&
     !fromStaff &&
-    msg.type === "text"
+    isCartClosingInboundType(msg.type, msg)
   ) {
-    await handleCartClosingInbound({
-      fromNumber: msg.from,
-      toNumber: businessNumber,
-      text: body ?? "",
-      waMessageId: msg.id,
-      type: msg.type,
-    });
+    await routeCartClosingMessage({ msg, businessNumber, body });
   }
 }

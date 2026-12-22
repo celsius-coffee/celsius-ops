@@ -1,0 +1,417 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const db = {
+  thread: {
+    id: "thread-1",
+    collected: {} as Record<string, unknown>,
+    customerName: null as string | null,
+    status: "open",
+  },
+};
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    cartBookingThread: {
+      update: vi.fn(async ({ data }: { data: { collected?: Record<string, unknown>; customerName?: string; status?: string } }) => {
+        db.thread = {
+          ...db.thread,
+          collected: data.collected ?? db.thread.collected,
+          customerName: data.customerName ?? db.thread.customerName,
+          status: data.status ?? db.thread.status,
+        };
+        return db.thread;
+      }),
+    },
+    cartBooking: {
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
+  },
+}));
+
+vi.mock("@/lib/whatsapp-store", () => ({
+  recordOutboundMessage: vi.fn(async () => "out-1"),
+}));
+
+vi.mock("./checkout", () => ({
+  createCartCheckoutLink: vi.fn(async (input: { cups: number; cupSize: string; eventDate: string; location?: string | null }) => {
+    const { planCartPayment } = await import("@celsius/shared");
+    const plan = planCartPayment(input.cupSize as "7oz" | "13oz", input.cups, input.eventDate, new Date("2026-12-20T02:00:00.000Z"));
+    return {
+      checkoutUrl: "https://checkout.stripe.com/test",
+      bookingId: "booking-1",
+      depositRm: plan.depositRm,
+      paymentMode: plan.mode,
+      unitAmountSen: plan.unitAmountSen,
+      amountDueNowRm: plan.amountDueNowRm,
+      remainingBalanceRm: plan.remainingBalanceRm,
+      totalRm: plan.totalRm,
+      invoiceNumber: "CART-TEST",
+    };
+  }),
+  fetchCartInvoicePdf: vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), filename: "invoice.pdf" })),
+}));
+
+vi.mock("@celsius/shared", async () => {
+  const actual = await vi.importActual<typeof import("@celsius/shared")>("@celsius/shared");
+  return {
+    ...actual,
+    sendWhatsAppCloudPdf: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.pdf" })),
+    sendWhatsAppCloudLocationRequest: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.loc" })),
+    sendWhatsAppCloudFlow: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.flow" })),
+    sendWhatsAppCloudCtaUrl: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.cta" })),
+    sendWhatsAppCloudReplyButtons: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.btn" })),
+    sendWhatsAppCloudImage: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.img" })),
+    sendWhatsAppCloudText: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.txt" })),
+  };
+});
+
+import {
+  sendWhatsAppCloudCtaUrl,
+  sendWhatsAppCloudFlow,
+  sendWhatsAppCloudImage,
+  sendWhatsAppCloudLocationRequest,
+  sendWhatsAppCloudReplyButtons,
+} from "@celsius/shared";
+import { createCartCheckoutLink } from "./checkout";
+import {
+  handleCartBookingFlowReply,
+  handleCartBookingLocationPin,
+  handleCartClosingButton,
+  handleCartQuoteFollowUpText,
+  handleCartTypedVenueIfAwaiting,
+} from "./flow-inbound";
+import { sendCartBookingFlowMessage } from "./interactive";
+import { sendCartFirstEnquiry } from "./first-reply";
+
+const checkout = vi.mocked(createCartCheckoutLink);
+const locationSend = vi.mocked(sendWhatsAppCloudLocationRequest);
+const flowSend = vi.mocked(sendWhatsAppCloudFlow);
+const ctaSend = vi.mocked(sendWhatsAppCloudCtaUrl);
+const buttonSend = vi.mocked(sendWhatsAppCloudReplyButtons);
+const imageSend = vi.mocked(sendWhatsAppCloudImage);
+
+const FLOW_SUBMIT = {
+  customer_name: "Aina Rahman",
+  event_date: "2026-12-27",
+  start_time: "14:00",
+  event_types: "wedding",
+  cup_size: "7oz",
+  estimated_cups: "200",
+  totalRm: 12,
+};
+
+describe("cart booking Flow nfm_reply and closing loop", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.thread = { id: "thread-1", collected: {}, customerName: null, status: "open" };
+    process.env.WHATSAPP_CART_BOOKING_FLOW_ID = "flow-123";
+  });
+
+  it("sends the hero photo, greeting, booking page, and Flow on first enquiry", async () => {
+    await sendCartFirstEnquiry({
+      to: "60123456789",
+      from: "601154595369",
+      replyToWaId: "wamid.in",
+    });
+    expect(imageSend).toHaveBeenCalledWith(
+      "60123456789",
+      expect.objectContaining({
+        link: "https://celsiuscoffee.com/img/events-hero.jpg",
+        caption: expect.stringContaining("https://celsiuscoffee.com/events"),
+      }),
+    );
+    const caption = imageSend.mock.calls[0]?.[1]?.caption ?? "";
+    expect(caption).toContain("Hi! Thank you for your interest in Celsius Coffee Cart.");
+    expect(caption).not.toContain("—");
+    expect(caption.toLowerCase()).not.toContain("halal-friendly");
+    expect(flowSend).toHaveBeenCalledWith(
+      "60123456789",
+      expect.objectContaining({
+        flowId: "flow-123",
+        cta: "Book Coffee Cart",
+        screen: "DETAILS",
+      }),
+    );
+  });
+
+  it("creates Stripe Checkout on Flow submit and sends Proceed Booking plus Adjust and Share Location", async () => {
+    const result = await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify(FLOW_SUBMIT),
+    });
+
+    expect(checkout).toHaveBeenCalledTimes(1);
+    expect(checkout.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        location: "Venue to be confirmed",
+        cups: 200,
+        cupSize: "7oz",
+      }),
+    );
+    expect(ctaSend).toHaveBeenCalledWith(
+      "60123456789",
+      expect.objectContaining({
+        displayText: "Proceed Booking",
+        url: "https://checkout.stripe.com/test",
+        body: expect.stringContaining("Quotation"),
+      }),
+    );
+    expect(buttonSend).toHaveBeenCalledWith(
+      "60123456789",
+      expect.objectContaining({
+        buttons: [
+          { id: "cart_adjust", title: "Adjust" },
+          { id: "cart_share_location", title: "Share Location" },
+        ],
+      }),
+    );
+    expect(locationSend).not.toHaveBeenCalled();
+    expect(result.checkoutUrl).toBe("https://checkout.stripe.com/test");
+    expect(result.reply).not.toContain("RM 12");
+    expect(result.reply).not.toContain("—");
+    expect(db.thread.collected.checkoutUrl).toBe("https://checkout.stripe.com/test");
+    expect(db.thread.collected.quoteSent).toBe(true);
+  });
+
+  it("still creates checkout when an older Flow payload already includes a venue", async () => {
+    const result = await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60109335369",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify({
+        venue_address: "Setia Eco Glades",
+        customer_name: "Ammar",
+        start_time: "13:00",
+        cup_size: "7oz",
+        event_date: "2027-01-13",
+        event_types: ["private_party"],
+        estimated_cups: "300",
+      }),
+    });
+    expect(checkout).toHaveBeenCalled();
+    expect(ctaSend).toHaveBeenCalled();
+    expect(result.checkoutUrl).toBe("https://checkout.stripe.com/test");
+  });
+
+  it("does not silently skip checkout when the payment link cannot be created", async () => {
+    checkout.mockRejectedValueOnce(new Error("CRON_SECRET is not set, so the booking checkout API cannot be called."));
+    const result = await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify(FLOW_SUBMIT),
+    });
+    expect(ctaSend).not.toHaveBeenCalled();
+    expect(result.checkoutUrl).toBeNull();
+    expect(result.reply).toMatch(/Could not create the Stripe payment link/);
+    expect(result.reply).toContain("CRON_SECRET");
+    expect(buttonSend).toHaveBeenCalled();
+  });
+
+  it("reopens the Flow pre-filled when the customer taps Adjust", async () => {
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      eventDate: "2026-12-27",
+      eventTime: "2:00 PM, 3 hours",
+      startTime: "14:00",
+      eventTypeId: "wedding",
+      cupSize: "7oz",
+      cups: 200,
+      packageNotes: "Event: Wedding.",
+      quoteSent: true,
+    };
+    const result = await handleCartClosingButton({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      buttonId: "cart_adjust",
+      buttonTitle: "Adjust",
+    });
+    expect(result.handled).toBe(true);
+    expect(flowSend).toHaveBeenCalledWith(
+      "60123456789",
+      expect.objectContaining({
+        screen: "DETAILS",
+        data: { customer_name: "Aina Rahman" },
+      }),
+    );
+    const firstCall = flowSend.mock.calls[0]?.[1] as { data?: Record<string, string> };
+    expect(firstCall.data).not.toHaveProperty("start_time");
+    expect(firstCall.data).not.toHaveProperty("cup_size");
+    expect(firstCall.data).not.toHaveProperty("estimated_cups");
+  });
+
+  it("sends the native Send location pin picker when the customer taps Share Location", async () => {
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      eventDate: "2026-12-27",
+      cupSize: "7oz",
+      cups: 200,
+      quoteSent: true,
+      checkoutUrl: "https://checkout.stripe.com/test",
+    };
+    const result = await handleCartClosingButton({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      buttonId: "cart_share_location",
+      buttonTitle: "Share Location",
+    });
+    expect(result.handled).toBe(true);
+    expect(locationSend).toHaveBeenCalled();
+    expect(db.thread.collected.awaitingVenue).toBe(true);
+  });
+
+  it("stores an inbound location pin without creating a second checkout when payment is already offered", async () => {
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      eventDate: "2026-12-27",
+      eventTime: "2:00 PM, 3 hours",
+      cupSize: "7oz",
+      cups: 200,
+      packageNotes: "none",
+      awaitingVenue: true,
+      checkoutUrl: "https://checkout.stripe.com/test",
+      quoteSent: true,
+    };
+
+    const result = await handleCartBookingLocationPin({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      pin: {
+        latitude: 3.0738,
+        longitude: 101.5183,
+        name: "Shah Alam Convention Centre",
+        address: "Seksyen 14, Shah Alam",
+      },
+    });
+
+    expect(String(db.thread.collected.location)).toContain("https://maps.google.com/?q=3.0738,101.5183");
+    expect(checkout).not.toHaveBeenCalled();
+    expect(result.reply).toContain("Venue pin saved");
+  });
+
+  it("accepts a typed venue address after Share Location", async () => {
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      eventDate: "2026-12-27",
+      eventTime: "2:00 PM, 3 hours",
+      cupSize: "7oz",
+      cups: 200,
+      packageNotes: "none",
+      awaitingVenue: true,
+      checkoutUrl: "https://checkout.stripe.com/test",
+      quoteSent: true,
+    };
+    const result = await handleCartTypedVenueIfAwaiting({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      text: "Dewan Serbaguna Shah Alam, Seksyen 14",
+    });
+    expect(result.handled).toBe(true);
+    expect(result.reply).toContain("Venue address saved");
+    expect(checkout).not.toHaveBeenCalled();
+  });
+
+  it("regenerates the quotation and a fresh Stripe link after a text cup-count edit", async () => {
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      eventDate: "2026-12-27",
+      eventTime: "2:00 PM, 3 hours",
+      cupSize: "7oz",
+      cups: 200,
+      packageNotes: "Event: Wedding.",
+      quoteSent: true,
+      checkoutUrl: "https://checkout.stripe.com/old",
+    };
+    const result = await handleCartQuoteFollowUpText({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      text: "change to 150 cups",
+      now: new Date("2026-12-20T02:00:00.000Z"),
+    });
+    expect(result.handled).toBe(true);
+    expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 200 }));
+    expect(ctaSend).toHaveBeenCalled();
+  });
+
+  it("holds firm on a discount request and offers Adjust", async () => {
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      eventDate: "2026-12-27",
+      cupSize: "7oz",
+      cups: 200,
+      quoteSent: true,
+    };
+    const result = await handleCartQuoteFollowUpText({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      text: "Can you give a discount?",
+    });
+    expect(result.handled).toBe(true);
+    expect(checkout).not.toHaveBeenCalled();
+    expect(buttonSend).toHaveBeenCalledWith(
+      "60123456789",
+      expect.objectContaining({
+        body: expect.stringContaining("best event rate"),
+      }),
+    );
+  });
+
+  it("retries the published BOOKING screen when Meta rejects DETAILS with 131009", async () => {
+    flowSend
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        error: "(#131009) Parameter value is not valid",
+        errorCode: 131009,
+      })
+      .mockResolvedValueOnce({ ok: true, status: 200, messageId: "wamid.flow2" });
+    const sent = await sendCartBookingFlowMessage({
+      to: "60176683816",
+      from: "601154595369",
+    });
+    expect(sent.ok).toBe(true);
+    expect(flowSend).toHaveBeenNthCalledWith(
+      1,
+      "60176683816",
+      expect.objectContaining({ screen: "DETAILS" }),
+    );
+    expect(flowSend).toHaveBeenNthCalledWith(
+      2,
+      "60176683816",
+      expect.objectContaining({ screen: "BOOKING" }),
+    );
+    const retry = flowSend.mock.calls[1]?.[1] as { data?: unknown };
+    expect(retry.data).toBeUndefined();
+  });
+
+  it("falls back when WHATSAPP_CART_BOOKING_FLOW_ID is unset", async () => {
+    delete process.env.WHATSAPP_CART_BOOKING_FLOW_ID;
+    const sent = await sendCartBookingFlowMessage({
+      to: "60123456789",
+      from: "601154595369",
+    });
+    expect(sent.ok).toBe(false);
+    expect(sent.error).toMatch(/not configured/i);
+    expect(flowSend).not.toHaveBeenCalled();
+  });
+});
