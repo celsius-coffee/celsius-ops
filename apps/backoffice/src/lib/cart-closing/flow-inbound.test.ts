@@ -110,7 +110,7 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     process.env.WHATSAPP_CART_BOOKING_FLOW_ID = "flow-123";
   });
 
-  it("sends the hero photo, greeting, booking page, and Flow on first enquiry", async () => {
+  it("sends the hero photo, greeting, and Get quotation Flow on first enquiry", async () => {
     await sendCartFirstEnquiry({
       to: "60123456789",
       from: "601154595369",
@@ -120,24 +120,29 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       "60123456789",
       expect.objectContaining({
         link: "https://celsiuscoffee.com/img/events-hero.jpg",
-        caption: expect.stringContaining("https://celsiuscoffee.com/events"),
+        caption: expect.stringContaining("Hi! Thank you for your interest in Celsius Coffee Cart."),
       }),
     );
     const caption = imageSend.mock.calls[0]?.[1]?.caption ?? "";
     expect(caption).toContain("Hi! Thank you for your interest in Celsius Coffee Cart.");
+    expect(caption).toContain("RM 6.90 from 200 cups");
+    expect(caption).not.toContain("From RM 5.90 / cup");
+    expect(caption).not.toContain("Kindly fill up the form below");
+    expect(caption).not.toContain("https://celsiuscoffee.com/events");
     expect(caption).not.toContain("—");
     expect(caption.toLowerCase()).not.toContain("halal-friendly");
     expect(flowSend).toHaveBeenCalledWith(
       "60123456789",
       expect.objectContaining({
         flowId: "flow-123",
-        cta: "Book Coffee Cart",
+        cta: "Get quotation",
         screen: "DETAILS",
+        body: "Tap Get quotation to share the date, cup count, and event type.",
       }),
     );
   });
 
-  it("creates Stripe Checkout on Flow submit and sends Proceed Booking plus Adjust and Share Location", async () => {
+  it("creates Stripe Checkout on Flow submit and sends one quotation with the payment link, terms, Adjust, and Share Location", async () => {
     const result = await handleCartBookingFlowReply({
       threadId: "thread-1",
       phone: "60123456789",
@@ -155,14 +160,8 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
         cupSize: "7oz",
       }),
     );
-    expect(ctaSend).toHaveBeenCalledWith(
-      "60123456789",
-      expect.objectContaining({
-        displayText: "Proceed Booking",
-        url: "https://checkout.stripe.com/test",
-        body: expect.stringContaining("Quotation"),
-      }),
-    );
+    expect(ctaSend).not.toHaveBeenCalled();
+    expect(buttonSend).toHaveBeenCalledTimes(1);
     expect(buttonSend).toHaveBeenCalledWith(
       "60123456789",
       expect.objectContaining({
@@ -172,14 +171,64 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
         ],
       }),
     );
+    const quoteBody = String(buttonSend.mock.calls[0]?.[1]?.body ?? "");
+    expect(quoteBody).toContain("Quotation");
+    expect(quoteBody).toContain("Wedding");
+    expect(quoteBody).toContain("Terms & Conditions");
+    expect(quoteBody).toContain("with the link above");
+    expect(quoteBody).not.toContain("Proceed Booking");
+    expect(quoteBody).toContain("- The deposit is non-refundable.");
+    expect(quoteBody).toContain("- The event date cannot be changed.");
+    expect(quoteBody).toContain("- By proceeding with payment, you agree to these terms.");
+    expect(quoteBody.indexOf("Terms & Conditions")).toBeLessThan(quoteBody.indexOf("https://checkout.stripe.com/test"));
+    expect(quoteBody).toContain("https://checkout.stripe.com/test");
+    expect(quoteBody).toContain("Pay the RM 100.00 deposit with the link above.");
+    expect(quoteBody).not.toContain("Proceed Booking");
     expect(locationSend).not.toHaveBeenCalled();
     expect(result.checkoutUrl).toBe("https://checkout.stripe.com/test");
+    expect(result.reply).toBe("");
     expect(result.reply).not.toContain("RM 12");
-    expect(result.reply).not.toContain("—");
     expect(db.thread.collected.checkoutUrl).toBe("https://checkout.stripe.com/test");
     expect(db.thread.collected.quoteSent).toBe(true);
     expect(db.thread.status).toBe("awaiting_deposit");
     expect(checkout.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ discountRm: 0 }));
+  });
+
+  it("puts the payment terms above the link for a deposit quotation", async () => {
+    await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify(FLOW_SUBMIT),
+    });
+    const quoteBody = String(buttonSend.mock.calls[0]?.[1]?.body ?? "");
+    const termsAt = quoteBody.indexOf("Terms & Conditions\n- The deposit is non-refundable.\n- The event date cannot be changed.\n- By proceeding with payment, you agree to these terms.");
+    const linkAt = quoteBody.indexOf("https://checkout.stripe.com/test");
+    expect(termsAt).toBeGreaterThan(-1);
+    expect(linkAt).toBe(termsAt + "Terms & Conditions\n- The deposit is non-refundable.\n- The event date cannot be changed.\n- By proceeding with payment, you agree to these terms.".length + 1);
+    expect(quoteBody).toContain("RM 100 deposit locks the date today.");
+  });
+
+  it("puts the payment terms above the link for a full-payment quotation within 7 days", async () => {
+    await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify({ ...FLOW_SUBMIT, event_date: "2026-12-22" }),
+    });
+    expect(ctaSend).not.toHaveBeenCalled();
+    expect(buttonSend).toHaveBeenCalledTimes(1);
+    const quoteBody = String(buttonSend.mock.calls[0]?.[1]?.body ?? "");
+    const terms = "Terms & Conditions\n- The deposit is non-refundable.\n- The event date cannot be changed.\n- By proceeding with payment, you agree to these terms.";
+    expect(quoteBody).toContain("Full payment is required because the event is within 7 days.");
+    expect(quoteBody).toContain("Pay RM ");
+    expect(quoteBody).toContain("in full with the link above.");
+    expect(quoteBody.indexOf(terms) + terms.length + 1).toBe(quoteBody.indexOf("https://checkout.stripe.com/test"));
+    expect(db.thread.status).toBe("awaiting_full_payment");
   });
 
   it("sets the thread to awaiting_full_payment when the event is within 7 days", async () => {
@@ -193,6 +242,8 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     });
     expect(db.thread.status).toBe("awaiting_full_payment");
     expect(checkout).toHaveBeenCalledTimes(1);
+    expect(ctaSend).not.toHaveBeenCalled();
+    expect(buttonSend).toHaveBeenCalledTimes(1);
   });
 
   it("does not create another quote or payment link when the booking is already paid", async () => {
@@ -235,7 +286,7 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       responseJson: JSON.stringify({ ...FLOW_SUBMIT, estimated_cups: "500" }),
     });
     expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 500, discountRm: 0 }));
-    const fiveBody = String(ctaSend.mock.calls[0]?.[1]?.body ?? "");
+    const fiveBody = String(buttonSend.mock.calls[0]?.[1]?.body ?? "");
     expect(fiveBody).toContain("500 cups");
     expect(fiveBody).not.toContain("300 cups");
 
@@ -250,7 +301,7 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       responseJson: JSON.stringify({ ...FLOW_SUBMIT, estimated_cups: "50" }),
     });
     expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 100 }));
-    expect(String(ctaSend.mock.calls[0]?.[1]?.body ?? "")).toContain("Minimum package is 100 cups.");
+    expect(String(buttonSend.mock.calls[0]?.[1]?.body ?? "")).toContain("Minimum package is 100 cups.");
   });
 
   it("still creates checkout when an older Flow payload already includes a venue", async () => {
@@ -271,7 +322,8 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       }),
     });
     expect(checkout).toHaveBeenCalled();
-    expect(ctaSend).toHaveBeenCalled();
+    expect(ctaSend).not.toHaveBeenCalled();
+    expect(buttonSend).toHaveBeenCalledTimes(1);
     expect(result.checkoutUrl).toBe("https://checkout.stripe.com/test");
   });
 
@@ -287,9 +339,18 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     });
     expect(ctaSend).not.toHaveBeenCalled();
     expect(result.checkoutUrl).toBeNull();
-    expect(result.reply).toMatch(/Could not create the Stripe payment link/);
-    expect(result.reply).toContain("CRON_SECRET");
-    expect(buttonSend).toHaveBeenCalled();
+    expect(result.reply).toBe("");
+    expect(buttonSend).toHaveBeenCalledTimes(1);
+    const failBody = String(buttonSend.mock.calls[0]?.[1]?.body ?? "");
+    expect(failBody).toContain("Quotation");
+    expect(failBody).toContain("The payment link could not be created yet. We will follow up shortly.");
+    expect(failBody).not.toContain("CRON_SECRET");
+    expect(failBody).not.toContain("Unauthorized");
+    expect(failBody).not.toContain("https://checkout.stripe.com/test");
+    expect(buttonSend.mock.calls[0]?.[1]?.buttons).toEqual([
+      { id: "cart_adjust", title: "Adjust" },
+      { id: "cart_share_location", title: "Share Location" },
+    ]);
   });
 
   it("reopens the Flow pre-filled when the customer taps Adjust", async () => {
@@ -376,8 +437,39 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
 
     expect(String(db.thread.collected.location)).toContain("https://maps.google.com/?q=3.0738,101.5183");
     expect(checkout).not.toHaveBeenCalled();
-    expect(result.reply).toContain("Venue pin saved");
-    expect(result.reply).toContain("Tap Proceed Booking if you have not paid yet");
+    expect(buttonSend).not.toHaveBeenCalled();
+    expect(result.reply).toBe("Venue saved.\nShah Alam Convention Centre, Seksyen 14, Shah Alam");
+    expect(result.reply).not.toContain("Quotation");
+    expect(result.reply).not.toContain("checkout.stripe.com");
+  });
+
+  it("confirms a venue pin after a failed quotation without resending the quote or the error", async () => {
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      eventDate: "2026-12-27",
+      eventTime: "2:00 PM, 3 hours",
+      cupSize: "7oz",
+      cups: 200,
+      packageNotes: "Event: Wedding.",
+      awaitingVenue: true,
+      quoteSent: true,
+    };
+    const result = await handleCartBookingLocationPin({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      pin: {
+        latitude: 3.0738,
+        longitude: 101.5183,
+        name: "Shah Alam Convention Centre",
+        address: "Seksyen 14, Shah Alam",
+      },
+    });
+    expect(checkout).not.toHaveBeenCalled();
+    expect(buttonSend).not.toHaveBeenCalled();
+    expect(result.reply).toBe("Venue saved.\nShah Alam Convention Centre, Seksyen 14, Shah Alam");
+    expect(result.reply).not.toMatch(/Quotation|Unauthorized|payment link/i);
   });
 
   it("saves a venue pin on a paid booking without asking them to pay again", async () => {
@@ -408,8 +500,8 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       },
     });
     expect(checkout).not.toHaveBeenCalled();
-    expect(result.reply).toContain("Venue pin saved");
-    expect(result.reply).not.toMatch(/Proceed Booking|have not paid/i);
+    expect(result.reply).toBe("Venue saved.\nShah Alam Convention Centre, Seksyen 14, Shah Alam");
+    expect(result.reply).not.toMatch(/Proceed Booking|have not paid|Quotation/i);
     expect(db.thread.status).toBe("booked");
     expect(prisma.cartBooking.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -462,8 +554,10 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       text: "Dewan Serbaguna Shah Alam, Seksyen 14",
     });
     expect(result.handled).toBe(true);
-    expect(result.reply).toContain("Venue address saved");
+    expect(result.reply).toBe("Venue saved.\nDewan Serbaguna Shah Alam, Seksyen 14");
+    expect(result.reply).not.toContain("Quotation");
     expect(checkout).not.toHaveBeenCalled();
+    expect(buttonSend).not.toHaveBeenCalled();
   });
 
   it("regenerates the quotation and a fresh Stripe link after a text cup-count edit", async () => {
@@ -487,7 +581,9 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     });
     expect(result.handled).toBe(true);
     expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 150, discountRm: 0 }));
-    expect(ctaSend).toHaveBeenCalled();
+    expect(ctaSend).not.toHaveBeenCalled();
+    expect(buttonSend).toHaveBeenCalledTimes(1);
+    expect(String(buttonSend.mock.calls[0]?.[1]?.body ?? "")).toContain("https://checkout.stripe.com/test");
   });
 
   it("holds firm on a discount request and offers Adjust", async () => {

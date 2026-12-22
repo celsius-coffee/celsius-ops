@@ -35,7 +35,8 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).not.toContain("up to RM 100 off");
     expect(CART_CLOSING_SYSTEM).toContain("Custom Coffee Cart and Cups Branding, +RM 300");
     expect(CART_CLOSING_SYSTEM).toContain("Step 3. Close.");
-    expect(CART_CLOSING_SYSTEM).toContain("Proceed Booking");
+    expect(CART_CLOSING_SYSTEM).toContain("payment link");
+    expect(CART_CLOSING_SYSTEM).not.toContain("Proceed Booking");
     expect(CART_CLOSING_SYSTEM).toContain("RM 7.90");
     expect(CART_CLOSING_SYSTEM).toContain("RM 6.90");
     expect(CART_CLOSING_SYSTEM).toContain("RM 5.90");

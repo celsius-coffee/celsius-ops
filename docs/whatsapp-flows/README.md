@@ -3,12 +3,14 @@
 Static Meta WhatsApp Flow (JSON v7.3). No encrypted data endpoint is required.
 Customers tap native pickers for name, date, start time, event type, cup size,
 and cup count. On submit, the server recalculates the quotation, creates the
-Stripe Checkout Session immediately, and sends a WhatsApp `cta_url` button
-labelled **Proceed Booking** that opens Checkout. WhatsApp Flows do not include
-a map pin widget, so venue location is collected with **Share Location**, which
-sends Meta's native `location_request_message`, or by typing the address. If
-the customer pays before sharing a pin, payment confirmation sends the location
-request automatically.
+Stripe Checkout Session immediately, and sends one quotation message with the
+payment terms, the Stripe Checkout link in the text, and the **Adjust** and
+**Share Location** reply buttons. WhatsApp cannot put a URL button and reply
+buttons on the same message, so the payment link is in the quotation text.
+WhatsApp Flows do not include a map pin widget, so venue location is collected
+with **Share Location**, which sends Meta's native `location_request_message`,
+or by typing the address. If the customer pays before sharing a pin, payment
+confirmation sends the location request automatically.
 
 Publishable file: [`cart-booking-flow.json`](./cart-booking-flow.json)
 
@@ -20,9 +22,10 @@ This Flow is static JSON. It does **not** use a data-exchange endpoint.
 Meta `open_url` / `EmbeddedLink` can only carry a static URL, or a dynamic URL
 returned by a Flow endpoint. A per-customer Stripe Checkout URL cannot be
 embedded in this static Flow without adding an endpoint. The tappable Stripe
-link is the WhatsApp `cta_url` **Proceed Booking** button sent with the
-quotation. The live booking page `https://celsiuscoffee.com/events` is a
-tappable URL in the first WhatsApp reply.
+link is written into the quotation text, directly below the payment terms.
+When the WhatsApp form is available, the first reply invites the customer to
+tap **Get quotation**. The website `https://celsiuscoffee.com/events` is only
+included when the Flow is not configured.
 
 ## What the Flow collects
 
@@ -71,9 +74,10 @@ require full payment upfront.
    `WHATSAPP_VERIFY_TOKEN`.
 9. From an OWNER/ADMIN phone, send `/test` to +60 11-5459 5369, then send a
    short greeting such as `Hi`. The first reply is the hero photo, the welcome,
-   the events page link, then the **Book Coffee Cart** button. Submit the Flow
-   and confirm the quotation arrives with **Proceed Booking**, **Adjust**, and
-   **Share Location**.
+   then the **Get quotation** button. Submit the Flow and confirm one
+   quotation message arrives with the terms, the payment link, **Adjust**,
+   and **Share Location**. After a pin or typed venue, confirm the reply is
+   only **Venue saved** plus the venue name or address.
 
 If `WHATSAPP_CART_BOOKING_FLOW_ID` is unset, the closing agent stays on the
 existing consultative chat. The native **Send location** button is still used
@@ -87,5 +91,9 @@ WHATSAPP_CART_BOOKING_FLOW_ID=""   # Meta Flow ID after publish. Empty = convers
 
 Set this on **celsius-backoffice**, not the order app. The order app still
 creates Stripe Checkout sessions and PDF invoices. Backoffice calls
-`POST /api/bookings/checkout` with `CRON_SECRET`. Both projects must share the
-same secret.
+`POST /api/bookings/checkout` and `GET /api/bookings/invoice` with
+`ORDER_APP_CRON_SECRET` when that variable is set, otherwise `CRON_SECRET`.
+The order app checks the bearer against its own `CRON_SECRET`. If the two
+Vercel projects do not share a `CRON_SECRET`, set `ORDER_APP_CRON_SECRET` on
+**celsius-backoffice** to the order app's `CRON_SECRET`. Do not change either
+project's `CRON_SECRET`; each app's scheduled cron jobs use that value.

@@ -1,5 +1,5 @@
 /**
- * Send WhatsApp Flow, CTA URL, reply buttons, and native location-request
+ * Send WhatsApp Flow, reply buttons, and native location-request
  * messages for cart bookings.
  */
 import type { Prisma } from "@celsius/db";
@@ -12,15 +12,16 @@ import {
   CART_BOOKING_FLOW_MESSAGE_BODY,
   CART_BOOKING_FLOW_SCREEN,
   CART_LOCATION_REQUEST_BODY,
-  CART_PROCEED_BOOKING_CTA,
+  CART_QUOTATION_PAYMENT_TERMS,
   CART_QUOTE_ACTIONS_BODY,
   CART_SHARE_LOCATION_BUTTON_ID,
   CART_SHARE_LOCATION_BUTTON_TITLE,
+  WHATSAPP_REPLY_BUTTON_BODY_MAX,
   buildCartFlowPrefillData,
   cartFlowNavigateData,
   cartBookingFlowId,
+  cartQuotationBodyExceedsWhatsAppLimit,
   describeWhatsAppSendError,
-  sendWhatsAppCloudCtaUrl,
   sendWhatsAppCloudFlow,
   sendWhatsAppCloudLocationRequest,
   sendWhatsAppCloudReplyButtons,
@@ -134,41 +135,24 @@ export async function sendCartLocationRequest(opts: {
   return { ok: true };
 }
 
-export async function sendCartProceedBookingCta(opts: {
-  to: string;
-  from: string;
-  body: string;
-  checkoutUrl: string;
-  replyToWaId?: string;
-}): Promise<{ ok: boolean; error?: string }> {
-  const body = stripCartWhatsAppCopy(opts.body);
-  const result = await sendWhatsAppCloudCtaUrl(opts.to, {
-    body,
-    displayText: CART_PROCEED_BOOKING_CTA,
-    url: opts.checkoutUrl,
-    replyToWaId: opts.replyToWaId,
-  });
-  await recordInteractiveSend({
-    to: opts.to,
-    from: opts.from,
-    body,
-    kind: "cta_url",
-    result,
-  });
-  if (!result.ok) {
-    console.error("[cart-closing] Proceed Booking CTA send failed:", describeWhatsAppSendError(result));
-    return { ok: false, error: describeWhatsAppSendError(result) };
-  }
-  return { ok: true };
-}
-
 export async function sendCartQuoteActionButtons(opts: {
   to: string;
   from: string;
   replyToWaId?: string;
   body?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; error?: string; overflow?: boolean }> {
   const body = stripCartWhatsAppCopy(opts.body || CART_QUOTE_ACTIONS_BODY);
+  if (cartQuotationBodyExceedsWhatsAppLimit(body)) {
+    const termsIntact = body.includes(CART_QUOTATION_PAYMENT_TERMS);
+    console.error(
+      `[cart-closing] quotation body is ${body.length} characters, over WhatsApp's ${WHATSAPP_REPLY_BUTTON_BODY_MAX} limit. Terms were not shortened.${termsIntact ? "" : " Terms block was missing from the oversized body."}`,
+    );
+    return {
+      ok: false,
+      overflow: true,
+      error: `Quotation body is ${body.length} characters, over WhatsApp's ${WHATSAPP_REPLY_BUTTON_BODY_MAX} character limit. Terms were not shortened.`,
+    };
+  }
   const result = await sendWhatsAppCloudReplyButtons(opts.to, {
     body,
     buttons: [
