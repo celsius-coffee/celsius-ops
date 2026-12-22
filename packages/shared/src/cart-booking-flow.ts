@@ -5,11 +5,13 @@
  */
 import { stripCartWhatsAppCopy } from "./cart-booking-copy";
 import {
+  CART_MIN_PACKAGE_CUPS,
+  CART_MIN_PACKAGE_NOTE,
   cartPackageDuration,
   parseCartBrandingFlag,
   parseCartEventDate,
   planCartPayment,
-  recommendCartPackageCups,
+  resolveCartQuoteCups,
   withCartBrandingNotes,
   type CartBookingDetails,
   type CartCupSize,
@@ -477,11 +479,18 @@ export function formatCartDrinkNotes(drinks: string[], notes: string): string {
   return extra || "none";
 }
 
-export function parseCartFlowCups(raw: unknown): number | null {
+export function parseRequestedCartCups(raw: unknown): number | null {
   const text = asTrimmedString(raw).toLowerCase().replace(/cups?|guests?/g, "").trim();
   const n = Number(text);
   if (!Number.isFinite(n) || n < 1) return null;
-  return recommendCartPackageCups(n);
+  return Math.max(1, Math.round(n));
+}
+
+/** Billed cup count from a Flow answer. Does not clamp 150, 250, 400, or 500. */
+export function parseCartFlowCups(raw: unknown): number | null {
+  const requested = parseRequestedCartCups(raw);
+  if (requested == null) return null;
+  return resolveCartQuoteCups(requested);
 }
 
 function formatStartTimeLabel(raw: string): string {
@@ -519,9 +528,9 @@ export function cartFlowEventTypeId(titleOrId: string | null | undefined): strin
 
 export function cartFlowCupsId(cups: number | null | undefined): string {
   if (cups == null || !Number.isFinite(Number(cups))) return "";
-  const qty = Number(cups);
+  const qty = Math.round(Number(cups));
   if ((CART_FLOW_CUP_QUANTITIES as readonly number[]).includes(qty)) return String(qty);
-  return String(recommendCartPackageCups(qty));
+  return "";
 }
 
 const FLOW_TOKEN_RE = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -709,7 +718,9 @@ export function parseCartBookingFlowResponse(
   const eventDate = parseCartEventDate(asTrimmedString(raw.event_date ?? raw.eventDate), now);
   const startTime = asTrimmedString(raw.start_time ?? raw.startTime ?? raw.event_time ?? raw.eventTime);
   const cupSize = parseCartCupSize(raw.cup_size ?? raw.cupSize);
-  const cups = parseCartFlowCups(raw.estimated_cups ?? raw.estimatedCups ?? raw.cups ?? raw.cup_quantity ?? raw.quantity);
+  const cupRaw = raw.estimated_cups ?? raw.estimatedCups ?? raw.cups ?? raw.cup_quantity ?? raw.quantity;
+  const requestedCups = parseRequestedCartCups(cupRaw);
+  const cups = requestedCups == null ? null : resolveCartQuoteCups(requestedCups);
   const duration = asTrimmedString(raw.duration) || (cups ? cartPackageDuration(cups) : "");
   const eventTime = [formatStartTimeLabel(startTime), duration].filter(Boolean).join(", ");
   const venue = formatCartVenueText(asTrimmedString(raw.venue_address ?? raw.venueAddress ?? raw.location));
@@ -733,7 +744,7 @@ export function parseCartBookingFlowResponse(
   if (!eventDate) throw new Error("Flow event date must be a real calendar date.");
   if (!eventTime) throw new Error("Flow is missing the start time.");
   if (!cupSize) throw new Error("Flow cup size must be 7 oz or 13 oz.");
-  if (cups == null) throw new Error("Flow needs a rough cup or guest count.");
+  if (requestedCups == null || cups == null) throw new Error("Flow needs a rough cup or guest count.");
 
   const details: CartBookingDetails = {
     customerName,
@@ -742,13 +753,15 @@ export function parseCartBookingFlowResponse(
     location: venue,
     cupSize,
     cups,
+    requestedCups,
     packageNotes,
     branding,
   };
 
   let plan: CartPaymentPlan | null = null;
   try {
-    plan = planCartPayment(cupSize, cups, eventDate, now, 0, branding);
+    plan = planCartPayment(cupSize, requestedCups, eventDate, now, 0, branding);
+    details.cups = plan.quote.cups;
   } catch {
     plan = null;
   }
@@ -765,6 +778,7 @@ export function parseCartBookingFlowResponse(
 
 export interface CartQuoteEdit {
   cups?: number;
+  requestedCups?: number;
   cupSize?: CartCupSize;
 }
 
@@ -777,7 +791,10 @@ export function parseCartQuoteEdit(text: string): CartQuoteEdit | null {
     body.match(/(\d{2,3})\s*(?:cups?|pax|guests?)/i);
   if (cupsMatch) {
     const n = Number(cupsMatch[1]);
-    if (Number.isFinite(n) && n >= 1) edit.cups = recommendCartPackageCups(n);
+    if (Number.isFinite(n) && n >= 1) {
+      edit.requestedCups = Math.max(1, Math.round(n));
+      edit.cups = resolveCartQuoteCups(n);
+    }
   }
   if (/\b13\s*oz\b/.test(body)) edit.cupSize = "13oz";
   if (/\b7\s*oz\b/.test(body)) edit.cupSize = "7oz";
@@ -794,6 +811,12 @@ export function cartFlowSummary(details: CartBookingDetails, plan: CartPaymentPl
     `${details.eventDate}, ${details.eventTime}.`,
     `${details.cups} cups, ${size}.`,
   ];
+  const minimumApplied =
+    plan?.quote.minimumPackageApplied === true ||
+    (details.requestedCups != null &&
+      Number(details.requestedCups) < CART_MIN_PACKAGE_CUPS &&
+      Number(details.cups) >= CART_MIN_PACKAGE_CUPS);
+  if (minimumApplied) lines.push(CART_MIN_PACKAGE_NOTE);
   if (plan) {
     lines.push(
       "",

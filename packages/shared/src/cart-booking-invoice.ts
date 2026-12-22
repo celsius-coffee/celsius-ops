@@ -99,6 +99,8 @@ export async function buildCartInvoicePdf(input: CartInvoiceInput): Promise<Uint
   text("Coffee cart & catering", MX, 10, font, GRAY);
   y -= 13;
   text("celsiuscoffee.com  ·  WhatsApp +60 11-5459 5369", MX, 10, font, GRAY);
+  y -= 13;
+  text("barista@celsiuscoffee.com", MX, 10, font, GRAY);
   y -= 22;
   text(titleFor(input.kind), MX, 14, bold, TERRACOTTA);
   y -= 18;

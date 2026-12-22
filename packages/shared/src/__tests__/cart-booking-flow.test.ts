@@ -15,7 +15,9 @@ import {
   validateCartFlowCloudPayload,
   containsCartEmoji,
   formatCartVenueLocation,
+  cartFlowSummary,
   parseCartBookingFlowResponse,
+  parseCartFlowCups,
   parseCartQuoteEdit,
   planCartPayment,
 } from "../index";
@@ -114,7 +116,8 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(parsed.details.eventDate).toBe("2026-12-27");
     expect(parsed.details.eventTime).toBe("2:00 PM, 3 hours");
     expect(parsed.details.cupSize).toBe("7oz");
-    expect(parsed.details.cups).toBe(200);
+    expect(parsed.details.cups).toBe(180);
+    expect(parsed.details.requestedCups).toBe(180);
     expect(parsed.details.packageNotes).toContain("Event: Wedding");
     expect(parsed.details.packageNotes).toContain("Drinks: Black, Latte, Caramel Latte, Oat Milk");
     expect(parsed.venueKnown).toBe(false);
@@ -123,8 +126,9 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(parsed.plan?.amountDueNowRm).toBe(100);
     expect(parsed.details.branding).toBe(true);
     expect(parsed.details.packageNotes).toContain("Custom cart and cup branding");
-    expect(parsed.plan?.totalRm).toBe(planCartPayment("7oz", 200, "2026-12-27", NOW, 0, true).totalRm);
-    expect(parsed.plan?.totalRm).toBe(1980);
+    expect(parsed.plan?.quote.perCupRm).toBe(7.9);
+    expect(parsed.plan?.totalRm).toBe(planCartPayment("7oz", 180, "2026-12-27", NOW, 0, true).totalRm);
+    expect(parsed.plan?.totalRm).toBe(2022);
     expect(parsed.startTime).toBe("14:00");
     expect(parsed.eventTypeId).toBe("wedding");
   });
@@ -167,6 +171,73 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(parsed.plan?.mode).toBe("full_payment");
     expect(parsed.plan?.amountDueNowRm).toBe(1480);
     expect(parsed.ignoredClientTotals.total).toBe(50);
+  });
+
+  it("prices 400 and 500 cups exactly and raises smaller counts to the 100-cup minimum", () => {
+    expect(parseCartFlowCups("400")).toBe(400);
+    expect(parseCartFlowCups("500 cups")).toBe(500);
+    expect(parseCartFlowCups("150")).toBe(150);
+    expect(parseCartFlowCups("250")).toBe(250);
+    expect(parseCartFlowCups("50")).toBe(100);
+    expect(parseCartFlowCups("80")).toBe(100);
+
+    const four = parseCartBookingFlowResponse(
+      {
+        customer_name: "Aina",
+        event_date: "2026-12-27",
+        start_time: "10:00",
+        cup_size: "7oz",
+        estimated_cups: "400",
+      },
+      NOW,
+    );
+    expect(four.details.cups).toBe(400);
+    expect(four.plan?.quote.perCupRm).toBe(5.9);
+    expect(four.plan?.totalRm).toBe(2660);
+    expect(cartFlowSummary(four.details, four.plan)).toContain("400 cups");
+    expect(cartFlowSummary(four.details, four.plan)).not.toContain("300 cups");
+
+    const five = parseCartBookingFlowResponse(
+      {
+        customer_name: "Aina",
+        event_date: "2026-12-27",
+        start_time: "10:00",
+        cup_size: "7oz",
+        estimated_cups: "500",
+      },
+      NOW,
+    );
+    expect(five.details.cups).toBe(500);
+    expect(five.plan?.totalRm).toBe(3250);
+
+    const small = parseCartBookingFlowResponse(
+      {
+        customer_name: "Aina",
+        event_date: "2026-12-27",
+        start_time: "10:00",
+        cup_size: "7oz",
+        estimated_cups: "50",
+      },
+      NOW,
+    );
+    expect(small.details.requestedCups).toBe(50);
+    expect(small.details.cups).toBe(100);
+    expect(small.plan?.totalRm).toBe(1090);
+    expect(cartFlowSummary(small.details, small.plan)).toContain("Minimum package is 100 cups.");
+
+    const mid = parseCartBookingFlowResponse(
+      {
+        customer_name: "Aina",
+        event_date: "2026-12-27",
+        start_time: "10:00",
+        cup_size: "7oz",
+        estimated_cups: "150",
+      },
+      NOW,
+    );
+    expect(mid.details.cups).toBe(150);
+    expect(mid.plan?.quote.perCupRm).toBe(7.9);
+    expect(cartFlowSummary(mid.details, mid.plan)).not.toContain("Minimum package is 100 cups.");
   });
 });
 
@@ -248,7 +319,9 @@ describe("venue pin formatting", () => {
   });
 
   it("parses a natural cup-count edit", () => {
-    expect(parseCartQuoteEdit("change to 150 cups")).toEqual({ cups: 200 });
+    expect(parseCartQuoteEdit("change to 150 cups")).toEqual({ cups: 150, requestedCups: 150 });
+    expect(parseCartQuoteEdit("change to 400 cups")).toEqual({ cups: 400, requestedCups: 400 });
+    expect(parseCartQuoteEdit("change to 50 cups")).toEqual({ cups: 100, requestedCups: 50 });
     expect(parseCartQuoteEdit("make it 13 oz")).toEqual({ cupSize: "13oz" });
   });
 });

@@ -11,6 +11,20 @@ current month.
 
 ## Verified facts
 
+- 2026-12-22 — **Cart closing QA after #1314 (PR, not merged).** Cup counts are no longer
+  clamped to 100/200/300. 50 and 80 quote as the 100-cup minimum and the
+  quotation says so. 150, 250, 400, and 500 are priced at that exact count
+  using the per-cup tier (7 oz: 7.90 below 200, 6.90 from 200, 5.90 from 300).
+  Re-quote expires the previous Stripe Checkout session before saving the new
+  id. `payment_intent.succeeded` matches the session for that PaymentIntent.
+  A booking already `paid` or `PAID_IN_FULL` does not get another quote or
+  Checkout link. A venue pin after payment is saved without the unpaid
+  Proceed Booking line. Thread status is `awaiting_full_payment` when
+  `paymentMode` is `full_payment`. `/bookings/paid` follows Checkout
+  `payment_status`, so unpaid FPX stays pending. `discountRm` stays 0.
+  Cart copy only uses `barista@celsiuscoffee.com`. Resume: merge, redeploy
+  backoffice and order, then `/test` 400 cups, Adjust, and a paid pin.
+
 - 2026-12-22 — **Cart Flow 131009 and Stripe paid check (on the closing-loop PR).**
   Production main at 21 Dec 13:14 and 13:21 UTC sent `flow_action_payload.screen`
   `DETAILS` to the still-published Flow whose first screen is `BOOKING`

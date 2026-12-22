@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
         cupSize: body.cupSize,
         cups: body.cups,
         packageNotes: body.packageNotes,
-        discountRm: body.discountRm,
+        discountRm: 0,
         branding: body.branding,
       });
       bookingId = created.bookingId;
@@ -94,7 +94,9 @@ export async function POST(request: NextRequest) {
       ? 503
       : /must be|required|Missing details|does not match|in the past|calendar date/.test(message)
         ? 400
-        : 500;
+        : /already confirmed|already paid/.test(message)
+          ? 409
+          : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }

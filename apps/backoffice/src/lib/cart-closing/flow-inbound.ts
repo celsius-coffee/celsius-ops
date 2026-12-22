@@ -8,8 +8,10 @@ import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import {
   CART_ADJUST_BUTTON_ID,
+  CART_ALREADY_PAID_REPLY,
   CART_DISCOUNT_HOLD_REPLY,
   CART_SHARE_LOCATION_BUTTON_ID,
+  cartBookingBlocksNewQuote,
   cartFlowSummary,
   cartVenueForCheckout,
   cartVenueIsPending,
@@ -19,9 +21,11 @@ import {
   parseCartBookingFlowResponse,
   parseCartQuoteEdit,
   planCartPayment,
+  resolveCartQuoteCups,
   stripCartWhatsAppCopy,
   type CartBookingDetails,
   type CartCupSize,
+  type CartPaymentMode,
   type CartVenuePin,
 } from "@celsius/shared";
 import { fulfillCartBookingCheckout } from "./fulfill";
@@ -44,6 +48,7 @@ export type CollectedCartDetails = CartBookingDetails & {
   venueName?: string;
   venueAddress?: string;
   discountRm?: number;
+  paymentMode?: CartPaymentMode;
   startTime?: string;
   eventTypeId?: string;
   checkoutUrl?: string;
@@ -72,11 +77,36 @@ async function saveCollected(opts: {
   });
 }
 
+async function latestCartBooking(phone: string): Promise<{ status: string; paymentType: string | null } | null> {
+  return prisma.cartBooking.findFirst({
+    where: { phone },
+    orderBy: { createdAt: "desc" },
+    select: { status: true, paymentType: true },
+  });
+}
+
+function threadStatusAfterVenue(
+  booking: { status: string; paymentType: string | null } | null,
+  hasCheckout: boolean,
+): string {
+  if (booking && cartBookingBlocksNewQuote(booking.status)) return "booked";
+  if (
+    booking?.status === "awaiting_full_payment" ||
+    (hasCheckout && booking?.paymentType === "full_payment")
+  ) {
+    return "awaiting_full_payment";
+  }
+  if (hasCheckout || booking?.status === "awaiting_deposit") return "awaiting_deposit";
+  return "quoted";
+}
+
 async function persistBookingVenue(phone: string, location: string) {
   await prisma.cartBooking.updateMany({
     where: {
       phone,
-      status: { in: ["quoted", "awaiting_deposit", "awaiting_full_payment", "paid"] },
+      status: {
+        in: ["quoted", "awaiting_deposit", "awaiting_full_payment", "awaiting_balance", "paid", "PAID_IN_FULL"],
+      },
     },
     data: { location },
   });
@@ -91,21 +121,35 @@ export async function sendCartQuotationWithCheckout(opts: {
   replyToWaId?: string;
   now?: Date;
 }): Promise<{ handled: boolean; reply: string; checkoutUrl: string | null }> {
-  const plan = opts.details.cupSize && opts.details.cups && opts.details.eventDate
+  const existing = await latestCartBooking(opts.phone);
+  if (cartBookingBlocksNewQuote(existing?.status)) {
+    return { handled: true, reply: CART_ALREADY_PAID_REPLY, checkoutUrl: null };
+  }
+
+  const requestedRaw = Number(opts.details.requestedCups ?? opts.details.cups);
+  const billedCups = Number.isFinite(requestedRaw) ? resolveCartQuoteCups(requestedRaw) : opts.details.cups;
+  const normalized: CollectedCartDetails = {
+    ...opts.details,
+    cups: billedCups ?? opts.details.cups,
+    requestedCups: Number.isFinite(requestedRaw) ? Math.round(requestedRaw) : opts.details.requestedCups,
+    discountRm: 0,
+  };
+  const plan = normalized.cupSize && normalized.cups && normalized.eventDate
     ? planCartPayment(
-        opts.details.cupSize === "13oz" ? "13oz" : "7oz",
-        Number(opts.details.cups),
-        opts.details.eventDate,
+        normalized.cupSize === "13oz" ? "13oz" : "7oz",
+        Number(normalized.requestedCups ?? normalized.cups),
+        normalized.eventDate,
         opts.now ?? new Date(),
         0,
-        opts.details.branding === true,
+        normalized.branding === true,
       )
     : null;
-  const summary = cartFlowSummary(opts.details, plan);
+  const summary = cartFlowSummary(normalized, plan);
   const checkoutDetails: CollectedCartDetails = {
-    ...opts.details,
-    location: cartVenueForCheckout(opts.details.location),
-    packageNotes: opts.details.packageNotes?.trim() ? opts.details.packageNotes : "none",
+    ...normalized,
+    cups: plan?.quote.cups ?? normalized.cups,
+    location: cartVenueForCheckout(normalized.location),
+    packageNotes: normalized.packageNotes?.trim() ? normalized.packageNotes : "none",
     discountRm: 0,
   };
 
@@ -140,6 +184,7 @@ export async function sendCartQuotationWithCheckout(opts: {
     ...checkoutDetails,
     checkoutUrl: fulfilled.checkoutUrl,
     bookingId: fulfilled.bookingId,
+    paymentMode: fulfilled.paymentMode,
     quoteSent: true,
     awaitingVenue: cartVenueIsPending(checkoutDetails.location),
   };
@@ -148,7 +193,7 @@ export async function sendCartQuotationWithCheckout(opts: {
     previous: opts.previousCollected,
     next,
     customerName: next.customerName,
-    status: "awaiting_deposit",
+    status: fulfilled.paymentMode === "full_payment" ? "awaiting_full_payment" : "awaiting_deposit",
   });
 
   const cta = await sendCartProceedBookingCta({
@@ -219,6 +264,7 @@ export async function handleCartBookingFlowReply(opts: {
     eventTypeId: parsed.eventTypeId,
     cupSize: parsed.details.cupSize as CartCupSize,
     cups: parsed.details.cups ?? undefined,
+    requestedCups: parsed.details.requestedCups ?? undefined,
     packageNotes: parsed.details.packageNotes ?? "none",
     branding: parsed.details.branding === true,
     location: parsed.details.location ?? previous.location,
@@ -258,6 +304,10 @@ export async function handleCartClosingButton(opts: {
   const previous = readCollectedCartDetails(opts.previousCollected);
 
   if (id === CART_ADJUST_BUTTON_ID || title === "adjust" || title === "edit details") {
+    const existing = await latestCartBooking(opts.phone);
+    if (cartBookingBlocksNewQuote(existing?.status)) {
+      return { handled: true, reply: CART_ALREADY_PAID_REPLY };
+    }
     const sent = await sendCartBookingFlowMessage({
       to: opts.phone,
       from: opts.fromNumber,
@@ -323,14 +373,23 @@ export async function handleCartBookingLocationPin(opts: {
     packageNotes: previous.packageNotes?.trim() ? previous.packageNotes : "none",
   };
 
+  const booking = await latestCartBooking(opts.phone);
+  const alreadyPaid = cartBookingBlocksNewQuote(booking?.status);
   await saveCollected({
     threadId: opts.threadId,
     previous: opts.previousCollected,
     next,
     customerName: next.customerName,
-    status: previous.checkoutUrl ? "awaiting_deposit" : "quoted",
+    status: threadStatusAfterVenue(booking, !!previous.checkoutUrl),
   });
   await persistBookingVenue(opts.phone, formatted.location);
+
+  if (alreadyPaid) {
+    return {
+      handled: true,
+      reply: stripCartWhatsAppCopy(`Venue pin saved.\n${formatted.location}`),
+    };
+  }
 
   if (previous.checkoutUrl) {
     return {
@@ -382,14 +441,23 @@ export async function handleCartTypedVenueIfAwaiting(opts: {
     awaitingVenue: false,
     packageNotes: previous.packageNotes?.trim() ? previous.packageNotes : "none",
   };
+  const booking = await latestCartBooking(opts.phone);
+  const alreadyPaid = cartBookingBlocksNewQuote(booking?.status);
   await saveCollected({
     threadId: opts.threadId,
     previous: opts.previousCollected,
     next,
     customerName: next.customerName,
-    status: previous.checkoutUrl ? "awaiting_deposit" : "quoted",
+    status: threadStatusAfterVenue(booking, !!previous.checkoutUrl),
   });
   await persistBookingVenue(opts.phone, venue);
+
+  if (alreadyPaid) {
+    return {
+      handled: true,
+      reply: stripCartWhatsAppCopy(`Venue address saved.\n${venue}`),
+    };
+  }
 
   if (previous.checkoutUrl) {
     return {
@@ -445,6 +513,7 @@ export async function handleCartQuoteFollowUpText(opts: {
   const next: CollectedCartDetails = {
     ...previous,
     cups: edit.cups ?? previous.cups,
+    requestedCups: edit.cups != null ? edit.requestedCups ?? edit.cups : previous.requestedCups,
     cupSize: edit.cupSize ?? previous.cupSize,
     discountRm: 0,
   };

@@ -192,6 +192,85 @@ export function isCartBalanceReminderDue(
   return days >= 0 && days <= 7;
 }
 
+/**
+ * Expire a previous Stripe Checkout session before its id is replaced.
+ * Already-expired or completed sessions must not abort the new checkout.
+ */
+export async function expirePreviousCheckoutSession(
+  expire: (id: string) => Promise<unknown>,
+  sessionId: string | null | undefined,
+): Promise<void> {
+  const id = sessionId?.trim();
+  if (!id) return;
+  try {
+    await expire(id);
+  } catch (err) {
+    console.warn(
+      "[cart-booking] previous checkout session was not expired:",
+      id,
+      err instanceof Error ? err.message : err,
+    );
+  }
+}
+
+/** A paid or paid-in-full booking must not get another quote or Checkout session. */
+export function cartBookingBlocksNewQuote(status: string | null | undefined): boolean {
+  return status === CART_STATUS_DEPOSIT_PAID || status === CART_STATUS_PAID_IN_FULL;
+}
+
+export type CartPaidPageState = "paid" | "pending" | "unknown";
+
+/**
+ * Success-page state for one Stripe Checkout session.
+ * `unpaid` stays pending so an FPX redirect is not shown as payment received.
+ */
+export function cartPaidPageState(input: {
+  sessionId?: string | null;
+  paymentStatus?: string | null;
+}): CartPaidPageState {
+  if (!input.sessionId?.trim()) return "unknown";
+  if (isCartCheckoutSessionPaid({ payment_status: input.paymentStatus })) return "paid";
+  return "pending";
+}
+
+export const CART_PAID_PAGE_COPY: Record<CartPaidPageState, { title: string; body: string }> = {
+  paid: {
+    title: "Payment received",
+    body: "Thank you. Your Celsius coffee cart booking payment is confirmed. You can close this page and return to WhatsApp.",
+  },
+  pending: {
+    title: "Payment pending",
+    body: "Your bank is still confirming this payment. We will message you on WhatsApp once it clears. You can close this page.",
+  },
+  unknown: {
+    title: "Payment not confirmed",
+    body: "We could not confirm this payment yet. Return to WhatsApp and we will message you once it clears.",
+  },
+};
+
+export interface CartCheckoutSessionMatch {
+  id: string;
+  paymentIntentId?: string | null;
+  bookingId?: string | null;
+}
+
+/**
+ * Pick the Checkout session that belongs to this PaymentIntent.
+ * A newer stored session id is not a match for an older payment.
+ */
+export function matchCartCheckoutSessionForPaymentIntent(input: {
+  paymentIntentId: string;
+  bookingId: string;
+  sessions: CartCheckoutSessionMatch[];
+}): CartCheckoutSessionMatch | null {
+  const forIntent = input.sessions.filter((session) => session.paymentIntentId === input.paymentIntentId);
+  return (
+    forIntent.find((session) => session.bookingId === input.bookingId) ??
+    forIntent.find((session) => !session.bookingId) ??
+    null
+  );
+}
+
 /** FPX and other delayed methods can complete the session before funds settle. */
 export function isCartCheckoutSessionPaid(session: { payment_status?: string | null }): boolean {
   return session.payment_status === "paid";

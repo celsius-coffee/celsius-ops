@@ -31,6 +31,8 @@ export type { CronAuthResult } from "./cron-auth";
 export {
   CART_DEPOSIT_RM,
   CART_MAX_DISCOUNT_RM,
+  CART_MIN_PACKAGE_CUPS,
+  CART_MIN_PACKAGE_NOTE,
   CART_EVENT_CHARGE_RM,
   CART_BRANDING_ADDON_RM,
   CART_BRANDING_NOTE,
@@ -44,6 +46,7 @@ export {
   formatCartQuote,
   sevenOzRate,
   recommendCartPackageCups,
+  resolveCartQuoteCups,
   cartPackageDuration,
   cartPackageBaristas,
   rmToSen,
@@ -83,12 +86,19 @@ export {
   isCartBalanceReminderDue,
   cartCheckoutKindFromMetadata,
   isCartCheckoutSessionPaid,
+  cartBookingBlocksNewQuote,
+  expirePreviousCheckoutSession,
+  cartPaidPageState,
+  CART_PAID_PAGE_COPY,
+  matchCartCheckoutSessionForPaymentIntent,
 } from "./cart-booking-payment";
 export type {
   CartPaymentBookingState,
   CartPaymentConfirmationInput,
   CartPaymentConfirmationResult,
   CartBalanceReminderCandidate,
+  CartPaidPageState,
+  CartCheckoutSessionMatch,
 } from "./cart-booking-payment";
 export {
   CART_CLOSING_FALLBACK_REPLY,
@@ -106,6 +116,8 @@ export {
   CART_SHARE_LOCATION_BUTTON_TITLE,
   CART_QUOTE_ACTIONS_BODY,
   CART_DISCOUNT_HOLD_REPLY,
+  CART_ALREADY_PAID_REPLY,
+  CART_SUPPORT_EMAIL,
   containsCartEmoji,
   stripCartWhatsAppCopy,
   cartDepositPaidMessage,
@@ -149,6 +161,7 @@ export {
   formatCartVenueText,
   parseCartCupSize,
   parseCartFlowCups,
+  parseRequestedCartCups,
   parseCartFlowDrinks,
   formatCartDrinkNotes,
   parseCartBookingFlowResponse,

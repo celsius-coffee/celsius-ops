@@ -8,6 +8,8 @@
 
 export const CART_DEPOSIT_RM = 100;
 export const CART_MAX_DISCOUNT_RM = 100;
+export const CART_MIN_PACKAGE_CUPS = 100;
+export const CART_MIN_PACKAGE_NOTE = "Minimum package is 100 cups.";
 export const CART_EVENT_CHARGE_RM = 300;
 export const CART_BRANDING_ADDON_RM = 300;
 export const CART_BRANDING_NOTE = "Custom cart and cup branding";
@@ -24,6 +26,8 @@ export type CartCheckoutKind = CartPaymentMode | "balance";
 export interface CartQuote {
   cupSize: CartCupSize;
   cups: number;
+  requestedCups: number;
+  minimumPackageApplied: boolean;
   perCupRm: number;
   drinksRm: number;
   eventChargeRm: number;
@@ -57,6 +61,8 @@ export interface CartBookingDetails {
   packageNotes?: string | null;
   discountRm?: number | null;
   branding?: boolean | null;
+  /** Cups the customer asked for, before the 100-cup minimum package. */
+  requestedCups?: number | null;
 }
 
 export function sevenOzRate(cups: number): number {
@@ -65,12 +71,24 @@ export function sevenOzRate(cups: number): number {
   return 7.9;
 }
 
-/** Map an estimated cup or guest count onto the 100 / 200 / 300 cart tier. */
+/**
+ * Staffing band for hours and baristas (100 / 200 / 300).
+ * This does not set the billed cup count. 150 and 250 stay at those quantities,
+ * and 400 or 500 stay on the 300-cup rate and staffing band but are invoiced
+ * at the actual number of cups.
+ */
 export function recommendCartPackageCups(estimated: number): 100 | 200 | 300 {
   const qty = Math.max(1, Math.round(estimated));
   if (qty > 200) return 300;
   if (qty > 100) return 200;
   return 100;
+}
+
+/** Billed cups: minimum package is 100, otherwise the customer's exact count. */
+export function resolveCartQuoteCups(estimated: number): number {
+  const qty = Math.round(Number(estimated));
+  if (!Number.isFinite(qty) || qty < 1) return CART_MIN_PACKAGE_CUPS;
+  return qty < CART_MIN_PACKAGE_CUPS ? CART_MIN_PACKAGE_CUPS : qty;
 }
 
 export function cartPackageDuration(cups: number): string {
@@ -107,7 +125,9 @@ export function withCartBrandingNotes(notes: string | null | undefined, branding
 }
 
 export function quoteCartBooking(cupSize: CartCupSize, cups: number, branding = false): CartQuote {
-  const qty = Math.max(1, Math.round(cups));
+  const requestedRaw = Math.round(Number(cups));
+  const requestedCups = Number.isFinite(requestedRaw) && requestedRaw >= 1 ? requestedRaw : 1;
+  const qty = resolveCartQuoteCups(requestedCups);
   const perCupRm = cupSize === "13oz" ? CART_13OZ_PER_CUP_RM : sevenOzRate(qty);
   const drinksRm = roundMoney(perCupRm * qty);
   const eventChargeRm = CART_EVENT_CHARGE_RM;
@@ -115,6 +135,8 @@ export function quoteCartBooking(cupSize: CartCupSize, cups: number, branding = 
   return {
     cupSize,
     cups: qty,
+    requestedCups,
+    minimumPackageApplied: qty > requestedCups,
     perCupRm,
     drinksRm,
     eventChargeRm,
@@ -355,6 +377,7 @@ export function formatCartQuote(quote: CartQuote, plan?: CartPaymentPlan | null)
   const size = quote.cupSize === "13oz" ? "13 oz" : "7 oz";
   const lines = [
     `${quote.cups} cups (${size}) at RM ${quote.perCupRm.toFixed(2)}/cup = RM ${quote.drinksRm.toFixed(2)}`,
+    ...(quote.minimumPackageApplied ? [CART_MIN_PACKAGE_NOTE] : []),
     `Event charge RM ${quote.eventChargeRm.toFixed(2)}`,
     ...(quote.brandingRm > 0 ? [`Custom cart and cup branding RM ${quote.brandingRm.toFixed(2)}`] : []),
     `Total RM ${quote.totalRm.toFixed(2)}`,
