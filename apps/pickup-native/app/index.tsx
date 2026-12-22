@@ -36,6 +36,7 @@ import { SafeBoundary } from "../components/SafeBoundary";
 import { TierHero } from "../components/TierHero";
 import { PosterCarousel } from "../components/PosterCarousel";
 import { getHomePosters, type HomePoster } from "../lib/posters";
+import { orderTab } from "../lib/order-tabs";
 import { tierStyle } from "../lib/tier-styles";
 import { getSetting } from "../lib/settings";
 import { AddToHomeHint } from "../components/AddToHomeHint";
@@ -156,17 +157,10 @@ export default function Home() {
   });
   const activeOrder = (() => {
     const list = orders.data ?? [];
-    const ACTIVE = new Set(["pending", "paid", "preparing", "ready"]);
-    const STALE_PENDING_MS = 10 * 60 * 1000;
-    return list.find((o: OrderHistoryEntry) => {
-      const s = (o.status ?? "").toLowerCase();
-      if (!ACTIVE.has(s)) return false;
-      if (s === "pending") {
-        const age = Date.now() - new Date(o.created_at).getTime();
-        if (age > STALE_PENDING_MS) return false;
-      }
-      return true;
-    });
+    // Pending stays on the home banner until the server marks it failed.
+    // A 10-minute client timeout used to hide a bank debit that was still
+    // confirming, which is how a paid order looked like it had vanished.
+    return list.find((o: OrderHistoryEntry) => orderTab(o.status) === "active");
   })();
 
   // Note: the "How was it? · Reorder #C-xxxx" home block was removed

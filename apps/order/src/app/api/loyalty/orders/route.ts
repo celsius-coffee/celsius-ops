@@ -1,22 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
-import { requireCustomerSession } from "@/lib/customer-jwt";
-import { canonicalPhone, phoneVariants } from "@/lib/phone";
+import {
+  readOrderHistorySession,
+  signCustomerSession,
+  STRICT_CUSTOMER_AUTH,
+} from "@/lib/customer-jwt";
+import { canonicalPhone } from "@/lib/phone";
+import { historyOrFilter, resolveHistoryAccess } from "@/lib/order-history-access";
 
 // GET /api/loyalty/orders?phone=+60xxx&limit=20
 // Returns the customer's most recent orders, with line items, for the
-// pickup app's Orders tab. Read-only; identified by phone (already
-// OTP-verified at login).
+// pickup app's Orders tab. Read-only.
 //
-// Response: { orders: [{ id, order_number, status, total, created_at,
-//   payment_method, store_id, items: [{ product_id, product_name,
-//   quantity, item_total, modifiers }] }] }
+// Identity is the Bearer session when one is present. A signature-valid
+// token is accepted even after its 30-day exp: the app never refreshes
+// the JWT, and rejecting it was showing paid orders as "No orders yet".
+// The query phone is the lookup key only when strict auth is off and no
+// session was sent.
+//
+// Response: { orders: [...], sessionToken?: string }
+// sessionToken is set when the presented token is expired or within a
+// week of expiry, so a client that stores it slides the session.
 
 export async function GET(request: NextRequest) {
   const phoneParam = request.nextUrl.searchParams.get("phone");
-  if (!phoneParam) {
-    return NextResponse.json({ error: "Missing phone" }, { status: 400 });
-  }
   const limit = Math.min(
     50,
     Math.max(1, Number(request.nextUrl.searchParams.get("limit")) || 20)
@@ -24,18 +31,14 @@ export async function GET(request: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
-    const phone = canonicalPhone(phoneParam);
-
-    // When STRICT_CUSTOMER_AUTH is on, require a Bearer token whose
-    // signed phone matches the queried phone. Off by default so the
-    // PWA keeps working until it also sends the token.
-    const guard = requireCustomerSession(request);
-    if (guard.error) return guard.error as unknown as NextResponse;
-    if (guard.session && canonicalPhone(guard.session.phone) !== phone) {
-      return NextResponse.json(
-        { error: "Session does not match phone" },
-        { status: 403 }
-      );
+    const inspected = readOrderHistorySession(request);
+    const access = resolveHistoryAccess({
+      session: inspected?.session ?? null,
+      queryPhone: phoneParam,
+      strict: STRICT_CUSTOMER_AUTH,
+    });
+    if (!access.ok) {
+      return NextResponse.json({ error: access.error }, { status: access.status });
     }
 
     const { data, error } = await supabase
@@ -44,10 +47,11 @@ export async function GET(request: NextRequest) {
         "id, order_number, status, total, created_at, payment_method, store_id, " +
           "order_items(product_id, product_name, quantity, item_total, modifiers, unit_price)"
       )
-      // Every stored form, not just the canonical one: app orders written
-      // before canonicalisation hold "0…", and an exact "+60…" match hid
-      // them from the customers who placed them ("No orders yet").
-      .in("customer_phone", phoneVariants(phone))
+      // Phone variants cover legacy "0…" rows. loyalty_id covers an order
+      // whose stored phone drifted from the signed-in number. Pending
+      // rows are included — hiding them while a bank debit is still
+      // confirming is what made a paid order look like it vanished.
+      .or(historyOrFilter(access.phones, access.loyaltyId))
       .order("created_at", { ascending: false })
       .limit(limit);
 
@@ -96,7 +100,16 @@ export async function GET(request: NextRequest) {
       store_name: o.store_id ? (storeNameById.get(o.store_id) ?? null) : null,
     }));
 
-    return NextResponse.json({ orders });
+    let sessionToken: string | undefined;
+    if (access.refresh && inspected) {
+      const next = signCustomerSession({
+        memberId: inspected.session.sub || null,
+        phone: canonicalPhone(inspected.session.phone),
+      });
+      if (next) sessionToken = next;
+    }
+
+    return NextResponse.json(sessionToken ? { orders, sessionToken } : { orders });
   } catch (err) {
     console.error("orders history route error:", err);
     return NextResponse.json({ error: "Could not load order history" }, { status: 500 });

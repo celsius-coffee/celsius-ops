@@ -1,4 +1,5 @@
 import { buildHeaders } from "./api";
+import { useApp } from "./store";
 
 const API_BASE = "https://order.celsiuscoffee.com";
 
@@ -282,10 +283,25 @@ export async function fetchOrderHistory(
   phone: string,
   limit = 20
 ): Promise<OrderHistoryEntry[]> {
-  const res = await get<{ orders: OrderHistoryEntry[] }>(
+  const res = await get<{ orders: OrderHistoryEntry[]; sessionToken?: string }>(
     `/api/loyalty/orders?phone=${encodeURIComponent(phone)}&limit=${limit}`
   );
-  return res.orders ?? [];
+  // The history endpoint re-issues a JWT when the persisted one is
+  // expired or close to it. Store it so the next launch is not stuck
+  // on the dead token. Old servers omit the field.
+  if (typeof res.sessionToken === "string" && res.sessionToken.length > 0) {
+    try {
+      useApp.getState().setSessionToken(res.sessionToken);
+    } catch {
+      // Store not hydrated yet; the next successful fetch will persist it.
+    }
+  }
+  // A missing array is a failed load, not "this customer has no orders".
+  // Returning [] here is what made the Orders tab say "No orders yet".
+  if (!Array.isArray(res.orders)) {
+    throw new Error("Could not load order history");
+  }
+  return res.orders;
 }
 
 export async function fetchRewards(phone?: string | null): Promise<RewardsResponse> {
