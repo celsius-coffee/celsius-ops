@@ -1,7 +1,17 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { containsCartEmoji } from "@celsius/shared";
 import { CART_CLOSING_SYSTEM } from "./prompt";
 import { TEST_MODE_OFF_REPLY, TEST_MODE_ON_REPLY } from "./test-mode";
+
+function cartSource(dir: string, prefix?: string): string {
+  return readdirSync(dir)
+    .filter((name) => (prefix ? name.startsWith(prefix) : true))
+    .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+    .map((name) => readFileSync(path.join(dir, name), "utf8"))
+    .join("\n");
+}
 
 describe("cart closing sales prompt", () => {
   it("encodes the snappy 3-step Malaysian close without emojis or banned filler", () => {
@@ -44,6 +54,25 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).not.toMatch(/Ammar/i);
     expect(CART_CLOSING_SYSTEM).not.toContain("Would 200 cups of 7 oz fit your crowd?");
     expect(CART_CLOSING_SYSTEM).toContain("Skip Western filler");
+    expect(CART_CLOSING_SYSTEM).toContain("minimum package is 100 cups");
+    expect(CART_CLOSING_SYSTEM).toContain("exact cup count");
+    expect(CART_CLOSING_SYSTEM).toContain("barista@celsiuscoffee.com");
+    expect(CART_CLOSING_SYSTEM).toContain("Do not round 150 up to 200");
+    expect(CART_CLOSING_SYSTEM).not.toMatch(/hello@gosame\.co/i);
+  });
+
+  it("only mentions barista@celsiuscoffee.com in cart closing and cart booking source", () => {
+    const blob = [
+      cartSource(path.resolve(__dirname)),
+      cartSource(path.resolve(__dirname, "../../../../../packages/shared/src"), "cart-booking"),
+    ].join("\n");
+    expect(blob).not.toMatch(/hello@gosame\.co/i);
+    expect(blob).not.toMatch(/gosame\.co/i);
+    const emails = blob.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? [];
+    expect(emails.length).toBeGreaterThan(0);
+    for (const email of emails) {
+      expect(email.toLowerCase()).toBe("barista@celsiuscoffee.com");
+    }
   });
 
   it("keeps owner test-mode replies emoji-free", () => {

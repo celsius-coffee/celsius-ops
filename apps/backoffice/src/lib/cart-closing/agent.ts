@@ -21,7 +21,7 @@ import {
   parseCartEventDate,
   planCartPayment,
   quoteCartBooking,
-  recommendCartPackageCups,
+  resolveCartQuoteCups,
   cartBrandingFromNotes,
   withCartBrandingNotes,
   sendWhatsAppCloudText,
@@ -84,6 +84,7 @@ type Collected = {
   firstReplySent?: boolean;
   lastHandledWaMessageId?: string;
   discountRm?: number;
+  requestedCups?: number;
   branding?: boolean;
 };
 
@@ -419,19 +420,22 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
           if (tool.name === "quote_price") {
             const cupSize = input.cupSize === "13oz" ? "13oz" : "7oz";
             const estimated = Number(input.cups);
-            const cups = recommendCartPackageCups(estimated);
             const eventDateRaw =
               (typeof input.eventDate === "string" && input.eventDate) || nextCollected.eventDate;
             const eventDate = parseCartEventDate(eventDateRaw);
             const branding = input.branding === true || nextCollected.branding === true;
-            const quote = quoteCartBooking(cupSize, cups, branding);
-            if (eventDate) {
-              const plan = planCartPayment(cupSize, cups, eventDate, new Date(), nextCollected.discountRm ?? 0, branding);
-              resultText = formatCartQuote(quote, plan);
+            if (!Number.isFinite(estimated) || estimated < 1) {
+              resultText = "Cup count must be at least 1.";
             } else {
-              resultText =
-                formatCartQuote(quote) +
-                "\nNeed the event date before confirming deposit vs full payment. Full payment due 1 week before event; events within 7 days require full payment upfront.";
+              const quote = quoteCartBooking(cupSize, estimated, branding);
+              if (eventDate) {
+                const plan = planCartPayment(cupSize, estimated, eventDate, new Date(), 0, branding);
+                resultText = formatCartQuote(quote, plan);
+              } else {
+                resultText =
+                  formatCartQuote(quote) +
+                  "\nNeed the event date before confirming deposit vs full payment. Full payment due 1 week before event; events within 7 days require full payment upfront.";
+              }
             }
           } else if (tool.name === "save_event_details") {
             const parsedDate =
@@ -445,7 +449,12 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               ...(typeof input.eventTime === "string" ? { eventTime: input.eventTime } : {}),
               ...(typeof input.location === "string" ? { location: input.location } : {}),
               ...(input.cupSize === "13oz" || input.cupSize === "7oz" ? { cupSize: input.cupSize } : {}),
-              ...(typeof input.cups === "number" ? { cups: recommendCartPackageCups(input.cups) } : {}),
+              ...(typeof input.cups === "number" && Number.isFinite(input.cups)
+                ? {
+                    cups: resolveCartQuoteCups(input.cups),
+                    requestedCups: Math.max(1, Math.round(input.cups)),
+                  }
+                : {}),
               ...(typeof input.packageNotes === "string" ? { packageNotes: input.packageNotes } : {}),
               ...(typeof input.branding === "boolean" ? { branding: input.branding } : {}),
             };

@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  CART_PAID_PAGE_COPY,
+  cartBookingBlocksNewQuote,
+  cartPaidPageState,
+  expirePreviousCheckoutSession,
   confirmCartPaymentState,
   isCartBalanceReminderDue,
+  isCartCheckoutSessionPaid,
+  matchCartCheckoutSessionForPaymentIntent,
   selectCartBalanceReminders,
 } from "../cart-booking-payment";
 
@@ -146,5 +152,59 @@ describe("balance reminder cron selection", () => {
 
   it("still selects a missed reminder when the event is fewer than 7 days away", () => {
     expect(isCartBalanceReminderDue({ ...depositPaid, eventDate: "2026-12-24" }, NOW)).toBe(true);
+  });
+});
+
+describe("paid booking guards and checkout session matching", () => {
+  it("blocks a new quote when the active booking is paid or paid in full", () => {
+    expect(cartBookingBlocksNewQuote("paid")).toBe(true);
+    expect(cartBookingBlocksNewQuote("PAID_IN_FULL")).toBe(true);
+    expect(cartBookingBlocksNewQuote("awaiting_deposit")).toBe(false);
+    expect(cartBookingBlocksNewQuote("awaiting_full_payment")).toBe(false);
+    expect(cartBookingBlocksNewQuote("quoted")).toBe(false);
+  });
+
+  it("matches the checkout session for the paid PaymentIntent, not a newer stored session", () => {
+    const matched = matchCartCheckoutSessionForPaymentIntent({
+      paymentIntentId: "pi_old",
+      bookingId: "b1",
+      sessions: [
+        { id: "cs_new", paymentIntentId: "pi_new", bookingId: "b1" },
+        { id: "cs_old", paymentIntentId: "pi_old", bookingId: "b1" },
+      ],
+    });
+    expect(matched?.id).toBe("cs_old");
+    expect(
+      matchCartCheckoutSessionForPaymentIntent({
+        paymentIntentId: "pi_old",
+        bookingId: "b1",
+        sessions: [{ id: "cs_new", paymentIntentId: "pi_new", bookingId: "b1" }],
+      }),
+    ).toBeNull();
+  });
+
+  it("expires the previous Checkout session and ignores one that is already closed", async () => {
+    const expire = vi.fn(async () => ({ status: "expired" }));
+    await expirePreviousCheckoutSession(expire, "cs_old");
+    expect(expire).toHaveBeenCalledWith("cs_old");
+
+    const closed = vi.fn(async () => {
+      throw new Error("This Checkout Session has already expired");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(expirePreviousCheckoutSession(closed, "cs_done")).resolves.toBeUndefined();
+    expect(closed).toHaveBeenCalledWith("cs_done");
+    await expirePreviousCheckoutSession(closed, "  ");
+    expect(closed).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("keeps an unpaid FPX checkout on the pending page", () => {
+    expect(isCartCheckoutSessionPaid({ payment_status: "unpaid" })).toBe(false);
+    expect(cartPaidPageState({ sessionId: "cs_fpx", paymentStatus: "unpaid" })).toBe("pending");
+    expect(CART_PAID_PAGE_COPY.pending.title).not.toBe("Payment received");
+    expect(cartPaidPageState({ sessionId: "cs_paid", paymentStatus: "paid" })).toBe("paid");
+    expect(CART_PAID_PAGE_COPY.paid.title).toBe("Payment received");
+    expect(cartPaidPageState({ sessionId: "", paymentStatus: "paid" })).toBe("unknown");
   });
 });

@@ -24,6 +24,7 @@ vi.mock("@/lib/prisma", () => ({
     },
     cartBooking: {
       updateMany: vi.fn(async () => ({ count: 1 })),
+      findFirst: vi.fn(async () => null),
     },
   },
 }));
@@ -72,6 +73,7 @@ import {
   sendWhatsAppCloudLocationRequest,
   sendWhatsAppCloudReplyButtons,
 } from "@celsius/shared";
+import { prisma } from "@/lib/prisma";
 import { createCartCheckoutLink } from "./checkout";
 import {
   handleCartBookingFlowReply,
@@ -103,6 +105,7 @@ const FLOW_SUBMIT = {
 describe("cart booking Flow nfm_reply and closing loop", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue(null as never);
     db.thread = { id: "thread-1", collected: {}, customerName: null, status: "open" };
     process.env.WHATSAPP_CART_BOOKING_FLOW_ID = "flow-123";
   });
@@ -175,6 +178,79 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     expect(result.reply).not.toContain("—");
     expect(db.thread.collected.checkoutUrl).toBe("https://checkout.stripe.com/test");
     expect(db.thread.collected.quoteSent).toBe(true);
+    expect(db.thread.status).toBe("awaiting_deposit");
+    expect(checkout.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ discountRm: 0 }));
+  });
+
+  it("sets the thread to awaiting_full_payment when the event is within 7 days", async () => {
+    await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify({ ...FLOW_SUBMIT, event_date: "2026-12-22" }),
+    });
+    expect(db.thread.status).toBe("awaiting_full_payment");
+    expect(checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not create another quote or payment link when the booking is already paid", async () => {
+    vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue({
+      status: "PAID_IN_FULL",
+      paymentType: "full_payment",
+    } as never);
+    const result = await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: { quoteSent: true, checkoutUrl: "https://checkout.stripe.com/old" },
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify(FLOW_SUBMIT),
+    });
+    expect(checkout).not.toHaveBeenCalled();
+    expect(ctaSend).not.toHaveBeenCalled();
+    expect(result.reply).toMatch(/already confirmed and paid/i);
+    expect(result.reply).toMatch(/team will help/i);
+
+    const adjust = await handleCartClosingButton({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      buttonId: "cart_adjust",
+      buttonTitle: "Adjust",
+    });
+    expect(adjust.reply).toMatch(/already confirmed and paid/i);
+    expect(flowSend).not.toHaveBeenCalled();
+  });
+
+  it("quotes 500 cups at 500 and 50 cups as the 100-cup minimum", async () => {
+    await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify({ ...FLOW_SUBMIT, estimated_cups: "500" }),
+    });
+    expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 500, discountRm: 0 }));
+    const fiveBody = String(ctaSend.mock.calls[0]?.[1]?.body ?? "");
+    expect(fiveBody).toContain("500 cups");
+    expect(fiveBody).not.toContain("300 cups");
+
+    vi.clearAllMocks();
+    vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue(null as never);
+    await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify({ ...FLOW_SUBMIT, estimated_cups: "50" }),
+    });
+    expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 100 }));
+    expect(String(ctaSend.mock.calls[0]?.[1]?.body ?? "")).toContain("Minimum package is 100 cups.");
   });
 
   it("still creates checkout when an older Flow payload already includes a venue", async () => {
@@ -301,6 +377,69 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     expect(String(db.thread.collected.location)).toContain("https://maps.google.com/?q=3.0738,101.5183");
     expect(checkout).not.toHaveBeenCalled();
     expect(result.reply).toContain("Venue pin saved");
+    expect(result.reply).toContain("Tap Proceed Booking if you have not paid yet");
+  });
+
+  it("saves a venue pin on a paid booking without asking them to pay again", async () => {
+    vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue({
+      status: "paid",
+      paymentType: "deposit",
+    } as never);
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      eventDate: "2026-12-27",
+      eventTime: "2:00 PM, 3 hours",
+      cupSize: "7oz",
+      cups: 200,
+      packageNotes: "none",
+      checkoutUrl: "https://checkout.stripe.com/test",
+      quoteSent: true,
+    };
+    const result = await handleCartBookingLocationPin({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      pin: {
+        latitude: 3.0738,
+        longitude: 101.5183,
+        name: "Shah Alam Convention Centre",
+        address: "Seksyen 14, Shah Alam",
+      },
+    });
+    expect(checkout).not.toHaveBeenCalled();
+    expect(result.reply).toContain("Venue pin saved");
+    expect(result.reply).not.toMatch(/Proceed Booking|have not paid/i);
+    expect(db.thread.status).toBe("booked");
+    expect(prisma.cartBooking.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: expect.arrayContaining(["paid", "PAID_IN_FULL"]) },
+        }),
+      }),
+    );
+  });
+
+  it("keeps awaiting_full_payment when a venue pin arrives before full payment", async () => {
+    vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue({
+      status: "awaiting_full_payment",
+      paymentType: "full_payment",
+    } as never);
+    db.thread.collected = {
+      customerName: "Aina Rahman",
+      cupSize: "7oz",
+      cups: 100,
+      checkoutUrl: "https://checkout.stripe.com/test",
+      quoteSent: true,
+    };
+    await handleCartBookingLocationPin({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      pin: { latitude: 3.07, longitude: 101.5, name: "Hall", address: "Shah Alam Selangor" },
+    });
+    expect(db.thread.status).toBe("awaiting_full_payment");
   });
 
   it("accepts a typed venue address after Share Location", async () => {
@@ -347,7 +486,7 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       now: new Date("2026-12-20T02:00:00.000Z"),
     });
     expect(result.handled).toBe(true);
-    expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 200 }));
+    expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 150, discountRm: 0 }));
     expect(ctaSend).toHaveBeenCalled();
   });
 

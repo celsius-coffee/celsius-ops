@@ -93,6 +93,12 @@ export const CART_DISCOUNT_HOLD_REPLY = stripCartWhatsAppCopy(
 export const CART_CLOSING_FALLBACK_REPLY =
   "Hi, thanks for messaging Celsius Coffee.\n\nWhat is the event date, and roughly how many cups?";
 
+export const CART_ALREADY_PAID_REPLY = stripCartWhatsAppCopy(
+  "Your booking is already confirmed and paid. If you want to adjust the details, tell us here and the team will help.",
+);
+
+export const CART_SUPPORT_EMAIL = "barista@celsiuscoffee.com";
+
 export function cartDepositPaidMessage(opts: {
   remainingRm: number;
   eventDate?: string | null;

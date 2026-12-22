@@ -39,6 +39,11 @@ import {
   planCartPayment,
   remainingCartBalanceRm,
   isCartCheckoutSessionPaid,
+  cartBookingBlocksNewQuote,
+  expirePreviousCheckoutSession,
+  cartPaidPageState,
+  matchCartCheckoutSessionForPaymentIntent,
+  CART_PAID_PAGE_COPY,
   cartDiscountFromStoredTotal,
   clampCartDiscountRm,
   cartBrandingFromNotes,
@@ -53,6 +58,7 @@ import {
   CART_LOCATION_REQUEST_BODY,
   type CartCheckoutKind,
   type CartCupSize,
+  type CartPaidPageState,
   type CartPaymentMode,
 } from "@celsius/shared";
 import {
@@ -340,6 +346,12 @@ export async function createCartCheckout(input: {
     throw new Error("Stripe session amount did not match the locked checkout amount");
   }
 
+  const previousSessionId =
+    paymentMode === "balance" ? booking.stripeBalanceCheckoutSessionId : booking.stripeCheckoutSessionId;
+  if (previousSessionId && previousSessionId !== session.id) {
+    await expirePreviousCheckoutSession((id) => stripe.checkout.sessions.expire(id), previousSessionId);
+  }
+
   const nextStatus =
     paymentMode === "balance"
       ? CART_STATUS_AWAITING_BALANCE
@@ -431,6 +443,18 @@ export async function upsertQuotedBooking(input: {
     throw new Error(`Missing details before quoting: ${missing.join(", ")}`);
   }
   const phone = digits(input.phone);
+  const supabase = getSupabaseAdmin();
+  const { data: latestBooking, error: latestErr } = await supabase
+    .from("CartBooking")
+    .select("status")
+    .eq("phone", phone)
+    .order("createdAt", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latestErr) throw new Error(latestErr.message);
+  if (cartBookingBlocksNewQuote((latestBooking as { status?: string } | null)?.status)) {
+    throw new Error("This booking is already confirmed and paid.");
+  }
   const eventDate = parseCartEventDate(input.eventDate);
   if (!eventDate) throw new Error("Event date must be a real calendar date.");
   if (input.discountRm != null && Number(input.discountRm) > 100) {
@@ -446,7 +470,6 @@ export async function upsertQuotedBooking(input: {
     clampCartDiscountRm(input.discountRm),
     branding,
   );
-  const supabase = getSupabaseAdmin();
   const now = new Date().toISOString();
 
   const { data: existingThread } = await supabase
@@ -710,22 +733,62 @@ export async function confirmCartBookingPayment(session: Stripe.Checkout.Session
   return true;
 }
 
+function paymentIntentIdOf(value: string | { id?: string | null } | null | undefined): string | null {
+  if (!value) return null;
+  return typeof value === "string" ? value : value.id ?? null;
+}
+
 export async function confirmCartBookingFromPaymentIntent(
   intent: Stripe.PaymentIntent,
 ): Promise<boolean> {
   if (intent.metadata?.kind !== "cart_booking" || !intent.metadata.bookingId) return false;
   const booking = await getBooking(intent.metadata.bookingId);
   if (!booking) return false;
-  const paymentType = cartCheckoutKindFromMetadata(intent.metadata);
-  const sessionId =
-    paymentType === "balance"
-      ? booking.stripeBalanceCheckoutSessionId
-      : booking.stripeCheckoutSessionId;
-  if (!sessionId) return false;
   const stripe = getStripe();
-  const session = await stripe.checkout.sessions.retrieve(sessionId);
-  return confirmCartBookingPayment(session);
+  const listed = await stripe.checkout.sessions.list({ payment_intent: intent.id, limit: 10 });
+  const match = matchCartCheckoutSessionForPaymentIntent({
+    paymentIntentId: intent.id,
+    bookingId: booking.id,
+    sessions: listed.data.map((session) => ({
+      id: session.id,
+      paymentIntentId: paymentIntentIdOf(session.payment_intent),
+      bookingId: session.metadata?.bookingId ?? null,
+    })),
+  });
+  const matchedSession = match ? listed.data.find((session) => session.id === match.id) : undefined;
+  if (matchedSession) return confirmCartBookingPayment(matchedSession);
+
+  const candidateIds = [booking.stripeCheckoutSessionId, booking.stripeBalanceCheckoutSessionId].filter(
+    (id): id is string => !!id,
+  );
+  for (const sessionId of candidateIds) {
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    const sessionIntentId = paymentIntentIdOf(session.payment_intent);
+    if (sessionIntentId === intent.id && session.metadata?.bookingId === booking.id) {
+      return confirmCartBookingPayment(session);
+    }
+  }
+  return false;
 }
+
+export async function readCartBookingPaidPage(sessionId: string | null | undefined): Promise<CartPaidPageState> {
+  const id = sessionId?.trim();
+  if (!id) return "unknown";
+  try {
+    const stripe = getStripe();
+    const session = await stripe.checkout.sessions.retrieve(id);
+    if (session.metadata?.kind !== "cart_booking") return "unknown";
+    return cartPaidPageState({ sessionId: session.id, paymentStatus: session.payment_status });
+  } catch (err) {
+    console.error(
+      "[cart-booking] paid page could not verify checkout session:",
+      err instanceof Error ? err.message : err,
+    );
+    return "unknown";
+  }
+}
+
+export { CART_PAID_PAGE_COPY };
 
 export async function runCartBookingBalanceReminders(now = new Date()): Promise<{
   scanned: number;
