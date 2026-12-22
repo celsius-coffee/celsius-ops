@@ -5,6 +5,7 @@
  */
 import {
   cartInvoiceCaption,
+  cartQuotationPayLine,
   cartVenueForCheckout,
   missingCartBookingFields,
   stripCartWhatsAppCopy,
@@ -65,6 +66,9 @@ export async function fulfillCartBookingCheckout(opts: {
       checkoutUrl: string;
       paymentMode: "deposit" | "full_payment";
       amountDueNowRm: number;
+      remainingBalanceRm: number;
+      invoiceNumber: string;
+      pdfSent: boolean;
     }
   | { ok: false; error: string }
 > {
@@ -107,10 +111,11 @@ export async function fulfillCartBookingCheckout(opts: {
         amountDueNowRm: checkout.amountDueNowRm,
       }),
     });
-    const payLine =
-      checkout.paymentMode === "deposit"
-        ? `Tap Proceed Booking to pay the RM ${checkout.amountDueNowRm.toFixed(2)} deposit. Remaining balance RM ${checkout.remainingBalanceRm.toFixed(2)} is due 1 week (7 days) before the event.`
-        : `Tap Proceed Booking to pay RM ${checkout.amountDueNowRm.toFixed(2)} in full. This event is within 7 days, so full payment is required upfront.`;
+    const payLine = cartQuotationPayLine({
+      paymentMode: checkout.paymentMode,
+      amountDueNowRm: checkout.amountDueNowRm,
+      remainingBalanceRm: checkout.remainingBalanceRm,
+    });
     const reply = stripCartWhatsAppCopy(
       `${payLine} Invoice ${checkout.invoiceNumber} PDF ${pdfSent ? "sent" : "could not be sent"}.`,
     );
@@ -121,6 +126,9 @@ export async function fulfillCartBookingCheckout(opts: {
       checkoutUrl: checkout.checkoutUrl,
       paymentMode: checkout.paymentMode,
       amountDueNowRm: checkout.amountDueNowRm,
+      remainingBalanceRm: checkout.remainingBalanceRm,
+      invoiceNumber: checkout.invoiceNumber,
+      pdfSent,
     };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);

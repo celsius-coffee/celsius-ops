@@ -18,13 +18,13 @@ import {
   type CartPaymentPlan,
 } from "./cart-booking-pricing";
 
-export const CART_BOOKING_FLOW_CTA = "Book Coffee Cart";
+export const CART_BOOKING_FLOW_CTA = "Get quotation";
 export const CART_BOOKING_FLOW_SCREEN = "DETAILS";
 export const CART_BOOKING_FLOW_VERSION = "7.3";
 export const CART_FLOW_CUP_QUANTITIES = [50, 80, 100, 150, 200, 250, 300, 400, 500] as const;
 
 export const CART_BOOKING_FLOW_MESSAGE_BODY =
-  "Tap Book Coffee Cart to share the date and cup count.";
+  "Tap Get quotation to share the date, cup count, and event type.";
 
 export const CART_LOCATION_REQUEST_BODY =
   "Please share the event venue. Tap Send location to drop a pin, or type the full venue address here.";
@@ -801,8 +801,43 @@ export function parseCartQuoteEdit(text: string): CartQuoteEdit | null {
   return edit.cups || edit.cupSize ? edit : null;
 }
 
-export function cartFlowSummary(details: CartBookingDetails, plan: CartPaymentPlan | null): string {
+function cartQuotationEventType(details: CartBookingDetails & { eventTypeId?: string | null }): string | null {
+  const fromId = details.eventTypeId ? parseCartFlowEventType(details.eventTypeId) : null;
+  if (fromId) return fromId;
+  const fromNotes = details.packageNotes?.match(/Event:\s*([^.]+)/i)?.[1]?.trim();
+  return fromNotes || null;
+}
+
+function cartQuotationVenueLine(location: string | null | undefined): string | null {
+  if (cartVenueIsPending(location)) return null;
+  const lines = String(location)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => !/^Pin:/i.test(line) && !/^https?:\/\//i.test(line));
+  return lines[0] || null;
+}
+
+export function cartVenueConfirmationLabel(opts: {
+  name?: string | null;
+  address?: string | null;
+  location?: string | null;
+}): string {
+  const name = opts.name?.trim() || "";
+  const address = opts.address?.trim() || "";
+  if (name && address && name !== address) return `${name}, ${address}`;
+  if (name) return name;
+  if (address) return address;
+  return cartQuotationVenueLine(opts.location) || String(opts.location ?? "").trim();
+}
+
+export function cartFlowSummary(
+  details: CartBookingDetails & { eventTypeId?: string | null },
+  plan: CartPaymentPlan | null,
+): string {
   const size = details.cupSize === "13oz" ? "13 oz" : "7 oz";
+  const eventType = cartQuotationEventType(details);
+  const venue = cartQuotationVenueLine(details.location);
   const lines = [
     details.customerName ? `Thanks ${details.customerName}.` : "Thanks.",
     "",
@@ -811,6 +846,8 @@ export function cartFlowSummary(details: CartBookingDetails, plan: CartPaymentPl
     `${details.eventDate}, ${details.eventTime}.`,
     `${details.cups} cups, ${size}.`,
   ];
+  if (eventType) lines.push(eventType);
+  if (venue) lines.push(venue);
   const minimumApplied =
     plan?.quote.minimumPackageApplied === true ||
     (details.requestedCups != null &&
@@ -834,8 +871,6 @@ export function cartFlowSummary(details: CartBookingDetails, plan: CartPaymentPl
     } else {
       lines.push("Full payment is required because the event is within 7 days.");
     }
-    lines.push("");
-    lines.push("Tap Proceed Booking to pay and lock the date.");
   }
   return stripCartWhatsAppCopy(lines.join("\n"));
 }

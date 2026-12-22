@@ -2,7 +2,7 @@
  * Deterministic handlers for WhatsApp Flow nfm_reply, reply buttons, native
  * location pins, and typed venue / quote edits.
  * Recalculates pricing server-side. Never trusts client-submitted totals.
- * Checkout is created at quotation time so Proceed Booking can open Stripe.
+ * Checkout is created at quotation time so the payment link can be sent with the quotation.
  */
 import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
@@ -11,10 +11,13 @@ import {
   CART_ALREADY_PAID_REPLY,
   CART_DISCOUNT_HOLD_REPLY,
   CART_SHARE_LOCATION_BUTTON_ID,
+  buildCartQuotationWhatsAppBody,
   cartBookingBlocksNewQuote,
   cartFlowSummary,
+  cartVenueConfirmationLabel,
   cartVenueForCheckout,
   cartVenueIsPending,
+  cartVenueSavedReply,
   formatCartVenueLocation,
   formatCartVenueText,
   isCartDiscountRequest,
@@ -33,7 +36,6 @@ import {
   markCartThreadAwaitingVenue,
   sendCartBookingFlowMessage,
   sendCartLocationRequest,
-  sendCartProceedBookingCta,
   sendCartQuoteActionButtons,
 } from "./interactive";
 import {
@@ -160,22 +162,26 @@ export async function sendCartQuotationWithCheckout(opts: {
   });
 
   if (!fulfilled.ok) {
+    console.error("[cart-closing] quotation checkout failed:", fulfilled.error);
     await saveCollected({
       threadId: opts.threadId,
       previous: opts.previousCollected,
       next: { ...checkoutDetails, quoteSent: true },
       customerName: checkoutDetails.customerName,
     });
-    await sendCartQuoteActionButtons({
+    const body = buildCartQuotationWhatsAppBody({
+      summary,
+      checkoutError: fulfilled.error,
+    });
+    const sent = await sendCartQuoteActionButtons({
       to: opts.phone,
       from: opts.fromNumber,
       replyToWaId: opts.replyToWaId,
+      body,
     });
     return {
       handled: true,
-      reply: stripCartWhatsAppCopy(
-        `${summary}\n\nCould not create the Stripe payment link yet. ${fulfilled.error} Tap Adjust if you need to change a detail.`,
-      ),
+      reply: sent.ok ? "" : body,
       checkoutUrl: null,
     };
   }
@@ -196,23 +202,26 @@ export async function sendCartQuotationWithCheckout(opts: {
     status: fulfilled.paymentMode === "full_payment" ? "awaiting_full_payment" : "awaiting_deposit",
   });
 
-  const cta = await sendCartProceedBookingCta({
-    to: opts.phone,
-    from: opts.fromNumber,
-    body: `${summary}\n\n${fulfilled.reply}`,
+  const body = buildCartQuotationWhatsAppBody({
+    summary,
     checkoutUrl: fulfilled.checkoutUrl,
-    replyToWaId: opts.replyToWaId,
+    paymentMode: fulfilled.paymentMode,
+    amountDueNowRm: fulfilled.amountDueNowRm,
+    remainingBalanceRm: fulfilled.remainingBalanceRm,
+    invoiceNumber: fulfilled.invoiceNumber,
+    pdfSent: fulfilled.pdfSent,
   });
-  await sendCartQuoteActionButtons({
+  const sent = await sendCartQuoteActionButtons({
     to: opts.phone,
     from: opts.fromNumber,
     replyToWaId: opts.replyToWaId,
+    body,
   });
 
-  if (!cta.ok) {
+  if (!sent.ok) {
     return {
       handled: true,
-      reply: stripCartWhatsAppCopy(`${summary}\n\n${fulfilled.reply}\n${fulfilled.checkoutUrl}`),
+      reply: body,
       checkoutUrl: fulfilled.checkoutUrl,
     };
   }
@@ -237,7 +246,7 @@ export async function handleCartBookingFlowReply(opts: {
       handled: true,
       reply: stripCartWhatsAppCopy(
         e instanceof Error
-          ? `Could not read the booking form. ${e.message} Please try Book Coffee Cart again, or type the details here.`
+          ? `Could not read the booking form. ${e.message} Please try Get quotation again, or type the details here.`
           : "Could not read the booking form. Please try again, or type the details here.",
       ),
       sendLocationRequest: false,
@@ -313,7 +322,7 @@ export async function handleCartClosingButton(opts: {
       from: opts.fromNumber,
       replyToWaId: opts.replyToWaId,
       collected: previous as Record<string, unknown>,
-      body: "Tap Book Coffee Cart to update any detail. We will send a fresh quotation after you submit.",
+      body: "Tap Get quotation to update any detail. We will send a fresh quotation after you submit.",
     });
     return {
       handled: true,
@@ -384,27 +393,19 @@ export async function handleCartBookingLocationPin(opts: {
   });
   await persistBookingVenue(opts.phone, formatted.location);
 
-  if (alreadyPaid) {
-    return {
-      handled: true,
-      reply: stripCartWhatsAppCopy(`Venue pin saved.\n${formatted.location}`),
-    };
-  }
+  const venueLabel = cartVenueConfirmationLabel({
+    name: formatted.name,
+    address: formatted.address,
+    location: formatted.location,
+  });
+  const confirmation = cartVenueSavedReply(venueLabel);
 
-  if (previous.checkoutUrl) {
-    return {
-      handled: true,
-      reply: stripCartWhatsAppCopy(
-        `Venue pin saved.\n${formatted.location}\nTap Proceed Booking if you have not paid yet.`,
-      ),
-    };
+  if (alreadyPaid || previous.quoteSent === true || previous.checkoutUrl) {
+    return { handled: true, reply: confirmation };
   }
 
   if (!next.customerName || !next.eventDate || !next.cupSize || !next.cups) {
-    return {
-      handled: true,
-      reply: stripCartWhatsAppCopy(`Venue pin saved.\n${formatted.location}`),
-    };
+    return { handled: true, reply: confirmation };
   }
 
   const quoted = await sendCartQuotationWithCheckout({
@@ -416,9 +417,7 @@ export async function handleCartBookingLocationPin(opts: {
   });
   return {
     handled: true,
-    reply: quoted.reply
-      ? stripCartWhatsAppCopy(`Venue pin saved.\n${quoted.reply}`)
-      : "Venue pin saved.",
+    reply: quoted.reply || "",
   };
 }
 
@@ -452,20 +451,14 @@ export async function handleCartTypedVenueIfAwaiting(opts: {
   });
   await persistBookingVenue(opts.phone, venue);
 
-  if (alreadyPaid) {
-    return {
-      handled: true,
-      reply: stripCartWhatsAppCopy(`Venue address saved.\n${venue}`),
-    };
+  const confirmation = cartVenueSavedReply(venue);
+
+  if (alreadyPaid || previous.quoteSent === true || previous.checkoutUrl) {
+    return { handled: true, reply: confirmation };
   }
 
-  if (previous.checkoutUrl) {
-    return {
-      handled: true,
-      reply: stripCartWhatsAppCopy(
-        `Venue address saved.\n${venue}\nTap Proceed Booking if you have not paid yet.`,
-      ),
-    };
+  if (!next.customerName || !next.eventDate || !next.cupSize || !next.cups) {
+    return { handled: true, reply: confirmation };
   }
 
   const quoted = await sendCartQuotationWithCheckout({
@@ -477,9 +470,7 @@ export async function handleCartTypedVenueIfAwaiting(opts: {
   });
   return {
     handled: true,
-    reply: quoted.reply
-      ? stripCartWhatsAppCopy(`Venue address saved.\n${quoted.reply}`)
-      : "Venue address saved.",
+    reply: quoted.reply || "",
   };
 }
 

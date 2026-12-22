@@ -367,7 +367,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       {
         name: "send_booking_flow",
         description:
-          "Send the WhatsApp booking Flow with a Book Coffee Cart button. Use once the customer wants to book or asks for a quote. If this tool says the Flow is not configured, continue the conversation.",
+          "Send the WhatsApp booking Flow with a Get quotation button. Use once the customer wants to book or asks for a quote. If this tool says the Flow is not configured, continue the conversation.",
         input_schema: { type: "object", properties: {} },
       },
       {
@@ -492,7 +492,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               replyToWaId: evt.waMessageId,
             });
             resultText = quoted.checkoutUrl
-              ? "Quotation sent with a Proceed Booking button that opens Stripe Checkout."
+              ? "Quotation sent with the Stripe payment link, terms, and Adjust and Share Location buttons."
               : quoted.reply || "Could not create the Stripe payment link.";
           } else if (tool.name === "send_booking_flow") {
             if (!isCartBookingFlowConfigured()) {
@@ -505,7 +505,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 replyToWaId: evt.waMessageId,
               });
               resultText = sent.ok
-                ? "Booking Flow sent with the Book Coffee Cart button."
+                ? "Booking Flow sent with the Get quotation button."
                 : sent.error || "Could not send the booking Flow.";
             }
           } else if (tool.name === "request_venue_location") {

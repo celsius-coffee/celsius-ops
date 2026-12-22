@@ -12,6 +12,17 @@ const ORDER_BASE = (
   "https://order.celsiuscoffee.com"
 ).replace(/\/$/, "");
 
+/**
+ * Secret for server-to-server calls into the order app.
+ * Prefer ORDER_APP_CRON_SECRET so backoffice can keep its own CRON_SECRET
+ * for local cron jobs when the two Vercel projects do not share a value.
+ */
+export function orderAppCronSecret(): string | undefined {
+  const dedicated = process.env.ORDER_APP_CRON_SECRET;
+  if (dedicated) return dedicated;
+  return process.env.CRON_SECRET || undefined;
+}
+
 export async function createCartCheckoutLink(input: {
   phone: string;
   customerName?: string | null;
@@ -49,9 +60,9 @@ export async function createCartCheckoutLink(input: {
     branding: input.branding,
   });
 
-  const secret = process.env.CRON_SECRET;
+  const secret = orderAppCronSecret();
   if (!secret) {
-    throw new Error("CRON_SECRET is not set, so the booking checkout API cannot be called.");
+    throw new Error("ORDER_APP_CRON_SECRET or CRON_SECRET is not set, so the booking checkout API cannot be called.");
   }
   const res = await fetch(`${ORDER_BASE}/api/bookings/checkout`, {
     method: "POST",
@@ -98,9 +109,9 @@ export async function createCartCheckoutLink(input: {
 }
 
 export async function fetchCartInvoicePdf(bookingId: string): Promise<{ bytes: Uint8Array; filename: string }> {
-  const secret = process.env.CRON_SECRET;
+  const secret = orderAppCronSecret();
   if (!secret) {
-    throw new Error("CRON_SECRET is not set, so the booking invoice API cannot be called.");
+    throw new Error("ORDER_APP_CRON_SECRET or CRON_SECRET is not set, so the booking invoice API cannot be called.");
   }
   const res = await fetch(
     `${ORDER_BASE}/api/bookings/invoice?bookingId=${encodeURIComponent(bookingId)}`,

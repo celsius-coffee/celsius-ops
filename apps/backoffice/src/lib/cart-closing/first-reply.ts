@@ -1,6 +1,6 @@
 /**
- * First WhatsApp reply for a coffee-cart enquiry: hero photo, greeting with
- * the live booking page, and the Book Coffee Cart Flow button.
+ * First WhatsApp reply for a coffee-cart enquiry: hero photo with the greeting,
+ * then the Get quotation Flow button.
  */
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {

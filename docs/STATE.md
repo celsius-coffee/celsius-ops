@@ -11,6 +11,18 @@ current month.
 
 ## Verified facts
 
+- 2026-12-22 — **Cart WhatsApp closing journey polish (PR, not merged).**
+  Flow CTA is **Get quotation**. Opening caption no longer says to fill a
+  website form or quote a misleading "From RM 5.90 / cup"; 7 oz rates are
+  RM 7.90 / RM 6.90 from 200 / RM 5.90 from 300. Quotation is one message:
+  details including event type, terms, payment link in the text, then
+  **Adjust** and **Share Location**. Checkout uses `ORDER_APP_CRON_SECRET`
+  when set, else `CRON_SECRET`. Customer checkout errors are friendly;
+  the real error is logged. After a pin or typed venue, reply is only
+  **Venue saved** plus the name or address. Do not merge or deploy.
+  Resume: set `ORDER_APP_CRON_SECRET` on celsius-backoffice production to
+  the order app `CRON_SECRET`, redeploy backoffice, then `/test` the journey.
+
 - 2026-12-22 — **pickup-native store upload + compulsory update (PR, not merged).**
   App Store / Play still serve **1.0.3** (iOS 6 Jun, Play 5 Jun). `app.json` was
   already 1.0.4/13/11 but `.github/workflows/pickup-native-build.yml` has never

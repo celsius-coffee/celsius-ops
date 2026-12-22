@@ -79,9 +79,9 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(containsCartEmoji(blob)).toBe(false);
     expect(blob).not.toContain("—");
     expect(containsCartEmoji(CART_BOOKING_FLOW_CTA)).toBe(false);
-    expect(CART_BOOKING_FLOW_CTA).toBe("Book Coffee Cart");
+    expect(CART_BOOKING_FLOW_CTA).toBe("Get quotation");
     expect(containsCartEmoji(CART_BOOKING_FLOW_MESSAGE_BODY)).toBe(false);
-    expect(CART_BOOKING_FLOW_MESSAGE_BODY).toBe("Tap Book Coffee Cart to share the date and cup count.");
+    expect(CART_BOOKING_FLOW_MESSAGE_BODY).toBe("Tap Get quotation to share the date, cup count, and event type.");
     expect(CART_BOOKING_FLOW_JSON.screens[0].id).toBe("DETAILS");
     expect(CART_BOOKING_FLOW_JSON.screens[0].layout.children[1]).toMatchObject({
       type: "TextBody",
@@ -238,6 +238,16 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(mid.details.cups).toBe(150);
     expect(mid.plan?.quote.perCupRm).toBe(7.9);
     expect(cartFlowSummary(mid.details, mid.plan)).not.toContain("Minimum package is 100 cups.");
+    expect(cartFlowSummary({ ...mid.details, eventTypeId: "wedding" }, mid.plan)).toContain("Wedding");
+    expect(
+      cartFlowSummary(
+        { ...mid.details, location: "Shah Alam Convention Centre\nSeksyen 14, Shah Alam" },
+        mid.plan,
+      ),
+    ).toContain("Shah Alam Convention Centre");
+    expect(cartFlowSummary({ ...mid.details, location: "Venue to be confirmed" }, mid.plan)).not.toContain(
+      "Venue to be confirmed",
+    );
   });
 });
 
@@ -301,7 +311,7 @@ describe("venue pin formatting", () => {
     expect(parameters.flow_message_version).toBe("3");
     expect(parameters.flow_action).toBe("navigate");
     expect(parameters.mode).toBe("published");
-    expect(parameters.flow_cta).toBe("Book Coffee Cart");
+    expect(parameters.flow_cta).toBe("Get quotation");
     expect((parameters.flow_action_payload as { screen: string; data: Record<string, string> }).screen).toBe("DETAILS");
     expect((parameters.flow_action_payload as { data: Record<string, string> }).data).toEqual({
       customer_name: "",

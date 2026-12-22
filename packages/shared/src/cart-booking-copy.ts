@@ -39,7 +39,6 @@ export const CART_EVENTS_PHOTO_CAPTION = stripCartWhatsAppCopy(
   ["Celsius Coffee Cart", "", "Live espresso bar for your event."].join("\n"),
 );
 
-export const CART_PROCEED_BOOKING_CTA = "Proceed Booking";
 export const CART_ADJUST_BUTTON_ID = "cart_adjust";
 export const CART_ADJUST_BUTTON_TITLE = "Adjust";
 export const CART_SHARE_LOCATION_BUTTON_ID = "cart_share_location";
@@ -47,23 +46,86 @@ export const CART_SHARE_LOCATION_BUTTON_TITLE = "Share Location";
 export const CART_QUOTE_ACTIONS_BODY =
   "Tap Adjust to change any detail, or Share Location to drop the venue pin.";
 
+export const CART_CHECKOUT_UNAVAILABLE_REPLY =
+  "The payment link could not be created yet. We will follow up shortly.";
+
+export const CART_OPENING_PRICE_LINE =
+  "7 oz is RM 7.90 / cup, RM 6.90 from 200 cups, and RM 5.90 from 300 cups. 13 oz is RM 11.80 / cup.";
+
+/** WhatsApp Cloud API interactive reply-button body limit. */
+export const WHATSAPP_REPLY_BUTTON_BODY_MAX = 1024;
+
+export const CART_QUOTATION_PAYMENT_TERMS = [
+  "Terms & Conditions",
+  "- The deposit is non-refundable.",
+  "- The event date cannot be changed.",
+  "- By proceeding with payment, you agree to these terms.",
+].join("\n");
+
+export function cartQuotationPayLine(opts: {
+  paymentMode: "deposit" | "full_payment";
+  amountDueNowRm: number;
+  remainingBalanceRm: number;
+}): string {
+  if (opts.paymentMode === "deposit") {
+    return `Pay the RM ${opts.amountDueNowRm.toFixed(2)} deposit with the link above. Remaining balance RM ${opts.remainingBalanceRm.toFixed(2)} is due 1 week (7 days) before the event.`;
+  }
+  return `Pay RM ${opts.amountDueNowRm.toFixed(2)} in full with the link above. This event is within 7 days, so full payment is required upfront.`;
+}
+
+export function buildCartQuotationWhatsAppBody(opts: {
+  summary: string;
+  checkoutUrl?: string | null;
+  paymentMode?: "deposit" | "full_payment";
+  amountDueNowRm?: number;
+  remainingBalanceRm?: number;
+  invoiceNumber?: string;
+  pdfSent?: boolean;
+  checkoutError?: string;
+}): string {
+  const parts = [opts.summary.trim()];
+  if (opts.checkoutUrl) {
+    const payLine =
+      opts.paymentMode && opts.amountDueNowRm != null && opts.remainingBalanceRm != null
+        ? cartQuotationPayLine({
+            paymentMode: opts.paymentMode,
+            amountDueNowRm: opts.amountDueNowRm,
+            remainingBalanceRm: opts.remainingBalanceRm,
+          })
+        : "Pay using the link above to lock the date.";
+    const invoiceLine = opts.invoiceNumber
+      ? `Invoice ${opts.invoiceNumber} PDF ${opts.pdfSent ? "sent" : "could not be sent"}.`
+      : "";
+    parts.push("", CART_QUOTATION_PAYMENT_TERMS, opts.checkoutUrl, payLine);
+    if (invoiceLine) parts.push(invoiceLine);
+  } else if (opts.checkoutError) {
+    parts.push("", CART_CHECKOUT_UNAVAILABLE_REPLY);
+  }
+  parts.push("", CART_QUOTE_ACTIONS_BODY);
+  return stripCartWhatsAppCopy(parts.join("\n"));
+}
+
+export function cartQuotationBodyExceedsWhatsAppLimit(body: string): boolean {
+  return body.length > WHATSAPP_REPLY_BUTTON_BODY_MAX;
+}
+
+export function cartVenueSavedReply(venueLabel: string): string {
+  const label = venueLabel.trim();
+  return stripCartWhatsAppCopy(label ? `Venue saved.\n${label}` : "Venue saved.");
+}
+
 export function cartFirstEnquiryReply(opts?: { bookingFormAvailable?: boolean }): string {
-  const cta =
-    opts?.bookingFormAvailable === false
-      ? "What is the event date, and roughly how many cups?"
-      : "Kindly fill up the form below for us to give you a quotation:";
-  return stripCartWhatsAppCopy(
-    [
-      "Hi! Thank you for your interest in Celsius Coffee Cart.",
-      "",
-      "Live espresso bar for weddings, corporate, and private events in KL & Selangor.",
-      "From RM 5.90 / cup (RM 300 event setup, RM 100 deposit to lock the date).",
-      "",
-      cta,
-      "",
-      CART_BOOKING_PAGE_URL,
-    ].join("\n"),
-  );
+  const lines = [
+    "Hi! Thank you for your interest in Celsius Coffee Cart.",
+    "",
+    "Live espresso bar for weddings, corporate, and private events in KL & Selangor.",
+    CART_OPENING_PRICE_LINE,
+    "RM 300 event setup. RM 100 deposit locks the date.",
+  ];
+  if (opts?.bookingFormAvailable === false) {
+    lines.push("", "What is the event date, and roughly how many cups?", "", CART_BOOKING_PAGE_URL);
+  }
+  return stripCartWhatsAppCopy(lines.join("\n"));
 }
 
 export function isSimpleCartOpener(text: string): boolean {

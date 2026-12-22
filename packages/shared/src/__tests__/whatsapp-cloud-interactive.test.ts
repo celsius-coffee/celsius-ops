@@ -17,8 +17,8 @@ describe("WhatsApp interactive Flow and location request payloads", () => {
     const payload = buildWhatsAppCloudFlowPayload({
       to: "+60 12-345 6789",
       flowId: "1234567890",
-      body: "Tap Book Coffee Cart to pick the date.",
-      cta: "Book Coffee Cart",
+      body: "Tap Get quotation to pick the date.",
+      cta: "Get quotation",
       screen: "BOOKING",
       flowToken: "cart-token",
     });
@@ -33,7 +33,7 @@ describe("WhatsApp interactive Flow and location request payloads", () => {
           parameters: {
             flow_message_version: "3",
             flow_id: "1234567890",
-            flow_cta: "Book Coffee Cart",
+            flow_cta: "Get quotation",
             flow_action: "navigate",
             mode: "published",
             flow_action_payload: { screen: "BOOKING" },
@@ -62,8 +62,8 @@ describe("WhatsApp interactive Flow and location request payloads", () => {
     const payload = buildWhatsAppCloudFlowPayload({
       to: "60123456789",
       flowId: "1234567890",
-      body: "Tap Book Coffee Cart to update any detail.",
-      cta: "Book Coffee Cart",
+      body: "Tap Get quotation to update any detail.",
+      cta: "Get quotation",
       screen: "DETAILS",
       data: {
         customer_name: "Aina Rahman",
@@ -174,7 +174,7 @@ describe("WhatsApp interactive send helpers", () => {
     const result = await sendWhatsAppCloudFlow("60123456789", {
       flowId: "flow-1",
       body: "Book the cart",
-      cta: "Book Coffee Cart",
+      cta: "Get quotation",
     });
     expect(result.ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
