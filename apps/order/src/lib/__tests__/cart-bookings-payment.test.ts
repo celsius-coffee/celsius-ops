@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CART_DEPOSIT_RM,
+  CART_VENUE_PENDING,
+  cartVenueIsPending,
   confirmCartPaymentState,
+  isCartCheckoutSessionPaid,
   expectedCartCheckout,
   rmToSen,
 } from "@celsius/shared";
@@ -36,10 +39,14 @@ describe("cart booking Stripe deposit", () => {
   });
 
   it("does not treat unpaid checkout sessions as confirmed", () => {
-    const unpaid = { payment_status: "unpaid", status: "open", metadata: { kind: "cart_booking" } };
-    const paid =
-      unpaid.payment_status === "paid" || unpaid.status === "complete";
-    expect(paid).toBe(false);
+    expect(isCartCheckoutSessionPaid({ payment_status: "unpaid" })).toBe(false);
+    expect(
+      isCartCheckoutSessionPaid({ payment_status: "unpaid" } as { payment_status: string }),
+    ).toBe(false);
+    const delayed = { payment_status: "unpaid", status: "complete" };
+    expect(isCartCheckoutSessionPaid(delayed)).toBe(false);
+    expect(delayed.status).toBe("complete");
+    expect(isCartCheckoutSessionPaid({ payment_status: "paid" })).toBe(true);
   });
 
   it("confirms deposit and balance webhook amounts from locked pricing", () => {
@@ -65,5 +72,11 @@ describe("cart booking Stripe deposit", () => {
       sessionPaid: true,
     });
     expect(balance).toMatchObject({ ok: true, nextStatus: "PAID_IN_FULL" });
+  });
+
+  it("asks for a venue pin after payment when the booking still has no location", () => {
+    expect(cartVenueIsPending(CART_VENUE_PENDING)).toBe(true);
+    expect(cartVenueIsPending("")).toBe(true);
+    expect(cartVenueIsPending("Setia Eco Glades, Cyberjaya")).toBe(false);
   });
 });

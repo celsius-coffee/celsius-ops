@@ -13,7 +13,6 @@ import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
   CART_CLOSING_FALLBACK_REPLY,
-  cartFirstEnquiryReply,
   describeWhatsAppSendError,
   formatCartQuote,
   isCartBookingFlowConfigured,
@@ -22,8 +21,6 @@ import {
   parseCartEventDate,
   planCartPayment,
   quoteCartBooking,
-  clampCartDiscountRm,
-  CART_MAX_DISCOUNT_RM,
   recommendCartPackageCups,
   cartBrandingFromNotes,
   withCartBrandingNotes,
@@ -39,7 +36,6 @@ import {
 } from "./test-mode";
 import { CART_CLOSING_SYSTEM } from "./prompt";
 import { canonicalPhone, isCartWindowOpen } from "./window";
-import { fulfillCartBookingCheckout } from "./fulfill";
 import {
   sendCartBookingFlowMessage,
   sendCartLocationRequest,
@@ -47,8 +43,12 @@ import {
 import {
   handleCartBookingFlowReply,
   handleCartBookingLocationPin,
+  handleCartClosingButton,
+  handleCartQuoteFollowUpText,
   handleCartTypedVenueIfAwaiting,
+  sendCartQuotationWithCheckout,
 } from "./flow-inbound";
+import { sendCartFirstEnquiry } from "./first-reply";
 import { claimCartCollectedFlag, claimCartInboundMessage } from "./claim-flag";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -61,6 +61,8 @@ export interface CartInboundEvent {
   waMessageId?: string;
   type?: string;
   nfmReplyJson?: string | null;
+  buttonReplyId?: string | null;
+  buttonReplyTitle?: string | null;
   location?: CartVenuePin | null;
 }
 
@@ -131,8 +133,9 @@ async function sendCustomerReply(opts: {
   }
 }
 
-function inboundKind(evt: CartInboundEvent): "text" | "nfm_reply" | "location" | null {
-  if (evt.type === "interactive" || evt.nfmReplyJson) return "nfm_reply";
+function inboundKind(evt: CartInboundEvent): "text" | "nfm_reply" | "button_reply" | "location" | null {
+  if (evt.nfmReplyJson) return "nfm_reply";
+  if (evt.buttonReplyId || evt.buttonReplyTitle) return "button_reply";
   if (evt.type === "location" || evt.location) return "location";
   if (!evt.type || evt.type === "text") return "text";
   return null;
@@ -145,6 +148,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     const text = (evt.text || "").trim();
     if (kind === "text" && !text) return false;
     if (kind === "nfm_reply" && !evt.nfmReplyJson) return false;
+    if (kind === "button_reply" && !evt.buttonReplyId && !evt.buttonReplyTitle) return false;
     if (kind === "location" && !evt.location) return false;
 
     const phone = canonicalPhone(evt.fromNumber);
@@ -164,8 +168,6 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       create: { phone, lastInboundAt: new Date(), status: "open" },
       update: { lastInboundAt: new Date() },
     });
-
-    if (!agentEnabled() && kind === "text") return true;
 
     if (thread.aiPaused) {
       console.log(`[cart-closing] AI paused for ${phone}, waiting for human`);
@@ -208,6 +210,27 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       return true;
     }
 
+    if (kind === "button_reply") {
+      const handled = await handleCartClosingButton({
+        threadId: thread.id,
+        phone,
+        fromNumber: evt.toNumber,
+        previousCollected: claimedThread.collected,
+        buttonId: evt.buttonReplyId,
+        buttonTitle: evt.buttonReplyTitle,
+        replyToWaId: evt.waMessageId,
+      });
+      if (handled.reply) {
+        await sendCustomerReply({
+          to: phone,
+          from: evt.toNumber,
+          text: handled.reply,
+          replyToWaId: evt.waMessageId,
+        });
+      }
+      return true;
+    }
+
     if (kind === "location") {
       const handled = await handleCartBookingLocationPin({
         threadId: thread.id,
@@ -234,13 +257,35 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       previousCollected: claimedThread.collected,
       text,
     });
-    if (typedVenue.handled && typedVenue.reply) {
-      await sendCustomerReply({
-        to: phone,
-        from: evt.toNumber,
-        text: typedVenue.reply,
-        replyToWaId: evt.waMessageId,
-      });
+    if (typedVenue.handled) {
+      if (typedVenue.reply) {
+        await sendCustomerReply({
+          to: phone,
+          from: evt.toNumber,
+          text: typedVenue.reply,
+          replyToWaId: evt.waMessageId,
+        });
+      }
+      return true;
+    }
+
+    const quoteFollowUp = await handleCartQuoteFollowUpText({
+      threadId: thread.id,
+      phone,
+      fromNumber: evt.toNumber,
+      previousCollected: claimedThread.collected,
+      text,
+      replyToWaId: evt.waMessageId,
+    });
+    if (quoteFollowUp.handled) {
+      if (quoteFollowUp.reply) {
+        await sendCustomerReply({
+          to: phone,
+          from: evt.toNumber,
+          text: quoteFollowUp.reply,
+          replyToWaId: evt.waMessageId,
+        });
+      }
       return true;
     }
 
@@ -266,25 +311,11 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       if (!claimedFirstReply) {
         return true;
       } else {
-        const flowAvailable = isCartBookingFlowConfigured();
-        await sendCustomerReply({
+        await sendCartFirstEnquiry({
           to: phone,
           from: evt.toNumber,
-          text: cartFirstEnquiryReply({ bookingFormAvailable: flowAvailable }),
           replyToWaId: evt.waMessageId,
         });
-        if (flowAvailable) {
-          const sent = await sendCartBookingFlowMessage({
-            to: phone,
-            from: evt.toNumber,
-            replyToWaId: evt.waMessageId,
-          });
-          if (!sent.ok) {
-            console.error("[cart-closing] first-enquiry Flow send failed:", sent.error);
-          }
-        } else {
-          console.warn("[cart-closing] WHATSAPP_CART_BOOKING_FLOW_ID is unset; first enquiry has no Flow button");
-        }
         collected.firstReplySent = true;
         if (isSimpleCartOpener(text)) {
           return true;
@@ -324,18 +355,6 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             packageNotes: { type: "string" },
             branding: { type: "boolean" },
           },
-        },
-      },
-      {
-        name: "apply_closing_discount",
-        description:
-          "Apply a closing discount only after the customer explicitly negotiates or pushes back on price. Hard cap RM 100. Never call this unless they asked for a lower price.",
-        input_schema: {
-          type: "object",
-          properties: {
-            discountRm: { type: "number" },
-          },
-          required: ["discountRm"],
         },
       },
       {
@@ -449,49 +468,23 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             resultText = missing.length
               ? `Saved: ${JSON.stringify(nextCollected)}. Still missing: ${missing.join(", ")}.`
               : `Saved complete details: ${JSON.stringify(nextCollected)}`;
-          } else if (tool.name === "apply_closing_discount") {
-            const requested = Number(input.discountRm);
-            if (!Number.isFinite(requested) || requested <= 0) {
-              resultText = "No discount applied. Quote the standard listed price.";
-            } else if (requested > CART_MAX_DISCOUNT_RM) {
-              nextCollected = { ...nextCollected, discountRm: CART_MAX_DISCOUNT_RM };
-              await prisma.cartBookingThread.update({
-                where: { id: latestThread.id },
-                data: {
-                  collected: preserveCartTestFlags(latestThread.collected, {
-                    ...nextCollected,
-                    discountRm: CART_MAX_DISCOUNT_RM,
-                  }) as Prisma.InputJsonValue,
-                },
-              });
-              resultText =
-                "Customer asked for more than RM 100 off. Hold at RM 100 max and offer to check with the boss or team. Do not go above RM 100.";
-            } else {
-              const discountRm = clampCartDiscountRm(requested);
-              nextCollected = { ...nextCollected, discountRm };
-              await prisma.cartBookingThread.update({
-                where: { id: latestThread.id },
-                data: {
-                  collected: preserveCartTestFlags(latestThread.collected, {
-                    ...nextCollected,
-                    discountRm,
-                  }) as Prisma.InputJsonValue,
-                },
-              });
-              resultText = `Closing discount of RM ${discountRm.toFixed(2)} saved. Cap is RM 100. Use this discounted total on checkout and the invoice.`;
-            }
           } else if (tool.name === "create_checkout_link") {
             const latest = await prisma.cartBookingThread.findUnique({ where: { id: latestThread.id } });
             const c = {
               ...nextCollected,
               ...(customerFacingCollected(latest?.collected ?? latestThread.collected) as Collected),
             };
-            const fulfilled = await fulfillCartBookingCheckout({
+            const quoted = await sendCartQuotationWithCheckout({
+              threadId: latestThread.id,
               phone,
               fromNumber: evt.toNumber,
+              previousCollected: latest?.collected ?? latestThread.collected,
               details: c,
+              replyToWaId: evt.waMessageId,
             });
-            resultText = fulfilled.ok ? fulfilled.reply : fulfilled.error;
+            resultText = quoted.checkoutUrl
+              ? "Quotation sent with a Proceed Booking button that opens Stripe Checkout."
+              : quoted.reply || "Could not create the Stripe payment link.";
           } else if (tool.name === "send_booking_flow") {
             if (!isCartBookingFlowConfigured()) {
               resultText =

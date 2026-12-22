@@ -185,10 +185,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true });
   }
 
-  if (event.type === "checkout.session.completed") {
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "checkout.session.async_payment_succeeded"
+  ) {
     const session = event.data.object as Stripe.Checkout.Session;
     if (session.metadata?.kind === "cart_booking") {
       await confirmCartBookingPayment(session);
+      return NextResponse.json({ received: true });
+    }
+    if (event.type !== "checkout.session.completed") {
       return NextResponse.json({ received: true });
     }
     const orderId = session.metadata?.orderId;

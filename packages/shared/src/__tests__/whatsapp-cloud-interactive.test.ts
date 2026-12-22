@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  buildWhatsAppCloudCtaUrlPayload,
   buildWhatsAppCloudFlowPayload,
   buildWhatsAppCloudImagePayload,
   buildWhatsAppCloudLocationRequestPayload,
+  buildWhatsAppCloudReplyButtonsPayload,
+  sendWhatsAppCloudCtaUrl,
   sendWhatsAppCloudFlow,
   sendWhatsAppCloudImage,
   sendWhatsAppCloudLocationRequest,
+  sendWhatsAppCloudReplyButtons,
 } from "../whatsapp-cloud";
 
 describe("WhatsApp interactive Flow and location request payloads", () => {
@@ -50,6 +54,84 @@ describe("WhatsApp interactive Flow and location request payloads", () => {
       image: {
         link: "https://celsiuscoffee.com/img/events-hero.jpg",
         caption: "Celsius mobile espresso bar",
+      },
+    });
+  });
+
+  it("passes prefill data on the Flow navigate payload", () => {
+    const payload = buildWhatsAppCloudFlowPayload({
+      to: "60123456789",
+      flowId: "1234567890",
+      body: "Tap Book Coffee Cart to update any detail.",
+      cta: "Book Coffee Cart",
+      screen: "DETAILS",
+      data: {
+        customer_name: "Aina Rahman",
+        event_date: "2026-12-27",
+        start_time: "14:00",
+        event_types: "wedding",
+        cup_size: "7oz",
+        estimated_cups: "200",
+      },
+    });
+    expect(payload).toMatchObject({
+      interactive: {
+        action: {
+          parameters: {
+            flow_action_payload: {
+              screen: "DETAILS",
+              data: {
+                customer_name: "Aina Rahman",
+                estimated_cups: "200",
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("builds a Proceed Booking cta_url button that opens Stripe Checkout", () => {
+    const payload = buildWhatsAppCloudCtaUrlPayload({
+      to: "60123456789",
+      body: "Quotation\n\nTap Proceed Booking to pay and lock the date.",
+      displayText: "Proceed Booking",
+      url: "https://checkout.stripe.com/c/pay/cs_test_123",
+    });
+    expect(payload).toMatchObject({
+      type: "interactive",
+      interactive: {
+        type: "cta_url",
+        action: {
+          name: "cta_url",
+          parameters: {
+            display_text: "Proceed Booking",
+            url: "https://checkout.stripe.com/c/pay/cs_test_123",
+          },
+        },
+      },
+    });
+    expect(String((payload.interactive as { action: { parameters: { display_text: string } } }).action.parameters.display_text).length).toBeLessThanOrEqual(20);
+  });
+
+  it("builds Adjust and Share Location reply buttons", () => {
+    const payload = buildWhatsAppCloudReplyButtonsPayload({
+      to: "60123456789",
+      body: "Tap Adjust to change any detail, or Share Location to drop the venue pin.",
+      buttons: [
+        { id: "cart_adjust", title: "Adjust" },
+        { id: "cart_share_location", title: "Share Location" },
+      ],
+    });
+    expect(payload).toMatchObject({
+      interactive: {
+        type: "button",
+        action: {
+          buttons: [
+            { type: "reply", reply: { id: "cart_adjust", title: "Adjust" } },
+            { type: "reply", reply: { id: "cart_share_location", title: "Share Location" } },
+          ],
+        },
       },
     });
   });
@@ -125,5 +207,34 @@ describe("WhatsApp interactive send helpers", () => {
     const body = JSON.parse(init.body);
     expect(body.interactive.type).toBe("location_request_message");
     expect(body.interactive.action.name).toBe("send_location");
+  });
+
+  it("POSTs the Proceed Booking cta_url payload to the Cloud API", async () => {
+    const result = await sendWhatsAppCloudCtaUrl("60123456789", {
+      body: "Quotation",
+      displayText: "Proceed Booking",
+      url: "https://checkout.stripe.com/test",
+    });
+    expect(result.ok).toBe(true);
+    const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
+    const body = JSON.parse(init.body);
+    expect(body.interactive.type).toBe("cta_url");
+    expect(body.interactive.action.parameters.display_text).toBe("Proceed Booking");
+    expect(body.interactive.action.parameters.url).toBe("https://checkout.stripe.com/test");
+  });
+
+  it("POSTs Adjust and Share Location reply buttons to the Cloud API", async () => {
+    const result = await sendWhatsAppCloudReplyButtons("60123456789", {
+      body: "Need to change anything?",
+      buttons: [
+        { id: "cart_adjust", title: "Adjust" },
+        { id: "cart_share_location", title: "Share Location" },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
+    const body = JSON.parse(init.body);
+    expect(body.interactive.type).toBe("button");
+    expect(body.interactive.action.buttons).toHaveLength(2);
   });
 });
