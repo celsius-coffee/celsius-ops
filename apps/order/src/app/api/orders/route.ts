@@ -15,11 +15,11 @@ import {
   channelForOrderType,
   type CartLine,
 } from "@/lib/loyalty/promotions";
-import { requireCustomerSession } from "@/lib/customer-jwt";
+import { readOrderHistorySession } from "@/lib/customer-jwt";
 import { attributeOrderToCampaign } from "@/lib/push/attribution";
 import { attributeOrderToPoster } from "@/lib/poster/attribution";
 import { getOutletSst } from "@/lib/outlet-sst";
-import { canonicalPhone } from "@/lib/phone";
+import { canonicalPhone, phoneVariants } from "@/lib/phone";
 
 // GET /api/orders?phone=+60123456789 — fetch orders by customer phone.
 // Hardened: returns the caller's full order history (totals, items,
@@ -31,12 +31,15 @@ export async function GET(request: NextRequest) {
   if (!rawPhone) return NextResponse.json({ error: "Missing phone" }, { status: 400 });
   const phone = canonicalPhone(rawPhone);
 
-  const guard = requireCustomerSession(request);
-  if (guard.error) return guard.error as unknown as NextResponse;
-  if (!guard.session) {
+  // Same identity rules as /api/loyalty/orders: a signature-valid token
+  // still identifies the customer after its 30-day exp, and the session
+  // phone is compared canonically. An exact raw-phone compare 403'd
+  // anyone whose JWT held "0…" while the query was "+60…".
+  const inspected = readOrderHistorySession(request);
+  if (!inspected) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   }
-  if (guard.session.phone !== phone) {
+  if (canonicalPhone(inspected.session.phone) !== phone) {
     return NextResponse.json({ error: "Session does not match phone" }, { status: 403 });
   }
 
@@ -44,7 +47,7 @@ export async function GET(request: NextRequest) {
   const { data, error } = await supabase
     .from("orders")
     .select("*, order_items(*)")
-    .eq("customer_phone", phone)
+    .in("customer_phone", phoneVariants(phone))
     .neq("status", "failed")
     .order("created_at", { ascending: false })
     .limit(30);
