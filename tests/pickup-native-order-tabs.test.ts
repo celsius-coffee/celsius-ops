@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { orderTab } from "./order-tabs";
+import { orderTab } from "../apps/pickup-native/lib/order-tabs";
 
 describe("orderTab", () => {
   it("keeps a pending order in progress even after the old 10-minute client timeout", () => {

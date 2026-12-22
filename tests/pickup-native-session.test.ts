@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { canonicalPhone, phoneFromSessionToken } from "./session";
+import { canonicalPhone, phoneFromSessionToken } from "../apps/pickup-native/lib/session";
 
 function tokenWithPhone(phone: string): string {
   const payload = Buffer.from(JSON.stringify({ phone, sub: "member-1", exp: 1 }), "utf8")
