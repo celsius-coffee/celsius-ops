@@ -13,6 +13,7 @@ import { handleStaffLoopReply } from "@/lib/hr/pt-loop/inbound";
 import { handleSupplierMessage } from "@/lib/inventory/agents/supplier-chat-agent";
 import { sendPendingPurchaseOrders } from "@/lib/inventory/procurement-po-send";
 import { captureSupplierDocument } from "@/lib/inventory/agents/invoice-capture";
+import { handlePromoOptOut } from "@/lib/loyalty/promo-opt-out";
 import { handleCartClosingInbound } from "@/lib/cart-closing/agent";
 import {
   findCartTestOperator,
@@ -234,6 +235,17 @@ export async function routeInboundWhatsAppMessage(opts: {
       mediaUrl,
     });
     fromStaff = staffRes.handled;
+  }
+
+  // A customer sending exactly "STOP" is leaving promotional SMS. Handled after
+  // the owner/staff flows (where "stop" can be an answer to something else) and
+  // before the supplier and cart agents, which would try to chat about it.
+  if (isNewInbound && !consumedByHrConfirm && !fromInternal && !consumedByLoop && !fromStaff && msg.type === "text") {
+    try {
+      if (await handlePromoOptOut(msg.from, body)) return;
+    } catch (err) {
+      console.error("[promo-opt-out] failed:", err);
+    }
   }
 
   let agentCapturedInvoice = false;
