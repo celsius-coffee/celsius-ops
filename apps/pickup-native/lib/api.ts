@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import * as Application from "expo-application";
 import { Platform } from "react-native";
 import { useApp } from "./store";
 
@@ -14,10 +15,16 @@ function readSessionToken(): string | null {
   }
 }
 
-// Pulled once at module load — Constants.expoConfig is stable for the
-// lifetime of the JS bundle. Server uses this with app_settings.min_app_
-// version + the X-App-Platform header to gate sub-min builds.
-const APP_VERSION  = Constants.expoConfig?.version ?? "1.0.0";
+// Native binary version, not the OTA manifest version. After an OTA,
+// expoConfig.version follows the JS bundle, so a 1.0.3 phone would
+// report 1.0.5 and slip past the server min_app_version gate. The
+// store binary is what the compulsory update is meant to replace.
+// expo-application is already in the 1.0.3 binary via expo-notifications.
+const APP_VERSION  =
+  (typeof Application.nativeApplicationVersion === "string" &&
+    Application.nativeApplicationVersion.trim()) ||
+  Constants.expoConfig?.version ||
+  "1.0.0";
 const APP_PLATFORM = Platform.OS; // "ios" | "android"
 
 export function buildHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -47,6 +54,9 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
+    if (res.status === 426) {
+      throw new Error("Please update Celsius Coffee from the store to continue.");
+    }
     throw new Error(`${res.status} ${path} — ${text || res.statusText}`);
   }
   return res.json();

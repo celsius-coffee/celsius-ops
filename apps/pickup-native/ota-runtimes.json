@@ -34,7 +34,13 @@
     "AFTER the 1.0.4 build is submitted, add ITS runtime here (read the real",
     "value from the EAS build page rather than trusting the hashes above, which",
     "were computed from a pre-build tree). From then on the 1.0.4 fleet keeps",
-    "receiving OTAs even after a later bump moves the fingerprint again."
+    "receiving OTAs even after a later bump moves the fingerprint again.",
+    "",
+    "UPDATE (2026-12-22): 1.0.4 was never submitted. App Store / Play still",
+    "serve 1.0.3. This PR bumps to 1.0.5 / iOS 14 / Android 12 so a new store",
+    "binary can embed the Orders-tab fix. No fingerprint fleet exists yet, so",
+    "nothing is stranded by the bump. Keep 1.0.3. AFTER the 1.0.5 build is",
+    "cut, add ITS runtime.version from the EAS build page — do not guess it."
   ],
   "extraRuntimes": [
     "1.0.3"
