@@ -11,6 +11,12 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **Staff app phase 2: Today by the moment + Shift done** (owner chose "Put it live,
+  then start phase 2" after #1298 merged). Branch `claude/staff-today-by-moment`. Today's clock card
+  is now a shift card that changes with the moment (before / on / after / off; 5 AM day turn);
+  clock-out lands on `/shift-done`. New `/api/hr/today` (own rows only, no pay). Details in
+  `docs/design/staff-app-structure.md` §4b. The "staff" Vercel project still does not auto-deploy
+  from main since the repo move: deploy by hand or reconnect its Git. Not yet tried on a phone.
 - 2026-12-18 — **Staff app "seamless like Gosamē", phase 1** (owner: "improve the crew app make
   it seamless like the ones we have in gosame"; branch `claude/staff-app-seamless-signin`, draft PR).
   Crew 30-day "This is my phone" sign-in (STAFF only; `@celsius/auth` `createSession(user, { maxAge })`,
