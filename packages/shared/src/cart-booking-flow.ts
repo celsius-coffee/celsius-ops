@@ -23,8 +23,7 @@ export const CART_BOOKING_FLOW_SCREEN = "DETAILS";
 export const CART_BOOKING_FLOW_VERSION = "7.3";
 export const CART_FLOW_CUP_QUANTITIES = [50, 80, 100, 150, 200, 250, 300, 400, 500] as const;
 
-export const CART_BOOKING_FLOW_MESSAGE_BODY =
-  "Tap Get quotation to share the date, cup count, and event type.";
+export const CART_BOOKING_FLOW_MESSAGE_BODY = "Hi! Thank you for your interest in Celsius Coffee Cart.";
 
 export const CART_LOCATION_REQUEST_BODY =
   "Please share the event venue. Tap Send location to drop a pin, or type the full venue address here.";
@@ -44,6 +43,7 @@ export interface CartFlowPrefillData {
   customer_name: string;
   event_date: string;
   start_time: string;
+  venue_address: string;
   event_types: string;
   cup_size: string;
   estimated_cups: string;
@@ -65,6 +65,10 @@ export const CART_BOOKING_FLOW_JSON = {
         customer_name: {
           type: "string",
           __example__: ""
+        },
+        venue_address: {
+          type: "string",
+          __example__: ""
         }
       },
       layout: {
@@ -76,7 +80,7 @@ export const CART_BOOKING_FLOW_JSON = {
           },
           {
             type: "TextBody",
-            text: "Name, event date, and start time."
+            text: "Name, event date, start time, and venue."
           },
           {
             type: "TextInput",
@@ -202,6 +206,17 @@ export const CART_BOOKING_FLOW_JSON = {
             ]
           },
           {
+            type: "TextInput",
+            name: "venue_address",
+            label: "Venue",
+            required: true,
+            "input-type": "text",
+            "helper-text": "Venue name and full address",
+            "min-chars": 8,
+            "max-chars": 80,
+            "init-value": "${data.venue_address}"
+          },
+          {
             type: "Footer",
             label: "Continue",
             "on-click-action": {
@@ -273,13 +288,11 @@ export const CART_BOOKING_FLOW_JSON = {
             "data-source": [
               {
                 id: "7oz",
-                title: "7 oz",
-                description: "RM 7.90 / 6.90 / 5.90 per cup"
+                title: "7 oz"
               },
               {
                 id: "13oz",
-                title: "13 oz",
-                description: "RM 11.80 per cup"
+                title: "13 oz"
               }
             ]
           },
@@ -336,6 +349,7 @@ export const CART_BOOKING_FLOW_JSON = {
                 customer_name: "${screen.DETAILS.form.customer_name}",
                 event_date: "${screen.DETAILS.form.event_date}",
                 start_time: "${screen.DETAILS.form.start_time}",
+                venue_address: "${screen.DETAILS.form.venue_address}",
                 event_types: "${form.event_types}",
                 cup_size: "${form.cup_size}",
                 estimated_cups: "${form.estimated_cups}"
@@ -654,16 +668,24 @@ export function buildCartFlowPrefillData(collected: {
   eventDate?: string | null;
   eventTime?: string | null;
   startTime?: string | null;
+  location?: string | null;
   eventTypeId?: string | null;
   packageNotes?: string | null;
   cupSize?: string | null;
   cups?: number | null;
 }): CartFlowPrefillData {
   const eventTypeFromNotes = collected.packageNotes?.match(/Event:\s*([^.]+)/i)?.[1] ?? "";
+  const venueLine = cartVenueIsPending(collected.location)
+    ? ""
+    : String(collected.location ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .find((line) => line && !/^Pin:/i.test(line) && !/^https?:\/\//i.test(line)) || "";
   return {
     customer_name: collected.customerName?.trim() || "",
     event_date: collected.eventDate?.trim() || "",
     start_time: collected.startTime?.trim() || cartStartTimeIdFromEventTime(collected.eventTime),
+    venue_address: venueLine.slice(0, 80),
     event_types: collected.eventTypeId?.trim() || cartFlowEventTypeId(eventTypeFromNotes),
     cup_size: collected.cupSize === "13oz" || collected.cupSize === "7oz" ? collected.cupSize : "",
     estimated_cups: cartFlowCupsId(collected.cups),
@@ -838,15 +860,12 @@ export function cartFlowSummary(
   const size = details.cupSize === "13oz" ? "13 oz" : "7 oz";
   const eventType = cartQuotationEventType(details);
   const venue = cartQuotationVenueLine(details.location);
+  const detailBits = [`${details.cups} cups`, size, eventType].filter(Boolean);
   const lines = [
     details.customerName ? `Thanks ${details.customerName}.` : "Thanks.",
-    "",
-    "Quotation",
-    "",
-    `${details.eventDate}, ${details.eventTime}.`,
-    `${details.cups} cups, ${size}.`,
+    `${details.eventDate}, ${details.eventTime}`,
+    detailBits.join(", "),
   ];
-  if (eventType) lines.push(eventType);
   if (venue) lines.push(venue);
   const minimumApplied =
     plan?.quote.minimumPackageApplied === true ||
@@ -855,21 +874,15 @@ export function cartFlowSummary(
       Number(details.cups) >= CART_MIN_PACKAGE_CUPS);
   if (minimumApplied) lines.push(CART_MIN_PACKAGE_NOTE);
   if (plan) {
-    lines.push(
-      "",
-      `RM ${plan.quote.perCupRm.toFixed(2)} / cup`,
-      `Drinks RM ${plan.quote.drinksRm.toFixed(2)}`,
-      `Event setup RM ${plan.quote.eventChargeRm.toFixed(2)}`,
-    );
+    lines.push(`RM ${plan.quote.perCupRm.toFixed(2)}/cup + RM ${plan.quote.eventChargeRm.toFixed(2)} setup`);
     if (plan.quote.brandingRm > 0) {
-      lines.push(`Custom branding RM ${plan.quote.brandingRm.toFixed(2)}`);
+      lines.push(`Branding RM ${plan.quote.brandingRm.toFixed(2)}`);
     }
     lines.push(`Total RM ${plan.totalRm.toFixed(2)}`);
-    lines.push("");
     if (plan.mode === "deposit") {
-      lines.push("RM 100 deposit locks the date today.");
+      lines.push("RM 100 deposit locks the date.");
     } else {
-      lines.push("Full payment is required because the event is within 7 days.");
+      lines.push("Full payment is due now.");
     }
   }
   return stripCartWhatsAppCopy(lines.join("\n"));
