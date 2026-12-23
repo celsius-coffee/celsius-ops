@@ -10,7 +10,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { CART_QUOTATION_PAYMENT_TERMS } from "./cart-booking-copy";
-import { CART_PAYMENT_TERMS, type CartPaymentMode } from "./cart-booking-pricing";
+import { CART_OAT_MILK_RM_PER_CUP, CART_PAYMENT_TERMS, type CartPaymentMode } from "./cart-booking-pricing";
 
 export type CartInvoiceKind = "quotation" | "deposit_receipt" | "paid_invoice";
 
@@ -29,6 +29,8 @@ export interface CartInvoiceInput {
   drinksRm: number;
   eventChargeRm: number;
   brandingRm?: number;
+  oatMilkCups?: number;
+  oatMilkRm?: number;
   discountRm?: number;
   totalRm: number;
   amountDueNowRm: number;
@@ -225,6 +227,12 @@ export async function buildCartInvoicePdf(input: CartInvoiceInput): Promise<Uint
   ];
   if ((input.brandingRm ?? 0) > 0) {
     rows.push(["Custom cart and cup branding", money(input.brandingRm ?? 0)]);
+  }
+  if ((input.oatMilkRm ?? 0) > 0) {
+    rows.push([
+      `Oat milk, ${input.oatMilkCups} cups at ${money(CART_OAT_MILK_RM_PER_CUP)}/cup`,
+      money(input.oatMilkRm ?? 0),
+    ]);
   }
   if ((input.discountRm ?? 0) > 0) {
     rows.push(["Closing discount", `-${money(input.discountRm ?? 0)}`]);

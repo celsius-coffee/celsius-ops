@@ -5,6 +5,7 @@
 
 import {
   CART_MIN_PACKAGE_NOTE,
+  cartOatMilkLine,
   parseCartEventDate,
   type CartPaymentPlan,
   type CartQuote,
@@ -110,6 +111,7 @@ export function buildCartShortQuoteBody(opts: {
     ...(opts.quote.minimumPackageApplied ? [CART_MIN_PACKAGE_NOTE] : []),
     `Event charge RM ${formatCartRm(opts.quote.eventChargeRm)}`,
     ...(opts.quote.brandingRm > 0 ? [`Custom cart and cup branding RM ${formatCartRm(opts.quote.brandingRm)}`] : []),
+    ...(opts.quote.oatMilkRm > 0 ? [cartOatMilkLine(opts.quote)] : []),
     `Total RM ${formatCartRm(totalRm)}`,
     "Please review the quotation.",
   ];
@@ -318,9 +320,14 @@ export const CART_ALREADY_PAID_REPLY = stripCartWhatsAppCopy(
 
 export const CART_SUPPORT_EMAIL = "barista@celsiuscoffee.com";
 
+/** Added to the payment message while the customer has not chosen their drinks. */
+export const CART_CHOOSE_DRINKS_LINE =
+  "You have not chosen your drinks yet. Reply here with your choices when you are ready.";
+
 export function cartDepositPaidMessage(opts: {
   remainingRm: number;
   eventDate?: string | null;
+  drinksChosen?: boolean;
 }): string {
   const dateBit = opts.eventDate ? ` on ${formatCartCustomerDate(opts.eventDate)}` : "";
   return stripCartWhatsAppCopy(
@@ -329,6 +336,7 @@ export function cartDepositPaidMessage(opts: {
       "",
       `The remaining balance of RM ${formatCartRm(opts.remainingRm)} is due 1 week before the event${dateBit}.`,
       "",
+      ...(opts.drinksChosen === false ? [CART_CHOOSE_DRINKS_LINE, ""] : []),
       "Your deposit receipt is below.",
     ].join("\n"),
   );
@@ -337,6 +345,7 @@ export function cartDepositPaidMessage(opts: {
 export function cartPaidInFullMessage(opts: {
   eventDate?: string | null;
   eventTime?: string | null;
+  drinksChosen?: boolean;
 }): string {
   const when = [opts.eventDate ? formatCartCustomerDate(opts.eventDate) : "", opts.eventTime]
     .filter(Boolean)
@@ -347,6 +356,7 @@ export function cartPaidInFullMessage(opts: {
       "",
       when ? `We will see you on ${when}.` : "We will see you at the event.",
       "",
+      ...(opts.drinksChosen === false ? [CART_CHOOSE_DRINKS_LINE, ""] : []),
       "The paid invoice is attached.",
     ].join("\n"),
   );

@@ -784,4 +784,18 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     expect(sent.error).toMatch(/not configured/i);
     expect(flowSend).not.toHaveBeenCalled();
   });
+
+  it("keeps the drinks and oat milk when Adjust is submitted with the menu blank", async () => {
+    await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: { packageNotes: "Event: Nikah. Drinks: Latte, Matcha. Oat milk: 150 cups." },
+      responseJson: { ...FLOW_SUBMIT, estimated_cups: "100", drinks: [] },
+    });
+    // 150 oat milk cups cannot fit in 100 cups, so the notes follow the charge.
+    expect(checkout.mock.calls[0]?.[0].packageNotes).toBe("Event: Wedding. Drinks: Latte, Matcha. Oat milk: 100 cups.");
+    expect(buttonSend.mock.calls[0]?.[1].body).toContain("Oat milk, 100 cups at RM 1.00/cup = RM 100.00");
+    expect(buttonSend.mock.calls[0]?.[1].body).toContain("Total RM 1190.00");
+  });
 });

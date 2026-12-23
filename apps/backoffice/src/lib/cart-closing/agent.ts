@@ -12,6 +12,7 @@ import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
   CART_ALREADY_PAID_REPLY,
+  CART_FLOW_DRINK_OPTIONS,
   buildCartPayCtaBody,
   cartBookingBlocksNewQuote,
   cartStartTimeIdFromEventTime,
@@ -25,6 +26,8 @@ import {
   parseCartQuoteEdit,
   planCartPayment,
   quoteCartBooking,
+  cartOatMilkCupsFromNotes,
+  withCartMenuNotes,
   sendWhatsAppCloudText,
   stripCartWhatsAppCopy,
   type CartCupSize,
@@ -58,6 +61,7 @@ import {
   type CollectedCartDetails,
 } from "./flow-inbound";
 import { sendCartFirstEnquiry } from "./first-reply";
+import { saveCartMenu } from "./menu";
 import { claimCartCollectedFlag, claimCartInboundMessage } from "./claim-flag";
 import { cartClosingStep, cartClosingStepLabel, type CartClosingStep } from "./step";
 
@@ -459,6 +463,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             cups: { type: "number" },
             eventDate: { type: "string" },
             branding: { type: "boolean" },
+            oatMilkCups: { type: "number", description: "Cups made with oat milk" },
           },
           required: ["cupSize", "cups"],
         },
@@ -497,12 +502,29 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       {
         name: "update_quote",
         description:
-          "Change cup count or cup size from a clear customer request, then send a fresh approved quotation. Prices stay locked.",
+          "Change cup count, cup size or the number of oat milk cups from a clear customer request, then send a fresh approved quotation. Prices stay locked.",
         input_schema: {
           type: "object",
           properties: {
             cups: { type: "number" },
             cupSize: { type: "string", enum: ["7oz", "13oz"] },
+            oatMilkCups: { type: "number", description: "How many of the cups use oat milk. 0 removes it." },
+          },
+        },
+      },
+      {
+        name: "save_menu",
+        description:
+          "Save the drinks and the number of oat milk cups the customer chose in chat. Works at every step, also after the deposit. Oat milk is +RM 1 per oat milk cup, so pass oatMilkCups only when they gave a clear number.",
+        input_schema: {
+          type: "object",
+          properties: {
+            drinks: {
+              type: "array",
+              description: "The full list of drinks they want, replacing any earlier choice.",
+              items: { type: "string", enum: CART_FLOW_DRINK_OPTIONS.map((d) => d.title) },
+            },
+            oatMilkCups: { type: "number", description: "Total cups made with oat milk. 0 removes it." },
           },
         },
       },
@@ -594,12 +616,16 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               (typeof input.eventDate === "string" && input.eventDate) || nextCollected.eventDate;
             const eventDate = parseCartEventDate(eventDateRaw);
             const branding = input.branding === true || nextCollected.branding === true;
+            const oatMilkCups =
+              typeof input.oatMilkCups === "number"
+                ? input.oatMilkCups
+                : cartOatMilkCupsFromNotes(nextCollected.packageNotes);
             if (!Number.isFinite(estimated) || estimated < 1) {
               resultText = "Cup count must be at least 1.";
             } else {
-              const quote = quoteCartBooking(cupSize, estimated, branding);
+              const quote = quoteCartBooking(cupSize, estimated, branding, oatMilkCups);
               resultText = eventDate
-                ? formatCartQuote(quote, planCartPayment(cupSize, estimated, eventDate, new Date(), 0, branding))
+                ? formatCartQuote(quote, planCartPayment(cupSize, estimated, eventDate, new Date(), 0, branding, oatMilkCups))
                 : formatCartQuote(quote);
             }
           } else if (tool.name === "send_greeting") {
@@ -667,7 +693,14 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
             }
           } else if (tool.name === "update_quote") {
             const edit = parseCartQuoteEdit(text);
-            const cups = typeof input.cups === "number" ? input.cups : edit?.cups;
+            const oatMilkCups = typeof input.oatMilkCups === "number" ? Math.max(0, input.oatMilkCups) : null;
+            // "50 cups oat milk" is not a change to the cup count.
+            const cups =
+              typeof input.cups === "number"
+                ? input.cups
+                : oatMilkCups != null
+                  ? nextCollected.requestedCups ?? nextCollected.cups
+                  : edit?.cups;
             const cupSize =
               input.cupSize === "13oz" || input.cupSize === "7oz"
                 ? (input.cupSize as CartCupSize)
@@ -685,6 +718,9 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                   cups,
                   requestedCups: cups,
                   cupSize,
+                  ...(oatMilkCups != null
+                    ? { packageNotes: withCartMenuNotes(nextCollected.packageNotes, { oatMilkCups }) }
+                    : {}),
                   discountRm: 0,
                 },
                 replyToWaId: evt.waMessageId,
@@ -693,6 +729,32 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               resultText = quoted.reply
                 ? `Not sent. Tell the customer: ${quoted.reply}`
                 : `Fresh approved quotation sent. Prices were recalculated by the system. ${ALREADY_SENT_NOTE}`;
+            }
+          } else if (tool.name === "save_menu") {
+            const saved = await saveCartMenu({
+              threadId: claimedThread.id,
+              phone,
+              collected: nextCollected,
+              previousCollected: latest?.collected ?? claimedThread.collected,
+              drinks: input.drinks,
+              oatMilkCups: input.oatMilkCups,
+            });
+            resultText = saved.text;
+            if (saved.handoffReason) handoffReason = saved.handoffReason;
+            if (saved.packageNotes) nextCollected.packageNotes = saved.packageNotes;
+            if (saved.requote) {
+              const quoted = await sendCartQuotationWithCheckout({
+                threadId: claimedThread.id,
+                phone,
+                fromNumber: evt.toNumber,
+                previousCollected: latest?.collected ?? claimedThread.collected,
+                details: nextCollected,
+                replyToWaId: evt.waMessageId,
+              });
+              if (!quoted.reply) sentApprovedStep = true;
+              resultText = quoted.reply
+                ? `Saved, but not sent. Tell the customer: ${quoted.reply}`
+                : `Saved, and a fresh approved quotation with the new total was sent. ${ALREADY_SENT_NOTE}`;
             }
           } else if (tool.name === "send_payment_step") {
             if (cartBookingBlocksNewQuote(bookingStatus)) {

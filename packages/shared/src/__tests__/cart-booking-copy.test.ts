@@ -195,6 +195,8 @@ describe("cart WhatsApp copy", () => {
         "Your deposit receipt is below.",
       ].join("\n"),
     );
+    expect(cartDepositPaidMessage({ remainingRm: 1290, drinksChosen: false })).toContain("You have not chosen your drinks yet.");
+    expect(cartDepositPaidMessage({ remainingRm: 1290, drinksChosen: true })).not.toContain("drinks");
     expect(isCartTypedQuestion("Boleh murah lagi ke")).toBe(true);
     expect(isCartDiscountRequest("Boleh murah lagi ke")).toBe(true);
   });

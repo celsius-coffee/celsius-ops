@@ -17,6 +17,8 @@ import {
   planCartPayment,
   resolveCartQuoteCups,
   withCartBrandingNotes,
+  withCartMenuNotes,
+  cartOatMilkLine,
   type CartBookingDetails,
   type CartCupSize,
   type CartPaymentPlan,
@@ -60,7 +62,10 @@ export const CART_BOOKING_FLOW_JSON = {
     DETAILS: [
       "CUPS"
     ],
-    CUPS: []
+    CUPS: [
+      "MENU"
+    ],
+    MENU: []
   },
   screens: [
     {
@@ -253,8 +258,6 @@ export const CART_BOOKING_FLOW_JSON = {
     {
       id: "CUPS",
       title: "Cups and event",
-      terminal: true,
-      success: true,
       data: {},
       layout: {
         type: "SingleColumnLayout",
@@ -265,7 +268,7 @@ export const CART_BOOKING_FLOW_JSON = {
           },
           {
             type: "TextBody",
-            text: "Pick the event type, cup size, then how many cups. We will send the quotation next."
+            text: "Pick the event type, cup size, then how many cups."
           },
           {
             type: "Dropdown",
@@ -361,6 +364,119 @@ export const CART_BOOKING_FLOW_JSON = {
           },
           {
             type: "Footer",
+            label: "Continue",
+            "on-click-action": {
+              name: "navigate",
+              next: {
+                type: "screen",
+                name: "MENU"
+              },
+              payload: {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      id: "MENU",
+      title: "Drinks menu",
+      terminal: true,
+      success: true,
+      data: {},
+      layout: {
+        type: "SingleColumnLayout",
+        children: [
+          {
+            type: "TextHeading",
+            text: "Drinks menu"
+          },
+          {
+            type: "TextBody",
+            text: "Pick your drinks now, or leave this blank and tell us later in the chat. We will send the quotation next."
+          },
+          {
+            type: "CheckboxGroup",
+            name: "drinks",
+            label: "Drinks",
+            required: false,
+            "data-source": [
+              {
+                id: "black",
+                title: "Black"
+              },
+              {
+                id: "latte",
+                title: "Latte"
+              },
+              {
+                id: "caramel_latte",
+                title: "Caramel Latte"
+              },
+              {
+                id: "hazelnut_latte",
+                title: "Hazelnut Latte"
+              },
+              {
+                id: "matcha",
+                title: "Matcha"
+              },
+              {
+                id: "chocolate",
+                title: "Chocolate"
+              }
+            ]
+          },
+          {
+            type: "Dropdown",
+            name: "oat_milk_cups",
+            label: "Oat milk cups",
+            required: false,
+            "helper-text": "How many of your cups need oat milk",
+            "data-source": [
+              {
+                id: "0",
+                title: "No oat milk"
+              },
+              {
+                id: "10",
+                title: "10 cups"
+              },
+              {
+                id: "20",
+                title: "20 cups"
+              },
+              {
+                id: "30",
+                title: "30 cups"
+              },
+              {
+                id: "50",
+                title: "50 cups"
+              },
+              {
+                id: "80",
+                title: "80 cups"
+              },
+              {
+                id: "100",
+                title: "100 cups"
+              },
+              {
+                id: "150",
+                title: "150 cups"
+              },
+              {
+                id: "200",
+                title: "200 cups"
+              },
+              {
+                id: "all",
+                title: "All cups"
+              }
+            ]
+          },
+          {
+            type: "Footer",
             label: "Get quotation",
             "on-click-action": {
               name: "complete",
@@ -369,9 +485,11 @@ export const CART_BOOKING_FLOW_JSON = {
                 event_date: "${screen.DETAILS.form.event_date}",
                 start_time: "${screen.DETAILS.form.start_time}",
                 venue_address: "${screen.DETAILS.form.venue_address}",
-                event_types: "${form.event_types}",
-                cup_size: "${form.cup_size}",
-                estimated_cups: "${form.estimated_cups}"
+                event_types: "${screen.CUPS.form.event_types}",
+                cup_size: "${screen.CUPS.form.cup_size}",
+                estimated_cups: "${screen.CUPS.form.estimated_cups}",
+                drinks: "${form.drinks}",
+                oat_milk_cups: "${form.oat_milk_cups}"
               }
             }
           }
@@ -482,7 +600,6 @@ export const CART_FLOW_DRINK_OPTIONS = [
   { id: "hazelnut_latte", title: "Hazelnut Latte" },
   { id: "matcha", title: "Matcha" },
   { id: "chocolate", title: "Chocolate" },
-  { id: "oat_milk", title: "Oat Milk" },
 ] as const;
 
 const DRINK_TITLE_BY_ID = Object.fromEntries(CART_FLOW_DRINK_OPTIONS.map((d) => [d.id, d.title]));
@@ -504,12 +621,12 @@ export function parseCartFlowDrinks(raw: unknown): string[] {
   return titles;
 }
 
-export function formatCartDrinkNotes(drinks: string[], notes: string): string {
-  const drinkLine = drinks.length ? `Drinks: ${drinks.join(", ")}` : "";
-  const extra = notes.trim();
-  if (drinkLine && extra && extra.toLowerCase() !== "none") return `${drinkLine}. ${extra}`;
-  if (drinkLine) return drinkLine;
-  return extra || "none";
+/** Oat milk cups from the form: a number, "all", or 0. Null when left blank or not asked. */
+export function parseCartFlowOatMilkCups(raw: unknown, billedCups: number): number | null {
+  const text = asTrimmedString(raw).toLowerCase();
+  if (!text) return null;
+  const n = text === "all" ? billedCups : Math.round(Number(text));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, billedCups) : 0;
 }
 
 export function parseRequestedCartCups(raw: unknown): number | null {
@@ -723,6 +840,10 @@ export interface ParsedCartBookingFlow {
   venueKnown: boolean;
   startTime: string;
   eventTypeId: string;
+  /** Empty when the customer will choose later, or an older form did not ask. */
+  drinks: string[];
+  /** Null when left blank. */
+  oatMilkCups: number | null;
   ignoredClientTotals: Record<string, unknown>;
 }
 
@@ -779,13 +900,13 @@ export function parseCartBookingFlowResponse(
   );
   const notesRaw = asTrimmedString(raw.notes ?? raw.package_notes ?? raw.packageNotes);
   const branding = parseCartBrandingFlag(raw.branding ?? raw.custom_branding ?? raw.brandingAddon);
-  const drinkNotes = formatCartDrinkNotes(drinks, notesRaw);
-  const typedNotes = eventType
-    ? drinkNotes && drinkNotes.toLowerCase() !== "none"
-      ? `Event: ${eventType}. ${drinkNotes}`
-      : `Event: ${eventType}.`
-    : drinkNotes;
-  const packageNotes = withCartBrandingNotes(typedNotes, branding);
+  const typedNotes = [eventType ? `Event: ${eventType}.` : "", notesRaw].filter(Boolean).join(" ");
+  const oatMilkCups = cups == null ? null : parseCartFlowOatMilkCups(raw.oat_milk_cups, cups);
+  const menuAsked = "drinks" in raw || "oat_milk_cups" in raw;
+  const brandedNotes = withCartBrandingNotes(typedNotes, branding);
+  const packageNotes = menuAsked
+    ? withCartMenuNotes(brandedNotes, { drinks, oatMilkCups: oatMilkCups ?? 0 })
+    : brandedNotes;
 
   if (!customerName) throw new Error("Flow is missing the customer name.");
   if (!eventDate) throw new Error("Flow event date must be a real calendar date.");
@@ -807,7 +928,7 @@ export function parseCartBookingFlowResponse(
 
   let plan: CartPaymentPlan | null = null;
   try {
-    plan = planCartPayment(cupSize, requestedCups, eventDate, now, 0, branding);
+    plan = planCartPayment(cupSize, requestedCups, eventDate, now, 0, branding, oatMilkCups ?? 0);
     details.cups = plan.quote.cups;
   } catch {
     plan = null;
@@ -819,6 +940,8 @@ export function parseCartBookingFlowResponse(
     venueKnown: !!venue,
     startTime: /^\d{1,2}:\d{2}$/.test(startTime) ? startTime.padStart(5, "0") : cartStartTimeIdFromEventTime(startTime),
     eventTypeId,
+    drinks,
+    oatMilkCups,
     ignoredClientTotals,
   };
 }
@@ -903,6 +1026,7 @@ export function cartFlowSummary(
     if (plan.quote.brandingRm > 0) {
       lines.push(`Branding RM ${plan.quote.brandingRm.toFixed(2)}`);
     }
+    if (plan.quote.oatMilkRm > 0) lines.push(cartOatMilkLine(plan.quote));
     lines.push(`Total RM ${plan.totalRm.toFixed(2)}`);
     if (plan.mode === "deposit") {
       lines.push("RM 100 deposit locks the date.");

@@ -11,7 +11,19 @@ current month.
 
 ## Verified facts
 
-- 2026-12-23 — **Cart closing agent hardening, stacked on #1331 (not merged).**
+- 2026-12-23 — **Cart Flow drinks menu and oat milk (PR open, not merged).**
+  Owner rules: 6 drinks at one price per cup size; oat milk is +RM 1 per oat
+  milk cup; choosing the menu is optional in the form and can be done later in
+  chat. Flow has a third screen `MENU` (needs a WhatsApp Manager publish).
+  Drinks and oat milk cups live in `packageNotes` ("Drinks: ... . Oat milk: 50
+  cups."), and every price call reads the count from there (no migration), so a
+  new `planCartPayment` caller must pass `cartOatMilkCupsFromNotes(notes)`.
+  `save_menu` (`cart-closing/menu.ts`): oat milk before payment re-quotes;
+  after the deposit it raises `totalRm` and so the balance; once a balance
+  link exists the total is frozen and a person is asked. Merge the code before
+  the form is published.
+
+- 2026-12-23 — **Cart closing agent hardening: #1332 merged (8617755), includes #1331, live.**
   Found by reading #1331: Stripe links die after 24 h, so Proceed or Pay on an
   older quote opened a dead link (now replaced after 23 h, or when the deposit
   rule has turned into full payment); a re-quote whose checkout failed kept the
@@ -26,7 +38,7 @@ current month.
   (no migration). Resume: `/test` on WhatsApp after deploy; the model's own
   replies have only been tested with a stub.
 
-- 2026-12-23 — **Cart WhatsApp closing is one agent (PR #1331, not merged).**
+- 2026-12-23 — **Cart WhatsApp closing is one agent (#1331, shipped in #1332).**
   Every typed message goes to the closing agent. It knows the step
   (greeting, form, quote sent, T&C sent, deposit paid), answers, and
   brings the customer back to Proceed or Pay. Approved mockup messages

@@ -14,6 +14,9 @@ import {
   parseCartEventDate,
   planCartPayment,
   quoteCartBooking,
+  cartDrinksFromNotes,
+  cartOatMilkCupsFromNotes,
+  withCartMenuNotes,
   rmToSen,
   recommendCartPackageCups,
   sevenOzRate,
@@ -399,5 +402,34 @@ describe("complete event details", () => {
         packageNotes: "none",
       }),
     ).toEqual([]);
+  });
+});
+
+describe("oat milk at RM 1 per oat milk cup", () => {
+  it("adds only the oat milk cups to the total and leaves the deposit at RM 100", () => {
+    const plan = planCartPayment("7oz", 200, "2026-12-27", NOW_MYT_DEC20, 0, false, 50);
+    expect(plan.quote.oatMilkRm).toBe(50);
+    expect(plan.totalRm).toBe(1730);
+    expect(plan.amountDueNowRm).toBe(100);
+    expect(plan.remainingBalanceRm).toBe(1630);
+    expect(formatCartQuote(plan.quote, plan)).toContain("Oat milk, 50 cups at RM 1.00/cup = RM 50.00");
+  });
+
+  it("charges it in full payment and in the balance checkout", () => {
+    const base = { cupSize: "7oz" as const, cups: 200, oatMilkCups: 50, now: NOW_MYT_DEC20 };
+    expect(expectedCartCheckout({ ...base, eventDate: "2026-12-22" }).unitAmountSen).toBe(173000);
+    const balance = { ...base, eventDate: "2026-12-27", kind: "balance" as const, amountPaidRm: 100 };
+    expect(expectedCartCheckout({ ...balance, totalRm: 1730 }).unitAmountSen).toBe(163000);
+    expect(() => expectedCartCheckout({ ...balance, oatMilkCups: 0, totalRm: 1730 })).toThrow(/locked pricing/);
+  });
+
+  it("keeps the menu in the notes without losing the event or branding", () => {
+    const notes = withCartMenuNotes("Custom cart and cup branding. Event: Nikah.", { drinks: ["Latte", "Matcha"], oatMilkCups: 50 });
+    expect(notes).toBe("Custom cart and cup branding. Event: Nikah. Drinks: Latte, Matcha. Oat milk: 50 cups.");
+    expect(cartDrinksFromNotes(notes)).toEqual(["Latte", "Matcha"]);
+    expect(cartOatMilkCupsFromNotes(notes)).toBe(50);
+    expect(withCartMenuNotes(notes, { oatMilkCups: 0 })).toBe("Custom cart and cup branding. Event: Nikah. Drinks: Latte, Matcha.");
+    expect(withCartMenuNotes(notes, { drinks: [] })).toContain("Drinks: to be confirmed. Oat milk: 50 cups.");
+    expect(withCartMenuNotes("none", {})).toBe("none");
   });
 });
