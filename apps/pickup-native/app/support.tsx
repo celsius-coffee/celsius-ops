@@ -99,7 +99,7 @@ export default function Support() {
           </FAQ>
 
           <FAQ q="Stop promotional SMS">
-            Reply STOP to any promotional message. Transactional messages like OTP codes will continue. You can also opt out by emailing us.
+            Send STOP to us on WhatsApp, in the chat that sends your login code. Transactional messages like OTP codes will continue. You can also opt out by emailing us.
           </FAQ>
 
           <FAQ q="How do I delete my account?" onPress={() => router.push("/account-delete")}>
