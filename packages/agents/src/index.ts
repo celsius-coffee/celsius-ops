@@ -32,3 +32,4 @@ export * as forecaster from "./forecaster";
 export * as buyer from "./buyer";
 export * as stockController from "./stock-controller";
 export * as payables from "./payables";
+export * as roster from "./roster";

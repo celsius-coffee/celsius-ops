@@ -13,6 +13,7 @@ import type { ForecastSales } from "./forecaster/load";
 import { BUYER_JOBS } from "./buyer/jobs";
 import { STOCK_JOBS } from "./stock-controller/jobs";
 import { PAYABLES_JOBS } from "./payables/jobs";
+import { ROSTER_JOBS } from "./roster/jobs";
 import type { StockReads } from "./stock-controller/load";
 
 /**
@@ -22,7 +23,7 @@ import type { StockReads } from "./stock-controller/load";
  */
 export type AgentsCtx = { db: PrismaClient; born?: Record<string, AgentLevel>; names?: Record<string, string>; sales?: ForecastSales; stock?: StockReads };
 
-export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB, ...BUYER_JOBS, ...STOCK_JOBS, ...PAYABLES_JOBS];
+export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB, ...BUYER_JOBS, ...STOCK_JOBS, ...PAYABLES_JOBS, ...ROSTER_JOBS];
 
 /**
  * The jobs due now (Malaysian time). The runner wakes every 10 minutes: an

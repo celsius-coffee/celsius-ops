@@ -44,12 +44,11 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/stock-controller/`, birth kit `docs
 - S5 Use first, daily 8 AM. Ceiling L3.
 
 ## 3. Roster (scheduling and time)
-| Job | Today | Ceiling |
-|---|---|---|
-| R1 Draft the roster against forecast and labour budget | `hr_schedule_generator` | L2 |
-| R2 Close forgotten clock-outs | `hr_attendance_auto_close` | L3 |
-| R3 Monday labour against plan | `labour_variance` | L3 |
-| R4 Overtime requests from attendance | overtime-requests sync | L2 |
+Born 23 Dec 2026 at L1 (`packages/agents/src/roster/`, birth kit `docs/agents/roster/birth-kit.md`). The schedule generator, clock-out auto-close, labour variance and the overtime-request sync stay as they are.
+- R1 Next week's roster not published, Thursdays and Saturdays 10 AM. Ceiling L3.
+- R2 Yesterday's attendance, daily 9 AM. Ceiling L3.
+- R3 Hours and overtime to decide before pay, Mondays 10 AM. Ceiling L2.
+- R4 Labour against sales, Mondays 9 AM. Ceiling L3.
 
 ## 4. Talent (staff records and compliance)
 | Job | Today | Ceiling |

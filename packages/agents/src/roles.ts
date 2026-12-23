@@ -115,10 +115,11 @@ export const ROLES: readonly RoleDef[] = [
   },
   {
     key: "roster", name: "Roster", area: "people",
-    does: "Drafts rosters against forecast and labour budget, closes forgotten clock-outs, and reports labour against plan",
-    measuredBy: "Labour % against target; stations short; manager corrections to the draft",
+    does: "Watches rosters and time: next week's roster out on time, no-shows and late clock-ins, hours and overtime decided before pay, labour against sales",
+    measuredBy: "Rosters out before Friday; no-shows and late clock-ins; hours per RM 1,000 of sales",
     takesOver: ["hr_schedule_generator", "hr_attendance_auto_close", "labour_variance"],
     startsAt: "L1",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/roster/birth-kit.md" },
     limits: ["A roster is published by a manager.", PEOPLE_LIMIT],
   },
   {
