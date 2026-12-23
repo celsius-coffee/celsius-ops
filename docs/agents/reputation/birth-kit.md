@@ -30,7 +30,7 @@ reviews first, and the outlets are found on Google Maps near them.
 |---|---|---|
 | Which reviews and changes to flag | Posting a reply to a bad review, a recovery voucher, a fix from a complaint | Posting a reply to a bad review; anything sent to a customer |
 
-**Accountable person:** each outlet manager for replies; the owner for rank.
+**Accountable person:** each outlet manager.
 
 ## 2 · Jobs ledger
 
@@ -40,21 +40,21 @@ All start at L1. Anything published stays at L2 or below.
 |---|---|---|---|---|
 | RP1 | **Bad reviews with no reply**: 1 to 3 star reviews from the last 60 days whose drafted reply is still pending, worst first | daily 10 AM | Every bad review answered within 2 days | L2 (published) |
 | RP2 | **The week on Google**: by outlet, rating against a week before, new reviews, share of recent reviews answered, days the count fell by 5 or more, what good reviews asked for | Mondays 9 AM | Each count drop and rating fall looked into | L3 |
-| RP3 | **Google Maps rank**: last month's average rank and share of the map seen, against the month before; flags a slip of 2 places or 10 points of the map | the 1st, 9 AM | Rank held or better at each outlet | L3 |
 
-The replies to good reviews stay as Office's own job (on for 4-5 stars).
+The replies to good reviews stay as Office's own job (on for 4-5 stars). The Google
+Maps rank (RP3) moved to the Marketing agent as M3 on 23 Dec 2026.
 
 ## 3 · Data contract
 
 **Reads:** `ReviewReplyDraft`, `ReviewDailySnapshot`, `ReviewImprovementFlag`,
-`GeoGridScan`, `Outlet`. **Writes:** its own cards only. No new tables.
+`Outlet`. **Writes:** its own cards only. No new tables.
 
 ## 4 · Path
 
 | Step | Gate |
 |---|---|
 | L1 (now) | Cards wait for the outlet manager |
-| L2 | RP2 and RP3 post on their own after 4 weeks |
+| L2 | RP2 posts on its own after 4 weeks |
 | Posting bad-review replies | Stays with a person: each draft is read and posted with one tap |
 
 ## 5 · What people need to do for it to work

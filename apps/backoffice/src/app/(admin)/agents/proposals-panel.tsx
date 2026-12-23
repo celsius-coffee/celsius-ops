@@ -22,7 +22,7 @@ const ATTENTION: Record<Card["attention"], string> = {
   danger: "border-danger-text/50",
 };
 
-export function ProposalsPanel() {
+export function ProposalsPanel({ agent }: { agent?: string } = {}) {
   const [cards, setCards] = useState<Card[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -30,7 +30,7 @@ export function ProposalsPanel() {
 
   useEffect(() => {
     let live = true;
-    fetch("/api/agents/proposals")
+    fetch(agent ? `/api/agents/proposals?agent=${encodeURIComponent(agent)}` : "/api/agents/proposals")
       .then(async (r) => {
         if (!r.ok) throw new Error();
         return ((await r.json()) as { proposals: Card[] }).proposals;
@@ -38,7 +38,7 @@ export function ProposalsPanel() {
       .then((p) => { if (live) setCards(p); })
       .catch(() => { if (live) { setError("Could not load what the agents put up."); setCards([]); } });
     return () => { live = false; };
-  }, []);
+  }, [agent]);
 
   const press = async (c: Card, a: Action) => {
     if (a.ask && !window.confirm(a.ask)) return;
@@ -66,7 +66,7 @@ export function ProposalsPanel() {
       )}
       {cards.length === 0 && !error && (
         <div className="rounded-xl border border-dashed border-line-2 bg-surface px-6 py-12 text-center text-sm text-text-2">
-          Nothing waiting on you from the agents.
+          {agent ? "Nothing waiting on you from this agent." : "Nothing waiting on you from the agents."}
         </div>
       )}
       <ul className="space-y-2">

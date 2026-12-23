@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { KeyNumber } from "@/components/ui/key-number";
 import { ProposalsPanel } from "./proposals-panel";
+import { TeamView } from "./team";
 import {
   ChevronDown,
   ChevronRight,
@@ -118,7 +119,7 @@ export default function AgentsPage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, ActionRow[]>>({});
   const [saving, setSaving] = useState<string | null>(null);
-  const [view, setView] = useState<"fleet" | "waiting" | "conversations">("fleet");
+  const [view, setView] = useState<"team" | "fleet" | "waiting" | "conversations">("team");
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [msgKind, setMsgKind] = useState<string>("");
   const [msgLoading, setMsgLoading] = useState(false);
@@ -228,7 +229,7 @@ export default function AgentsPage() {
         <div>
           <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">AI agents</h1>
           <p className="mt-0.5 text-sm text-text-2">
-            Which agents act on their own, which only watch, what they cost, and what they tell each other.
+            The agents as a team: what each one does, its level, what waits on you, and the automations they run.
           </p>
         </div>
         <div className="flex flex-col gap-1.5 sm:items-end">
@@ -242,7 +243,7 @@ export default function AgentsPage() {
               <Send className="h-3.5 w-3.5" /> {tgBusy ? "Connecting…" : "Connect Telegram"}
             </button>
             <button
-              onClick={() => (view === "fleet" ? void load() : void loadMessages(msgKind))}
+              onClick={() => (view === "conversations" ? void loadMessages(msgKind) : void load())}
               className="flex h-10 items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-3 text-sm text-text hover:bg-sunken"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
@@ -257,7 +258,7 @@ export default function AgentsPage() {
       </div>
 
       <div className="mb-5 flex gap-6 border-b border-line">
-        {([["fleet", "Agents"], ["waiting", "Waiting on you"], ["conversations", "What they said"]] as const).map(([k, l]) => (
+        {([["team", "Team"], ["waiting", "Waiting on you"], ["fleet", "Automations"], ["conversations", "What they said"]] as const).map(([k, l]) => (
           <button key={k}
             onClick={() => { setView(k); if (k === "conversations" && messages.length === 0) void loadMessages(msgKind); }}
             className={`-mb-px min-h-10 border-b-2 text-sm transition-colors ${view === k ? "border-text font-semibold text-text" : "border-transparent text-text-2 hover:text-text"}`}>
@@ -265,6 +266,8 @@ export default function AgentsPage() {
           </button>
         ))}
       </div>
+
+      {view === "team" && <TeamView />}
 
       {view === "waiting" && <ProposalsPanel />}
 

@@ -3,8 +3,8 @@
 //
 // Office already replies to 4-5 star reviews on its own and drafts replies to
 // bad ones. The drafts are never posted (24 since September, 0 posted), the
-// review count drops overnight with nobody asking why, and the local search
-// rank is scanned but never read.
+// review count drops overnight with nobody asking why. The local search rank
+// moved to the Marketing agent (M3) on 23 Dec 2026.
 import type { Proposal } from "../core/proposal";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -74,43 +74,5 @@ export function weekProposal(week: string, weekLabel: string, outlets: OutletWee
     facts, factsShown: 6, decider: "the owner",
     actions: [{ key: "handled", label: "Seen", primary: true }],
     expiresAt: null, payload: { week, drops, ratingDown: fellRating.map((o) => o.outlet) },
-  };
-}
-
-// ─── RP3 local search rank ─────────────────────────────────────────────────
-
-export type RankScan = { outlet: string; keyword: string; avgRank: number | null; found: number; total: number };
-
-export const RANK_KEY = (month: string) => `reputation:rank:${month}`;
-
-/** Each outlet's average rank where found and share of the map it shows up in, this month's latest scans against last month's. Pure. */
-export function rankProposal(month: string, monthLabel: string, now: RankScan[], before: RankScan[]): Proposal | null {
-  const sumUp = (xs: RankScan[]) => {
-    const by = new Map<string, { ranks: number[]; found: number; total: number }>();
-    for (const x of xs) {
-      const o = by.get(x.outlet) ?? { ranks: [], found: 0, total: 0 };
-      if (x.avgRank != null) o.ranks.push(x.avgRank);
-      o.found += x.found; o.total += x.total;
-      by.set(x.outlet, o);
-    }
-    return new Map([...by].map(([k, v]) => [k, {
-      rank: v.ranks.length ? Math.round((v.ranks.reduce((a, b) => a + b, 0) / v.ranks.length) * 10) / 10 : null,
-      seen: v.total ? Math.round((v.found / v.total) * 100) : 0,
-    }]));
-  };
-  const a = sumUp(now), b = sumUp(before);
-  if (!a.size) return null;
-  const worse = [...a].filter(([k, v]) => { const p = b.get(k); return p && (p.seen - v.seen >= 10 || (v.rank != null && p.rank != null && v.rank - p.rank >= 2)); });
-  return {
-    key: RANK_KEY(month), agent: "reputation", job: "RP3", outletId: null, level: "L1",
-    title: `Google Maps rank, ${monthLabel}`, label: "Search rank",
-    summary: worse.length ? `Rank slipped at ${worse.map(([k]) => k).join(", ")}` : "Rank held or improved",
-    attention: worse.length ? "warn" : "info",
-    facts: [...a].sort((x, y) => x[0].localeCompare(y[0])).map(([k, v]) => {
-      const p = b.get(k);
-      return `${k}: average rank ${v.rank ?? "not found"} where found, seen on ${v.seen}% of the map${p ? ` (last month ${p.rank ?? "not found"}, ${p.seen}%)` : ""}`;
-    }),
-    decider: "the owner", actions: [{ key: "handled", label: "Seen", primary: true }],
-    expiresAt: null, payload: { month, worse: worse.map(([k]) => k) },
   };
 }

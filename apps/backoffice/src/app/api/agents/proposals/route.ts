@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 type Row = { key: string; agent: string; job: string; outlet_id: string | null; level: string; status: string; body: unknown; issues: string[] | null; created_at: Date };
 
 // GET /api/agents/proposals — what the agents have open (open or held), newest
-// first, for the agents page. POST { key, action } — a person's press on one:
+// first, for the agents page (?agent= for one agent's page). POST { key, action } — a person's press on one:
 // the Agents Leader's cards do their work first (keep a lesson, undo a
 // promotion, apply a review); every press is recorded with who made it.
 // Owners and admins only, like the rest of /agents.
@@ -19,13 +19,19 @@ async function ownerOrAdmin() {
   return { user, res: null };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const { res } = await ownerOrAdmin();
   if (res) return res;
+  // ?agent=<role key>: one agent's cards, for its own page
+  const agent = req.nextUrl.searchParams.get("agent");
   try {
-    const rows = await prisma.$queryRaw<Row[]>`
-      select key, agent, job, outlet_id, level, status, body, issues, created_at
-      from agent_proposal where status in ('open', 'held') order by created_at desc limit 100`;
+    const rows = agent
+      ? await prisma.$queryRaw<Row[]>`
+          select key, agent, job, outlet_id, level, status, body, issues, created_at
+          from agent_proposal where status in ('open', 'held') and agent = ${agent} order by created_at desc limit 100`
+      : await prisma.$queryRaw<Row[]>`
+          select key, agent, job, outlet_id, level, status, body, issues, created_at
+          from agent_proposal where status in ('open', 'held') order by created_at desc limit 100`;
     return NextResponse.json({
       proposals: rows.map((r) => ({ ...(r.body as object), key: r.key, agent: r.agent, job: r.job, outletId: r.outlet_id, level: r.level, status: r.status, issues: r.issues ?? [], since: r.created_at.toISOString() })),
     });
