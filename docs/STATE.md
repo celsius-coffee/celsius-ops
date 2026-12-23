@@ -11,6 +11,22 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **Compulsory update screen copy (PR, not merged).**
+  Customer-facing force-update body is now general: a new version is
+  available, please update from the App Store / Play Store to continue,
+  plus the existing minimum-version sentence. Title and store button
+  unchanged. Production `min_app_version` is `{ios:1.0.5, android:1.0.1,
+  forceUpdate:true}`. App Store Malaysia currently serves **1.0.5**
+  (released 2026-12-22). Play listing still shows **Updated on Jun 5,
+  2026**. 1.0.5 EAS store-build runtimes: iOS
+  `f0c25d0040102c57aad87ed0c243d848da049f56`, Android
+  `53a1781fc80a15bbc300461e53ccb8010fb746da`. Those hashes are **not**
+  in `ota-runtimes.json` yet (`extraRuntimes` is still only `1.0.3`).
+  Local `fingerprint:generate` on this tree still matches both 1.0.5
+  hashes. Phones already on the update screen keep the current JS until
+  an OTA; 1.0.3 installs need runtime `1.0.3`. Do not merge until the
+  customer OTA is wanted. Resume: owner reviews the copy PR.
+
 - 2026-12-23 — **Cart Flow venue field, 13 oz tiers (PR #1322, not merged).**
   Get quotation form now collects **Venue** on the DETAILS screen and sends
   `venue_address` in the submit payload. Quote, PDF, and checkout use that
