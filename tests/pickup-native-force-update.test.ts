@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import {
   compareSemver,
@@ -53,5 +54,27 @@ describe("storeUrlForPlatform", () => {
   it("points at the live Celsius Coffee listings", () => {
     expect(storeUrlForPlatform("ios")).toContain("6766792077");
     expect(storeUrlForPlatform("android")).toContain("com.celsiuscoffee.pickup.next");
+  });
+});
+
+describe("ForceUpdateGate copy", () => {
+  const source = readFileSync(
+    new URL("../apps/pickup-native/components/ForceUpdateGate.tsx", import.meta.url),
+    "utf8",
+  );
+
+  it("asks the customer to update in general terms", () => {
+    expect(source).toContain("Update Celsius Coffee");
+    expect(source).toContain("A new version of Celsius Coffee is available. Please update from the");
+    expect(source).toContain('Platform.OS === "ios" ? " App Store" : " Play Store"');
+    expect(source).toContain("to continue.");
+    expect(source).toContain("Version ${minVersion} or later is required.");
+    expect(source).toContain('Platform.OS === "ios" ? "Open App Store" : "Open Play Store"');
+  });
+
+  it("does not describe why the update is required", () => {
+    expect(source).not.toMatch(/hide orders/i);
+    expect(source).not.toMatch(/already paid/i);
+    expect(source).not.toMatch(/keep seeing your orders/i);
   });
 });

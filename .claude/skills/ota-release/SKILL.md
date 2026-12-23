@@ -233,3 +233,13 @@ the sections above._
   one (verified by prebuild: `EXPO_UPDATES_LAUNCH_WAIT_MS=10000`). Both are
   native config, so they change the fingerprint. Record the build's runtime in
   `ota-runtimes.json`.
+
+- 2026-12-23 — **1.0.5 store-build runtimes were printed and not recorded.**
+  Store-build run [51034849164](https://github.com/celsius-coffee/celsius-ops/actions/runs/51034849164)
+  finished 1.0.5 with runtime.version iOS
+  `f0c25d0040102c57aad87ed0c243d848da049f56` and Android
+  `53a1781fc80a15bbc300461e53ccb8010fb746da`. `ota-runtimes.json` still
+  lists only `1.0.3`. As of 2026-12-23 the current tree fingerprint still
+  matches those hashes, so a normal fingerprint publish still reaches
+  1.0.5 binaries. Add the hashes before any later native/version change
+  moves the fingerprint, or those phones stop receiving OTAs.
