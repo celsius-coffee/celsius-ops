@@ -3,7 +3,11 @@
  * The publishable JSON lives in docs/whatsapp-flows/cart-booking-flow.json.
  * Pricing is never taken from the Flow payload.
  */
-import { stripCartWhatsAppCopy } from "./cart-booking-copy";
+import {
+  CART_FLOW_ADJUST_INTRO,
+  CART_FLOW_DETAILS_INTRO,
+  stripCartWhatsAppCopy,
+} from "./cart-booking-copy";
 import {
   CART_MIN_PACKAGE_CUPS,
   CART_MIN_PACKAGE_NOTE,
@@ -40,6 +44,7 @@ export function cartVenueForCheckout(location: string | null | undefined): strin
 }
 
 export interface CartFlowPrefillData {
+  intro: string;
   customer_name: string;
   event_date: string;
   start_time: string;
@@ -62,9 +67,21 @@ export const CART_BOOKING_FLOW_JSON = {
       id: "DETAILS",
       title: "Basic details",
       data: {
+        intro: {
+          type: "string",
+          __example__: "Name, event date, start time, and venue."
+        },
         customer_name: {
           type: "string",
           __example__: ""
+        },
+        event_date: {
+          type: "string",
+          __example__: "2027-01-16"
+        },
+        start_time: {
+          type: "string",
+          __example__: "10:00"
         },
         venue_address: {
           type: "string",
@@ -80,7 +97,7 @@ export const CART_BOOKING_FLOW_JSON = {
           },
           {
             type: "TextBody",
-            text: "Name, event date, start time, and venue."
+            text: "${data.intro}"
           },
           {
             type: "TextInput",
@@ -95,13 +112,15 @@ export const CART_BOOKING_FLOW_JSON = {
             name: "event_date",
             label: "Event date",
             required: true,
-            "helper-text": "Malaysia date of the event"
+            "helper-text": "Malaysia date of the event",
+            "init-value": "${data.event_date}"
           },
           {
             type: "Dropdown",
             name: "start_time",
             label: "Start time",
             required: true,
+            "init-value": "${data.start_time}",
             "data-source": [
               {
                 id: "08:00",
@@ -598,6 +617,10 @@ export function cartFlowNavigateData(
       if (/^\d{4}-\d{2}-\d{2}$/.test(value)) data[key] = value;
       continue;
     }
+    if (key === "intro") {
+      data[key] = value || CART_FLOW_DETAILS_INTRO;
+      continue;
+    }
     data[key] = value;
   }
   return Object.keys(data).length ? data : undefined;
@@ -673,6 +696,7 @@ export function buildCartFlowPrefillData(collected: {
   packageNotes?: string | null;
   cupSize?: string | null;
   cups?: number | null;
+  intro?: string | null;
 }): CartFlowPrefillData {
   const eventTypeFromNotes = collected.packageNotes?.match(/Event:\s*([^.]+)/i)?.[1] ?? "";
   const venueLine = cartVenueIsPending(collected.location)
@@ -682,6 +706,7 @@ export function buildCartFlowPrefillData(collected: {
         .map((line) => line.trim())
         .find((line) => line && !/^Pin:/i.test(line) && !/^https?:\/\//i.test(line)) || "";
   return {
+    intro: collected.intro?.trim() || CART_FLOW_DETAILS_INTRO,
     customer_name: collected.customerName?.trim() || "",
     event_date: collected.eventDate?.trim() || "",
     start_time: collected.startTime?.trim() || cartStartTimeIdFromEventTime(collected.eventTime),

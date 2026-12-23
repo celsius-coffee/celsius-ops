@@ -14,7 +14,7 @@ import { handleSupplierMessage } from "@/lib/inventory/agents/supplier-chat-agen
 import { sendPendingPurchaseOrders } from "@/lib/inventory/procurement-po-send";
 import { captureSupplierDocument } from "@/lib/inventory/agents/invoice-capture";
 import { handlePromoOptOut } from "@/lib/loyalty/promo-opt-out";
-import { handleCartClosingInbound } from "@/lib/cart-closing/agent";
+import { handleCartClosingInbound, handleCartUnreadableInbound } from "@/lib/cart-closing/agent";
 import {
   findCartTestOperator,
   isCartTestModeActive,
@@ -59,6 +59,8 @@ export function cartInboundTextFromMessage(msg: InboundWhatsAppMessage, body: st
   return "";
 }
 
+const CART_UNREADABLE_TYPES = ["audio", "image", "video", "document"];
+
 function isCartClosingInboundType(type: string, msg: InboundWhatsAppMessage): boolean {
   if (type === "text") return true;
   if (type === "location") return true;
@@ -73,6 +75,15 @@ async function routeCartClosingMessage(opts: {
   body: string | null;
 }): Promise<void> {
   const { msg, businessNumber, body } = opts;
+  if (CART_UNREADABLE_TYPES.includes(msg.type)) {
+    await handleCartUnreadableInbound({
+      fromNumber: msg.from,
+      toNumber: businessNumber,
+      type: msg.type,
+      waMessageId: msg.id,
+    });
+    return;
+  }
   if (!isCartClosingInboundType(msg.type, msg)) return;
   await handleCartClosingInbound({
     fromNumber: msg.from,
@@ -122,7 +133,10 @@ export async function handleCartClosingTestInbound(opts: {
     return true;
   }
 
-  if (opts.msg && isCartClosingInboundType(opts.type, opts.msg)) {
+  if (
+    opts.msg &&
+    (isCartClosingInboundType(opts.type, opts.msg) || CART_UNREADABLE_TYPES.includes(opts.type))
+  ) {
     await routeCartClosingMessage({
       msg: opts.msg,
       businessNumber: opts.toNumber,
@@ -292,7 +306,8 @@ export async function routeInboundWhatsAppMessage(opts: {
     !fromInternal &&
     !consumedByLoop &&
     !fromStaff &&
-    isCartClosingInboundType(msg.type, msg)
+    !agentCapturedInvoice &&
+    (isCartClosingInboundType(msg.type, msg) || CART_UNREADABLE_TYPES.includes(msg.type))
   ) {
     await routeCartClosingMessage({ msg, businessNumber, body });
   }

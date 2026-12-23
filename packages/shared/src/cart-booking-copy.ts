@@ -3,8 +3,17 @@
  * Keep messages short, professional, and emoji-free.
  */
 
+import {
+  CART_MIN_PACKAGE_NOTE,
+  parseCartEventDate,
+  type CartPaymentPlan,
+  type CartQuote,
+} from "./cart-booking-pricing";
+
 const EMOJI_RE =
   /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2300}-\u{23FF}\u{2B50}\u{2934}\u{2935}\u{3030}\u{303D}]/gu;
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function containsCartEmoji(text: string): boolean {
   EMOJI_RE.lastIndex = 0;
@@ -41,15 +50,15 @@ export const CART_EVENTS_PHOTO_CAPTION = stripCartWhatsAppCopy(
 
 export const CART_ADJUST_BUTTON_ID = "cart_adjust";
 export const CART_ADJUST_BUTTON_TITLE = "Adjust";
+export const CART_PROCEED_BUTTON_ID = "cart_proceed";
+export const CART_PROCEED_BUTTON_TITLE = "Proceed";
 export const CART_SHARE_LOCATION_BUTTON_ID = "cart_share_location";
 export const CART_SHARE_LOCATION_BUTTON_TITLE = "Share Location";
-export const CART_QUOTE_ACTIONS_BODY =
-  "Share the venue, or tap Adjust to change a detail.";
-export const CART_QUOTE_PIN_ACTIONS_BODY =
-  "Tap Adjust to change a detail, or Share Location to add a pin.";
+export const CART_QUOTE_ACTIONS_BODY = "Please review the quotation.";
+export const CART_QUOTE_PIN_ACTIONS_BODY = CART_QUOTE_ACTIONS_BODY;
 
-export function cartQuoteActionsBody(venueKnown: boolean): string {
-  return venueKnown ? CART_QUOTE_PIN_ACTIONS_BODY : CART_QUOTE_ACTIONS_BODY;
+export function cartQuoteActionsBody(_venueKnown?: boolean): string {
+  return CART_QUOTE_ACTIONS_BODY;
 }
 
 export const CART_PAY_DEPOSIT_CTA = "Pay deposit";
@@ -60,6 +69,55 @@ export const CART_CHECKOUT_UNAVAILABLE_REPLY =
 
 /** WhatsApp Cloud API interactive reply-button body limit. */
 export const WHATSAPP_REPLY_BUTTON_BODY_MAX = 1024;
+
+export const CART_FLOW_DETAILS_INTRO = "Name, event date, start time, and venue.";
+export const CART_FLOW_ADJUST_INTRO = "Update any detail, then continue to get a new quotation.";
+
+export function formatCartCustomerDate(
+  raw: string | null | undefined,
+  opts?: { year?: boolean },
+): string {
+  const ymd = parseCartEventDate(raw);
+  if (!ymd) return (raw ?? "").trim();
+  const [year, month, day] = ymd.split("-").map(Number);
+  const label = `${day} ${MONTHS_SHORT[month - 1]}`;
+  return opts?.year === false ? label : `${label} ${year}`;
+}
+
+export function formatCartRm(amount: number, opts?: { grouped?: boolean }): string {
+  const value = Number.isFinite(amount) ? amount : 0;
+  if (opts?.grouped) {
+    return value.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  return value.toFixed(2);
+}
+
+export function cartFirstName(customerName: string | null | undefined): string {
+  const name = (customerName ?? "").trim();
+  if (!name) return "";
+  return name.split(/\s+/)[0] ?? name;
+}
+
+export function buildCartShortQuoteBody(opts: {
+  quote: CartQuote;
+  plan?: CartPaymentPlan | null;
+  checkoutError?: string | null;
+}): string {
+  const size = opts.quote.cupSize === "13oz" ? "13 oz" : "7 oz";
+  const totalRm = opts.plan?.totalRm ?? opts.quote.totalRm;
+  const lines = [
+    `${opts.quote.cups} cups (${size}) at RM ${opts.quote.perCupRm.toFixed(2)}/cup = RM ${formatCartRm(opts.quote.drinksRm)}`,
+    ...(opts.quote.minimumPackageApplied ? [CART_MIN_PACKAGE_NOTE] : []),
+    `Event charge RM ${formatCartRm(opts.quote.eventChargeRm)}`,
+    ...(opts.quote.brandingRm > 0 ? [`Custom cart and cup branding RM ${formatCartRm(opts.quote.brandingRm)}`] : []),
+    `Total RM ${formatCartRm(totalRm)}`,
+    "Please review the quotation.",
+  ];
+  if (opts.checkoutError) {
+    lines.push(CART_CHECKOUT_UNAVAILABLE_REPLY);
+  }
+  return stripCartWhatsAppCopy(lines.join("\n\n"));
+}
 
 export const CART_QUOTATION_PAYMENT_TERMS = [
   "Terms & Conditions",
@@ -98,7 +156,6 @@ export function buildCartQuotationWhatsAppBody(opts: {
   if (!opts.checkoutUrl && opts.checkoutError) {
     parts.push("", CART_CHECKOUT_UNAVAILABLE_REPLY);
   }
-  parts.push("", cartQuoteActionsBody(opts.venueKnown === true));
   return stripCartWhatsAppCopy(parts.join("\n"));
 }
 
@@ -107,8 +164,35 @@ export function buildCartPayCtaBody(opts: {
   amountDueNowRm: number;
   remainingBalanceRm: number;
 }): string {
+  if (opts.paymentMode === "deposit") {
+    return stripCartWhatsAppCopy(
+      [
+        "Terms & Conditions",
+        "",
+        `- Deposit to lock the booking: RM ${formatCartRm(opts.amountDueNowRm)} (non-refundable).`,
+        "",
+        `- Remaining balance: RM ${formatCartRm(opts.remainingBalanceRm)}, due 1 week before the event.`,
+        "",
+        "- Events within 7 days require full payment upfront.",
+        "",
+        "- The event date cannot be changed.",
+        "",
+        "- By proceeding with payment, you agree to these terms.",
+      ].join("\n"),
+    );
+  }
   return stripCartWhatsAppCopy(
-    [CART_QUOTATION_PAYMENT_TERMS, "", cartQuotationPayLine(opts)].join("\n"),
+    [
+      "Terms & Conditions",
+      "",
+      `- Full payment to lock the booking: RM ${formatCartRm(opts.amountDueNowRm)}.`,
+      "",
+      "- Events within 7 days require full payment upfront.",
+      "",
+      "- The event date cannot be changed.",
+      "",
+      "- By proceeding with payment, you agree to these terms.",
+    ].join("\n"),
   );
 }
 
@@ -149,12 +233,81 @@ export function isCartDiscountRequest(text: string): boolean {
   );
 }
 
+export function isCartTypedQuestion(text: string): boolean {
+  const body = text.trim();
+  if (!body) return false;
+  if (/\?$/.test(body)) return true;
+  if (isCartDiscountRequest(body)) return true;
+  if (isSimpleCartOpener(body)) return true;
+  return /\b(boleh|bolehkah|ke|kah|tak|tidak|apa|berapa|macam mana|how|what|when|why|can you|could you|is it|ada)\b/i.test(
+    body,
+  );
+}
+
+export function looksLikeCartVenueText(text: string): boolean {
+  const body = text.trim();
+  if (body.length < 8) return false;
+  if (isCartTypedQuestion(body)) return false;
+  if (/^(hi|hello|hey|salam)\b/i.test(body)) return false;
+  return true;
+}
+
+export function buildCartDiscountHoldReply(opts: {
+  customerName?: string | null;
+  totalRm: number;
+  eventDate?: string | null;
+}): string {
+  const name = cartFirstName(opts.customerName);
+  const thanks = name ? `Thank you for asking, ${name}.` : "Thank you for asking.";
+  const dateBit = opts.eventDate ? ` for your event on ${formatCartCustomerDate(opts.eventDate, { year: false })}` : "";
+  return stripCartWhatsAppCopy(
+    [
+      `${thanks} RM ${formatCartRm(opts.totalRm, { grouped: true })} is our best rate${dateBit}, and it includes the barista, cart and setup.`,
+      "",
+      "Tap Proceed to continue, or Adjust if you would like to change the cup count or cup size.",
+    ].join("\n"),
+  );
+}
+
 export const CART_DISCOUNT_HOLD_REPLY = stripCartWhatsAppCopy(
   [
     "This is already our best event rate for the coffee cart.",
-    "If you would like to fit a different budget, tap Adjust to change the cup count or cup size.",
+    "",
+    "Tap Proceed to continue, or Adjust if you would like to change the cup count or cup size.",
   ].join("\n"),
 );
+
+export function buildCartQuoteReminder(opts: {
+  customerName?: string | null;
+  eventDate?: string | null;
+}): string {
+  const name = cartFirstName(opts.customerName);
+  const hello = name ? `Hi ${name},` : "Hi,";
+  const dateBit = opts.eventDate ? ` for ${formatCartCustomerDate(opts.eventDate)}` : "";
+  return stripCartWhatsAppCopy(
+    [
+      `${hello} just checking in on your coffee cart quotation${dateBit}.`,
+      "",
+      "Tap Proceed to continue, or Adjust if you would like to change a detail.",
+    ].join("\n"),
+  );
+}
+
+export function buildCartDepositReminder(opts: {
+  customerName?: string | null;
+  eventDate?: string | null;
+  paymentMode: "deposit" | "full_payment";
+  amountDueNowRm: number;
+}): string {
+  const name = cartFirstName(opts.customerName);
+  const hello = name ? `Hi ${name},` : "Hi,";
+  const dateBit = opts.eventDate ? ` on ${formatCartCustomerDate(opts.eventDate)}` : "";
+  const payLine =
+    opts.paymentMode === "deposit"
+      ? `Pay the RM ${formatCartRm(opts.amountDueNowRm)} deposit to confirm your booking.`
+      : `Pay RM ${formatCartRm(opts.amountDueNowRm)} to confirm your booking.`;
+  return stripCartWhatsAppCopy([`${hello} your date${dateBit} is not locked yet.`, "", payLine].join("\n"));
+}
 
 export const CART_CLOSING_FALLBACK_REPLY =
   "Hi, thanks for messaging Celsius Coffee.\n\nWhat is the event date, and roughly how many cups?";
@@ -169,12 +322,14 @@ export function cartDepositPaidMessage(opts: {
   remainingRm: number;
   eventDate?: string | null;
 }): string {
-  const dateBit = opts.eventDate ? ` on ${opts.eventDate}` : "";
+  const dateBit = opts.eventDate ? ` on ${formatCartCustomerDate(opts.eventDate)}` : "";
   return stripCartWhatsAppCopy(
     [
       "Payment received. Your Celsius coffee cart date is locked with the RM 100 deposit.",
-      `The remaining balance of RM ${opts.remainingRm.toFixed(2)} is due 1 week before the event${dateBit}.`,
-      "The deposit receipt is attached.",
+      "",
+      `The remaining balance of RM ${formatCartRm(opts.remainingRm)} is due 1 week before the event${dateBit}.`,
+      "",
+      "Your deposit receipt is below.",
     ].join("\n"),
   );
 }
@@ -183,11 +338,15 @@ export function cartPaidInFullMessage(opts: {
   eventDate?: string | null;
   eventTime?: string | null;
 }): string {
-  const when = [opts.eventDate, opts.eventTime].filter(Boolean).join(", ");
+  const when = [opts.eventDate ? formatCartCustomerDate(opts.eventDate) : "", opts.eventTime]
+    .filter(Boolean)
+    .join(", ");
   return stripCartWhatsAppCopy(
     [
       "Payment received. Your Celsius coffee cart booking is paid in full.",
+      "",
       when ? `We will see you on ${when}.` : "We will see you at the event.",
+      "",
       "The paid invoice is attached.",
     ].join("\n"),
   );
@@ -200,7 +359,7 @@ export function cartBalanceReminderMessage(opts: {
   checkoutUrl: string;
 }): string {
   const hello = opts.customerName?.trim() ? `Hi ${opts.customerName.trim()},` : "Hi,";
-  const dateBit = opts.eventDate ? ` on ${opts.eventDate}` : "";
+  const dateBit = opts.eventDate ? ` on ${formatCartCustomerDate(opts.eventDate)}` : "";
   return stripCartWhatsAppCopy(
     [
       `${hello} your Celsius coffee cart event is${dateBit}.`,

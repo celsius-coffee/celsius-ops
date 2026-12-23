@@ -335,6 +335,7 @@ export function buildWhatsAppCloudReplyButtonsPayload(opts: {
   body: string;
   buttons: Array<{ id: string; title: string }>;
   replyToWaId?: string;
+  headerDocument?: { mediaId: string; filename: string };
 }): Record<string, unknown> {
   return {
     messaging_product: "whatsapp",
@@ -344,6 +345,17 @@ export function buildWhatsAppCloudReplyButtonsPayload(opts: {
     ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
     interactive: {
       type: "button",
+      ...(opts.headerDocument
+        ? {
+            header: {
+              type: "document",
+              document: {
+                id: opts.headerDocument.mediaId,
+                filename: opts.headerDocument.filename,
+              },
+            },
+          }
+        : {}),
       body: { text: opts.body },
       action: {
         buttons: opts.buttons.slice(0, 3).map((button) => ({
@@ -357,7 +369,12 @@ export function buildWhatsAppCloudReplyButtonsPayload(opts: {
 
 export async function sendWhatsAppCloudReplyButtons(
   to: string,
-  opts: { body: string; buttons: Array<{ id: string; title: string }>; replyToWaId?: string },
+  opts: {
+    body: string;
+    buttons: Array<{ id: string; title: string }>;
+    replyToWaId?: string;
+    headerDocument?: { mediaId: string; filename: string };
+  },
 ): Promise<WhatsAppCloudSendResult> {
   return sendWhatsAppCloudPayload(buildWhatsAppCloudReplyButtonsPayload({ to, ...opts }));
 }

@@ -11,6 +11,37 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **Cart closing agent hardening, stacked on #1331 (not merged).**
+  Found by reading #1331: Stripe links die after 24 h, so Proceed or Pay on an
+  older quote opened a dead link (now replaced after 23 h, or when the deposit
+  rule has turned into full payment); a re-quote whose checkout failed kept the
+  old link and amounts; `awaiting_balance` did not block a new quote, so a
+  customer who had paid the deposit could be charged a second one; quotes and
+  Pay buttons were sent twice after a tool call; a model error left the
+  customer with no reply. New: `ask_teammate`, and voice notes, photos and
+  files in an open cart chat, mark the thread "Needs reply" in Cart WhatsApp
+  and send one message on the pulse channel. Details typed in chat are
+  saved (`save_form_details`) and pre-fill the Flow; every answer before the
+  quotation is the body of the Get quotation message. The mark is `collected.needsHuman`
+  (no migration). Resume: `/test` on WhatsApp after deploy; the model's own
+  replies have only been tested with a stub.
+
+- 2026-12-23 — **Cart WhatsApp closing is one agent (PR #1331, not merged).**
+  Every typed message goes to the closing agent. It knows the step
+  (greeting, form, quote sent, T&C sent, deposit paid), answers, and
+  brings the customer back to Proceed or Pay. Approved mockup messages
+  are sent by tools and are not rewritten. Form submits and button taps
+  still advance those exact steps. Typed questions are never saved as
+  the venue. Flow JSON is unchanged in this follow-up and still needs a
+  separate WhatsApp Manager publish for Adjust prefill. Do not merge,
+  deploy, or publish. Resume: owner reviews the PR.
+- 2026-12-23 — **Cart WhatsApp e2e simulation on PR #1331.** Drove the
+  inbound handlers with a stubbed WhatsApp/Stripe layer. ANTHROPIC_API_KEY
+  was unset, so typed replies used a model stub. Fixed step messages,
+  prices, venue, reminders, and deposit-paid copy matched the locked flow.
+  Adjust still sends the extra line "Tap Get quotation to update any
+  detail." A T&C question resends the Pay deposit CTA. Do not merge.
+
 - 2026-12-23 — **#1329 merged (473ea4c, ~5:33 PM MYT): every agent is on main.** #1300, #1301,
   #1302 and #1328 closed as included. Follow-up branch `claude/agents-office`: (1) Office like
   Gosamē: /agents opens on Team (agents by area, level, waiting, last run) and each agent has its

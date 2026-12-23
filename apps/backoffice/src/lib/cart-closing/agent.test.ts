@@ -1,0 +1,314 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const DEFAULT_REPLY = {
+  content: [
+    {
+      type: "text",
+      text: "Thank you for asking, Aina. RM 1,390.00 is our best rate for your event on 16 Jan, and it includes the barista, cart and setup.\n\nTap Proceed to continue, or Adjust if you would like to change the cup count or cup size.",
+    },
+  ],
+};
+const model = vi.hoisted(() => ({ create: vi.fn() }));
+const pulse = vi.hoisted(() => ({ sendPulse: vi.fn(async () => 1) }));
+vi.mock("@celsius/agents/src/pulse", () => pulse);
+vi.mock("./checkout", () => ({
+  createCartCheckoutLink: vi.fn(async () => ({
+    checkoutUrl: "https://checkout.stripe.com/new",
+    bookingId: "booking-1",
+    paymentMode: "deposit",
+    amountDueNowRm: 100,
+    remainingBalanceRm: 2180,
+    totalRm: 2280,
+    invoiceNumber: "CART-TEST",
+  })),
+  fetchCartInvoicePdf: vi.fn(async () => ({ bytes: new Uint8Array([1]), filename: "quote.pdf" })),
+}));
+
+const db = {
+  thread: {
+    id: "thread-1",
+    phone: "60123456789",
+    collected: {} as Record<string, unknown>,
+    customerName: "Aina" as string | null,
+    status: "quoted",
+    aiPaused: false,
+  },
+};
+
+vi.mock("@anthropic-ai/sdk", () => {
+  return {
+    default: class {
+      messages = { create: model.create };
+    },
+  };
+});
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    supplier: { findMany: vi.fn(async () => []) },
+    cartBookingThread: {
+      upsert: vi.fn(async () => db.thread),
+      findUnique: vi.fn(async () => db.thread),
+      update: vi.fn(async ({ data }: { data: { collected?: Record<string, unknown> } }) => {
+        db.thread = { ...db.thread, collected: data.collected ?? db.thread.collected };
+        return db.thread;
+      }),
+    },
+    cartBooking: {
+      findFirst: vi.fn(async () => null),
+    },
+    whatsAppMessage: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => ({ timestamp: new Date() })),
+    },
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        cartBookingThread: {
+          findUnique: vi.fn(async () => db.thread),
+          update: vi.fn(async ({ data }: { data: { collected?: Record<string, unknown> } }) => {
+            db.thread = { ...db.thread, collected: data.collected ?? db.thread.collected };
+            return db.thread;
+          }),
+        },
+      }),
+    ),
+  },
+}));
+
+vi.mock("@/lib/whatsapp-store", () => ({
+  recordOutboundMessage: vi.fn(async () => "out-1"),
+}));
+
+vi.mock("@celsius/shared", async () => {
+  const actual = await vi.importActual<typeof import("@celsius/shared")>("@celsius/shared");
+  return {
+    ...actual,
+    uploadWhatsAppCloudMedia: vi.fn(async () => ({ ok: true, status: 200, mediaId: "media-1" })),
+    sendWhatsAppCloudText: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.txt" })),
+    sendWhatsAppCloudFlow: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.flow" })),
+    sendWhatsAppCloudReplyButtons: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.btn" })),
+    sendWhatsAppCloudCtaUrl: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.cta" })),
+    sendWhatsAppCloudLocationRequest: vi.fn(async () => ({ ok: true, status: 200, messageId: "wamid.loc" })),
+  };
+});
+
+import { sendWhatsAppCloudFlow, sendWhatsAppCloudCtaUrl, sendWhatsAppCloudReplyButtons, sendWhatsAppCloudText } from "@celsius/shared";
+import { cartFormDetailsFromChat, handleCartClosingInbound, handleCartUnreadableInbound } from "./agent";
+
+const buttonSend = vi.mocked(sendWhatsAppCloudReplyButtons);
+const textSend = vi.mocked(sendWhatsAppCloudText);
+const flowSend = vi.mocked(sendWhatsAppCloudFlow);
+const ctaSend = vi.mocked(sendWhatsAppCloudCtaUrl);
+
+describe("cart closing agent inbound routing", () => {
+  afterEach(() => vi.useRealTimers());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T04:00:00.000Z") });
+    model.create.mockReset();
+    model.create.mockResolvedValue(DEFAULT_REPLY);
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    process.env.WHATSAPP_CART_BOOKING_FLOW_ID = "flow-123";
+    db.thread = {
+      id: "thread-1",
+      phone: "60123456789",
+      collected: {
+        firstReplySent: true,
+        quoteSent: true,
+        customerName: "Aina",
+        eventDate: "2027-01-16",
+        cupSize: "13oz",
+        cups: 100,
+        eventTime: "10:00 AM",
+        quoteSentAt: "2026-12-23T03:00:00.000Z",
+        location: "Dewan Seri Melati, Shah Alam",
+        awaitingVenue: true,
+      },
+      customerName: "Aina",
+      status: "quoted",
+      aiPaused: false,
+    };
+  });
+
+  it("sends a typed discount question to the agent and never saves it as the venue", async () => {
+    const handled = await handleCartClosingInbound({
+      fromNumber: "60123456789",
+      toNumber: "601154595369",
+      text: "Boleh murah lagi ke",
+      waMessageId: "wamid.q1",
+      type: "text",
+    });
+    expect(handled).toBe(true);
+    expect(db.thread.collected.location).toBe("Dewan Seri Melati, Shah Alam");
+    expect(buttonSend).toHaveBeenCalledWith(
+      "60123456789",
+      expect.objectContaining({
+        buttons: [
+          { id: "cart_adjust", title: "Adjust" },
+          { id: "cart_proceed", title: "Proceed" },
+        ],
+        body: expect.stringContaining("Thank you for asking, Aina."),
+      }),
+    );
+    expect(textSend).not.toHaveBeenCalled();
+  });
+
+  it("answers a typed question at the T&C step and brings the customer back to Pay deposit", async () => {
+    db.thread.collected = {
+      ...db.thread.collected,
+      termsSent: true,
+      checkoutUrl: "https://checkout.stripe.com/test",
+      paymentMode: "deposit",
+      amountDueNowRm: 100,
+      remainingBalanceRm: 1290,
+    };
+    db.thread.status = "awaiting_deposit";
+    const handled = await handleCartClosingInbound({
+      fromNumber: "60123456789",
+      toNumber: "601154595369",
+      text: "Deposit tu refundable ke?",
+      waMessageId: "wamid.q2",
+      type: "text",
+    });
+    expect(handled).toBe(true);
+    expect(textSend).toHaveBeenCalled();
+    expect(ctaSend).toHaveBeenCalledWith(
+      "60123456789",
+      expect.objectContaining({
+        displayText: "Pay deposit",
+        url: "https://checkout.stripe.com/test",
+        body: expect.stringContaining("Terms & Conditions"),
+      }),
+    );
+  });
+
+  const say = (text: string) =>
+    handleCartClosingInbound({
+      fromNumber: "60123456789",
+      toNumber: "601154595369",
+      text,
+      waMessageId: `wamid.${text}`,
+      type: "text",
+    });
+  const useTool = (name: string, input: Record<string, unknown> = {}) => ({
+    content: [
+      { type: "text", text: "Sure, one moment." },
+      { type: "tool_use", id: "t1", name, input },
+    ],
+  });
+  const answer = (text: string) => ({ content: [{ type: "text", text }] });
+
+  it("answers before the quotation with the Get quotation button attached", async () => {
+    db.thread.collected = { firstReplySent: true };
+    model.create.mockResolvedValueOnce(answer("Yes, oat milk is available."));
+    await say("ada oat milk?");
+    expect(textSend).not.toHaveBeenCalled();
+    expect(flowSend).toHaveBeenCalledTimes(1);
+    expect(flowSend.mock.calls[0]?.[1]).toMatchObject({ body: "Yes, oat milk is available." });
+  });
+
+  it("fills the form with details typed in chat", async () => {
+    db.thread.collected = { firstReplySent: true };
+    model.create
+      .mockResolvedValueOnce(
+        useTool("save_form_details", {
+          customerName: "Aina",
+          eventDate: "2027-01-20",
+          startTime: "14:00",
+          venue: "Dewan Seri Melati, Shah Alam",
+        }),
+      )
+      .mockResolvedValueOnce(answer("Your form is filled in. Tap Get quotation to pick the cups."));
+    await say("Aina, wedding 20 Jan 2pm, 200 cups, Dewan Seri Melati Shah Alam");
+    expect(flowSend).toHaveBeenCalledTimes(1);
+    expect(flowSend.mock.calls[0]?.[1]?.data).toMatchObject({
+      customer_name: "Aina",
+      event_date: "2027-01-20",
+      start_time: "14:00",
+      venue_address: "Dewan Seri Melati, Shah Alam",
+    });
+    expect(db.thread.collected.quoteSent).toBeUndefined();
+  });
+
+  it("does not send the form twice on the first message", async () => {
+    db.thread.collected = {};
+    model.create.mockResolvedValueOnce(answer("Yes, we cover Putrajaya."));
+    await say("Can the cart come to Putrajaya for a company event?");
+    expect(flowSend).toHaveBeenCalledTimes(1);
+    expect(textSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a past date typed in chat", () => {
+    expect(cartFormDetailsFromChat({ eventDate: "2026-12-01" }, new Date("2026-12-23T04:00:00Z"))).toEqual({});
+  });
+
+  it("sends a changed quotation once, with nothing repeated after it", async () => {
+    model.create.mockResolvedValueOnce(useTool("update_quote", { cups: 200 })).mockResolvedValueOnce(answer("DONE"));
+    await say("make it 200 cups");
+    expect(buttonSend).toHaveBeenCalledTimes(1);
+    expect(textSend).not.toHaveBeenCalled();
+  });
+
+  it("answers a second question after the quotation without repeating the buttons", async () => {
+    model.create
+      .mockResolvedValueOnce(useTool("update_quote", { cups: 200 }))
+      .mockResolvedValueOnce(answer("Yes, oat milk is available."));
+    await say("200 cups, and ada oat milk?");
+    expect(buttonSend).toHaveBeenCalledTimes(1);
+    expect(textSend).toHaveBeenCalledTimes(1);
+    expect(textSend.mock.calls[0]?.[1]).toBe("Yes, oat milk is available.");
+  });
+
+  it("sends a fresh payment link when the old one has expired", async () => {
+    db.thread.collected = {
+      ...db.thread.collected,
+      termsSent: true,
+      checkoutUrl: "https://checkout.stripe.com/old",
+      checkoutCreatedAt: "2026-12-21T03:00:00.000Z",
+      paymentMode: "deposit",
+      amountDueNowRm: 100,
+      remainingBalanceRm: 1290,
+    };
+    await say("ok nak bayar");
+    expect(ctaSend).toHaveBeenCalledTimes(1);
+    expect(ctaSend.mock.calls[0]?.[1]?.url).toBe("https://checkout.stripe.com/new");
+  });
+
+  it("tells a person once when the AI asks a teammate", async () => {
+    model.create
+      .mockResolvedValueOnce(useTool("ask_teammate", { question: "Can the cart go to Ipoh?" }))
+      .mockResolvedValueOnce(answer("A teammate will reply to you here."));
+    await say("boleh pergi ipoh?");
+    expect(pulse.sendPulse).toHaveBeenCalledTimes(1);
+    expect(db.thread.collected.needsHuman).toMatchObject({ reason: "Can the cart go to Ipoh?" });
+    expect(textSend).toHaveBeenCalledTimes(1);
+    model.create
+      .mockResolvedValueOnce(useTool("ask_teammate", { question: "Still waiting on Ipoh." }))
+      .mockResolvedValueOnce(answer("A teammate will reply to you here."));
+    await say("so?");
+    expect(pulse.sendPulse).toHaveBeenCalledTimes(1);
+  });
+
+  it("replies and tells a person when the model is down", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    model.create.mockRejectedValue(new Error("overloaded"));
+    expect(await say("ada halal ke")).toBe(true);
+    expect(textSend.mock.calls[0]?.[1]).toContain("teammate will reply");
+    expect(pulse.sendPulse).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands a voice note in an open cart chat to a person", async () => {
+    const note = { fromNumber: "60123456789", toNumber: "601154595369", type: "audio", waMessageId: "wamid.vn" };
+    expect(await handleCartUnreadableInbound(note)).toBe(true);
+    expect(textSend).toHaveBeenCalledTimes(1);
+    expect(pulse.sendPulse).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves files alone when the sender has no cart enquiry", async () => {
+    db.thread.collected = {};
+    const photo = { fromNumber: "60123456789", toNumber: "601154595369", type: "image", waMessageId: "wamid.img" };
+    expect(await handleCartUnreadableInbound(photo)).toBe(false);
+    expect(textSend).not.toHaveBeenCalled();
+    expect(pulse.sendPulse).not.toHaveBeenCalled();
+  });
+});

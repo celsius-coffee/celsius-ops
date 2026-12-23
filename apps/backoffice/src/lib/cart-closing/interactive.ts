@@ -12,11 +12,12 @@ import {
   CART_BOOKING_FLOW_MESSAGE_BODY,
   CART_BOOKING_FLOW_SCREEN,
   CART_EVENTS_HERO_IMAGE_URL,
+  CART_FLOW_ADJUST_INTRO,
+  CART_FLOW_DETAILS_INTRO,
   CART_LOCATION_REQUEST_BODY,
-  CART_QUOTATION_PAYMENT_TERMS,
+  CART_PROCEED_BUTTON_ID,
+  CART_PROCEED_BUTTON_TITLE,
   CART_QUOTE_ACTIONS_BODY,
-  CART_SHARE_LOCATION_BUTTON_ID,
-  CART_SHARE_LOCATION_BUTTON_TITLE,
   WHATSAPP_REPLY_BUTTON_BODY_MAX,
   buildCartFlowPrefillData,
   cartFlowNavigateData,
@@ -61,6 +62,7 @@ export async function sendCartBookingFlowMessage(opts: {
   body?: string;
   collected?: Record<string, unknown> | null;
   headerImage?: boolean;
+  adjust?: boolean;
 }): Promise<{ ok: boolean; error?: string }> {
   const flowId = cartBookingFlowId();
   if (!flowId) {
@@ -68,6 +70,7 @@ export async function sendCartBookingFlowMessage(opts: {
   }
   const body = stripCartWhatsAppCopy(opts.body || CART_BOOKING_FLOW_MESSAGE_BODY);
   const prefill = buildCartFlowPrefillData({
+    intro: opts.adjust ? CART_FLOW_ADJUST_INTRO : CART_FLOW_DETAILS_INTRO,
     customerName: typeof opts.collected?.customerName === "string" ? opts.collected.customerName : "",
     eventDate: typeof opts.collected?.eventDate === "string" ? opts.collected.eventDate : "",
     eventTime: typeof opts.collected?.eventTime === "string" ? opts.collected.eventTime : "",
@@ -81,6 +84,12 @@ export async function sendCartBookingFlowMessage(opts: {
   // Only keys declared on DETAILS. Empty dropdown/date values are omitted;
   // Meta rejects them with (#131009) Parameter value is not valid.
   const data = cartFlowNavigateData(prefill, CART_BOOKING_FLOW_SCREEN);
+  const publishedPrefill = data
+    ? {
+        ...(typeof data.customer_name === "string" ? { customer_name: data.customer_name } : {}),
+        ...(typeof data.venue_address === "string" ? { venue_address: data.venue_address } : {}),
+      }
+    : undefined;
   let result = await sendWhatsAppCloudFlow(opts.to, {
     flowId,
     body,
@@ -100,6 +109,19 @@ export async function sendCartBookingFlowMessage(opts: {
       flowToken: `cart-${opts.to.replace(/[^0-9]/g, "")}-${Date.now()}`,
       replyToWaId: opts.replyToWaId,
       ...(data ? { data } : {}),
+    });
+  }
+  // Live Flow may still be the previous DETAILS schema (name + venue only).
+  if (!result.ok && result.errorCode === 131009 && publishedPrefill && Object.keys(publishedPrefill).length) {
+    result = await sendWhatsAppCloudFlow(opts.to, {
+      flowId,
+      body,
+      cta: CART_BOOKING_FLOW_CTA,
+      screen: CART_BOOKING_FLOW_SCREEN,
+      flowToken: `cart-${opts.to.replace(/[^0-9]/g, "")}-${Date.now()}`,
+      replyToWaId: opts.replyToWaId,
+      ...(opts.headerImage ? { headerImageUrl: CART_EVENTS_HERO_IMAGE_URL } : {}),
+      data: publishedPrefill,
     });
   }
   // Live Meta Flow published before the DETAILS/CUPS JSON still opens on BOOKING.
@@ -187,26 +209,27 @@ export async function sendCartQuoteActionButtons(opts: {
   from: string;
   replyToWaId?: string;
   body?: string;
+  headerDocument?: { mediaId: string; filename: string };
 }): Promise<{ ok: boolean; error?: string; overflow?: boolean }> {
   const body = stripCartWhatsAppCopy(opts.body || CART_QUOTE_ACTIONS_BODY);
   if (cartQuotationBodyExceedsWhatsAppLimit(body)) {
-    const termsIntact = body.includes(CART_QUOTATION_PAYMENT_TERMS);
     console.error(
-      `[cart-closing] quotation body is ${body.length} characters, over WhatsApp's ${WHATSAPP_REPLY_BUTTON_BODY_MAX} limit. Terms were not shortened.${termsIntact ? "" : " Terms block was missing from the oversized body."}`,
+      `[cart-closing] quotation body is ${body.length} characters, over WhatsApp's ${WHATSAPP_REPLY_BUTTON_BODY_MAX} limit.`,
     );
     return {
       ok: false,
       overflow: true,
-      error: `Quotation body is ${body.length} characters, over WhatsApp's ${WHATSAPP_REPLY_BUTTON_BODY_MAX} character limit. Terms were not shortened.`,
+      error: `Quotation body is ${body.length} characters, over WhatsApp's ${WHATSAPP_REPLY_BUTTON_BODY_MAX} character limit.`,
     };
   }
   const result = await sendWhatsAppCloudReplyButtons(opts.to, {
     body,
     buttons: [
       { id: CART_ADJUST_BUTTON_ID, title: CART_ADJUST_BUTTON_TITLE },
-      { id: CART_SHARE_LOCATION_BUTTON_ID, title: CART_SHARE_LOCATION_BUTTON_TITLE },
+      { id: CART_PROCEED_BUTTON_ID, title: CART_PROCEED_BUTTON_TITLE },
     ],
     replyToWaId: opts.replyToWaId,
+    ...(opts.headerDocument ? { headerDocument: opts.headerDocument } : {}),
   });
   await recordInteractiveSend({
     to: opts.to,

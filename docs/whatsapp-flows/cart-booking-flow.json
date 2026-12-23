@@ -9,9 +9,21 @@
       "id": "DETAILS",
       "title": "Basic details",
       "data": {
+        "intro": {
+          "type": "string",
+          "__example__": "Name, event date, start time, and venue."
+        },
         "customer_name": {
           "type": "string",
           "__example__": ""
+        },
+        "event_date": {
+          "type": "string",
+          "__example__": "2027-01-16"
+        },
+        "start_time": {
+          "type": "string",
+          "__example__": "10:00"
         },
         "venue_address": {
           "type": "string",
@@ -27,7 +39,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Name, event date, start time, and venue."
+            "text": "${data.intro}"
           },
           {
             "type": "TextInput",
@@ -42,13 +54,15 @@
             "name": "event_date",
             "label": "Event date",
             "required": true,
-            "helper-text": "Malaysia date of the event"
+            "helper-text": "Malaysia date of the event",
+            "init-value": "${data.event_date}"
           },
           {
             "type": "Dropdown",
             "name": "start_time",
             "label": "Start time",
             "required": true,
+            "init-value": "${data.start_time}",
             "data-source": [
               { "id": "08:00", "title": "8:00 AM" },
               { "id": "08:30", "title": "8:30 AM" },

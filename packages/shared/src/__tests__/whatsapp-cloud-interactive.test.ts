@@ -114,22 +114,27 @@ describe("WhatsApp interactive Flow and location request payloads", () => {
     expect(String((payload.interactive as { action: { parameters: { display_text: string } } }).action.parameters.display_text).length).toBeLessThanOrEqual(20);
   });
 
-  it("builds Adjust and Share Location reply buttons", () => {
+  it("builds Adjust and Proceed reply buttons with an optional PDF header", () => {
     const payload = buildWhatsAppCloudReplyButtonsPayload({
       to: "60123456789",
-      body: "Tap Adjust to change any detail, or Share Location to drop the venue pin.",
+      body: "Please review the quotation.",
       buttons: [
         { id: "cart_adjust", title: "Adjust" },
-        { id: "cart_share_location", title: "Share Location" },
+        { id: "cart_proceed", title: "Proceed" },
       ],
+      headerDocument: { mediaId: "media-pdf", filename: "Quotation.pdf" },
     });
     expect(payload).toMatchObject({
       interactive: {
         type: "button",
+        header: {
+          type: "document",
+          document: { id: "media-pdf", filename: "Quotation.pdf" },
+        },
         action: {
           buttons: [
             { type: "reply", reply: { id: "cart_adjust", title: "Adjust" } },
-            { type: "reply", reply: { id: "cart_share_location", title: "Share Location" } },
+            { type: "reply", reply: { id: "cart_proceed", title: "Proceed" } },
           ],
         },
       },

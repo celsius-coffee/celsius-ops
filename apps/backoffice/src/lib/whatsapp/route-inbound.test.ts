@@ -112,6 +112,7 @@ vi.mock("@/lib/ops-intake", () => ({
 
 vi.mock("@/lib/cart-closing/agent", () => ({
   handleCartClosingInbound: vi.fn(async () => true),
+  handleCartUnreadableInbound: vi.fn(async () => true),
 }));
 
 import { sendWhatsAppCloudText } from "@celsius/shared";

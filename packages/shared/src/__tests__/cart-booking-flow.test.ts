@@ -46,6 +46,12 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(details.layout.children.find((c: { name?: string }) => c.name === "customer_name")["init-value"]).toBe(
       "${data.customer_name}",
     );
+    expect(details.layout.children.find((c: { name?: string }) => c.name === "event_date")["init-value"]).toBe(
+      "${data.event_date}",
+    );
+    expect(details.layout.children.find((c: { name?: string }) => c.name === "start_time")["init-value"]).toBe(
+      "${data.start_time}",
+    );
     expect(details.data.customer_name.__example__).toBe("");
     expect(details.data.venue_address.__example__).toBe("");
     expect(details.layout.children.find((c: { name?: string }) => c.name === "venue_address")).toMatchObject({
@@ -57,7 +63,9 @@ describe("cart booking WhatsApp Flow JSON", () => {
       venue_address: "${screen.DETAILS.form.venue_address}",
     });
     expect(JSON.stringify(docsJson)).not.toMatch(/RM \d/);
-    expect(details.layout.children.find((c: { name?: string }) => c.name === "start_time")["init-value"]).toBeUndefined();
+    expect(details.layout.children.find((c: { name?: string }) => c.name === "start_time")["init-value"]).toBe(
+      "${data.start_time}",
+    );
     expect(details.layout.children.find((c: { type: string }) => c.type === "Footer")["on-click-action"].payload).toEqual({});
     expect(JSON.stringify(docsJson)).not.toMatch(/open_url|EmbeddedLink|data_channel_uri|data_api_version/);
     const cupsFields = cupsScreen.layout.children.map((c: { name?: string }) => c.name).filter(Boolean);
@@ -96,7 +104,7 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(CART_BOOKING_FLOW_JSON.screens[0].id).toBe("DETAILS");
     expect(CART_BOOKING_FLOW_JSON.screens[0].layout.children[1]).toMatchObject({
       type: "TextBody",
-      text: "Name, event date, start time, and venue.",
+      text: "${data.intro}",
     });
     expect(containsCartEmoji(CART_LOCATION_REQUEST_BODY)).toBe(false);
     expect(CART_LOCATION_REQUEST_BODY).not.toContain("—");
@@ -296,6 +304,7 @@ describe("venue pin formatting", () => {
         packageNotes: "Event: Wedding.",
       }),
     ).toEqual({
+      intro: "Name, event date, start time, and venue.",
       customer_name: "Aina Rahman",
       event_date: "2026-12-27",
       start_time: "14:00",
@@ -328,6 +337,7 @@ describe("venue pin formatting", () => {
     expect(parameters.flow_cta).toBe("Get quotation");
     expect((parameters.flow_action_payload as { screen: string; data: Record<string, string> }).screen).toBe("DETAILS");
     expect((parameters.flow_action_payload as { data: Record<string, string> }).data).toEqual({
+      intro: "Name, event date, start time, and venue.",
       customer_name: "",
       venue_address: "",
     });

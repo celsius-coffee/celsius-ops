@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { isCartTestThread } from "./test-mode";
+import { readCartNeedsHuman } from "./handoff";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 
 export async function listCartThreads(now = new Date()) {
@@ -25,6 +26,7 @@ export async function listCartThreads(now = new Date()) {
       aiPaused: t.aiPaused,
       status: t.status,
       testMode: isCartTestThread(t),
+      needsHuman: readCartNeedsHuman(t.collected),
       lastBody: last?.body ?? "",
       lastDirection: last?.direction === "inbound" ? "IN" : "OUT",
       lastAt: (last?.timestamp ?? t.updatedAt).toISOString(),
@@ -32,7 +34,8 @@ export async function listCartThreads(now = new Date()) {
       bookingStatus: t.bookings[0]?.status ?? null,
     });
   }
-  return out;
+  // Chats waiting for a person come first; the rest stay newest first.
+  return out.sort((a, b) => Number(!!b.needsHuman) - Number(!!a.needsHuman));
 }
 
 export async function getCartThread(phoneRaw: string, now = new Date()) {
@@ -66,6 +69,7 @@ export async function getCartThread(phoneRaw: string, now = new Date()) {
     aiPaused: thread.aiPaused,
     status: thread.status,
     testMode: isCartTestThread(thread),
+    needsHuman: readCartNeedsHuman(thread.collected),
     collected: thread.collected,
     windowOpen: await isCartWindowOpen(phone, now),
     bookings: thread.bookings.map((b) => ({
