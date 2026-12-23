@@ -7,12 +7,16 @@
  * messages are sent by tools and are never rewritten.
  */
 import Anthropic from "@anthropic-ai/sdk";
+import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
   CART_ALREADY_PAID_REPLY,
   buildCartPayCtaBody,
   cartBookingBlocksNewQuote,
+  cartStartTimeIdFromEventTime,
+  formatCartVenueText,
+  mytYmd,
   describeWhatsAppSendError,
   formatCartQuote,
   isCartBookingFlowConfigured,
@@ -28,6 +32,7 @@ import {
 } from "@celsius/shared";
 import {
   customerFacingCollected,
+  preserveCartTestFlags,
   readCartTestCollected,
 } from "./test-mode";
 import { CART_CLOSING_SYSTEM } from "./prompt";
@@ -138,6 +143,24 @@ function inboundKind(evt: CartInboundEvent): "text" | "nfm_reply" | "button_repl
   return null;
 }
 
+/**
+ * Details the customer typed in chat, kept to pre-fill the Get quotation form.
+ * Cup size and count stay on the form: only a submitted form is quoted.
+ */
+export function cartFormDetailsFromChat(input: Record<string, unknown>, now: Date = new Date()): Partial<Collected> {
+  const str = (key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
+  const details: Partial<Collected> = {};
+  const name = str("customerName").slice(0, 80);
+  if (name) details.customerName = name;
+  const date = parseCartEventDate(str("eventDate"), now);
+  if (date && date >= mytYmd(now)) details.eventDate = date;
+  const start = cartStartTimeIdFromEventTime(str("startTime"));
+  if (start) details.startTime = start;
+  const venue = str("venue") ? formatCartVenueText(str("venue")) : "";
+  if (venue) details.location = venue;
+  return details;
+}
+
 async function latestBookingStatus(phone: string): Promise<string | null> {
   const booking = await prisma.cartBooking.findFirst({
     where: { phone },
@@ -157,6 +180,18 @@ async function bringBackToStep(opts: {
   replyToWaId?: string;
 }): Promise<void> {
   const cleanReply = stripCartWhatsAppCopy(opts.reply);
+  // Before the quotation, every answer carries the form, filled in with
+  // whatever the customer has already typed.
+  if (opts.step === "form" && isCartBookingFlowConfigured()) {
+    const sent = await sendCartBookingFlowMessage({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+      body: cleanReply,
+      collected: opts.collected as Record<string, unknown>,
+    });
+    if (sent.ok) return;
+  }
   if (opts.step === "quote_sent") {
     const sent = await sendCartQuoteActionButtons({
       to: opts.phone,
@@ -379,6 +414,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     const bookingStatus = await latestBookingStatus(phone);
     let step = cartClosingStep({ collected, bookingStatus });
 
+    let greetedNow = false;
     if (step === "greeting") {
       const claimedFirstReply = await claimCartCollectedFlag({
         threadId: claimedThread.id,
@@ -392,6 +428,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       });
       collected.firstReplySent = true;
       step = "form";
+      greetedNow = true;
       if (isSimpleCartOpener(text)) return true;
     }
 
@@ -436,6 +473,20 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
         description:
           "Send or resend the Get quotation form. Use when the customer needs the form. Do not rewrite the greeting.",
         input_schema: { type: "object", properties: {} },
+      },
+      {
+        name: "save_form_details",
+        description:
+          "Save the name, date, start time or venue the customer typed, so the Get quotation form opens with them filled in. Pass only what they clearly stated. Never pass a question as the venue. Your reply is then sent with the Get quotation button.",
+        input_schema: {
+          type: "object",
+          properties: {
+            customerName: { type: "string" },
+            eventDate: { type: "string", description: "YYYY-MM-DD" },
+            startTime: { type: "string", description: "24-hour HH:MM, on the hour or half hour" },
+            venue: { type: "string" },
+          },
+        },
       },
       {
         name: "send_quotation",
@@ -491,6 +542,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     let reply = "";
     let sentApprovedStep = false;
     let handoffReason = "";
+    let savedFormDetails = false;
     for (let i = 0; i < 4; i++) {
       let resp: Anthropic.Message;
       try {
@@ -574,6 +626,27 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               resultText = sent.ok
                 ? `Booking Flow sent with the Get quotation button. ${ALREADY_SENT_NOTE}`
                 : sent.error || "Could not send the booking Flow.";
+            }
+          } else if (tool.name === "save_form_details") {
+            const details = cartFormDetailsFromChat(input);
+            if (step !== "form") {
+              resultText = "The form is already submitted. For a change of date, time or venue, invite them to tap Adjust.";
+            } else if (!Object.keys(details).length) {
+              resultText = "Nothing saved. The date must be a real future date and the time must be HH:MM.";
+            } else {
+              await prisma.cartBookingThread.update({
+                where: { id: claimedThread.id },
+                data: {
+                  collected: preserveCartTestFlags(latest?.collected ?? claimedThread.collected, {
+                    ...nextCollected,
+                    ...details,
+                  }) as Prisma.InputJsonValue,
+                  ...(details.customerName ? { customerName: details.customerName } : {}),
+                },
+              });
+              Object.assign(nextCollected, details);
+              savedFormDetails = true;
+              resultText = `Saved for the form: ${JSON.stringify(details)}. Do not call send_booking_flow: your reply carries the button. Ask them to tap Get quotation, check the details and pick the cups.`;
             }
           } else if (tool.name === "send_quotation") {
             if (!nextCollected.customerName || !nextCollected.eventDate || !nextCollected.cupSize || !nextCollected.cups) {
@@ -667,7 +740,8 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
 
     // The step's buttons are already the last thing sent (or a person is taking
     // over), so the answer goes out as plain text instead of repeating them.
-    if (sentApprovedStep || handoffReason) {
+    const greetingHasTheForm = greetedNow && !savedFormDetails;
+    if (sentApprovedStep || handoffReason || greetingHasTheForm) {
       await sendCustomerReply({
         to: phone,
         from: evt.toNumber,

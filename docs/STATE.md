@@ -20,7 +20,9 @@ current month.
   Pay buttons were sent twice after a tool call; a model error left the
   customer with no reply. New: `ask_teammate`, and voice notes, photos and
   files in an open cart chat, mark the thread "Needs reply" in Cart WhatsApp
-  and send one message on the pulse channel. The mark is `collected.needsHuman`
+  and send one message on the pulse channel. Details typed in chat are
+  saved (`save_form_details`) and pre-fill the Flow; every answer before the
+  quotation is the body of the Get quotation message. The mark is `collected.needsHuman`
   (no migration). Resume: `/test` on WhatsApp after deploy; the model's own
   replies have only been tested with a stub.
 

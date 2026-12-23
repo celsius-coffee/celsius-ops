@@ -92,11 +92,12 @@ vi.mock("@celsius/shared", async () => {
   };
 });
 
-import { sendWhatsAppCloudCtaUrl, sendWhatsAppCloudReplyButtons, sendWhatsAppCloudText } from "@celsius/shared";
-import { handleCartClosingInbound, handleCartUnreadableInbound } from "./agent";
+import { sendWhatsAppCloudFlow, sendWhatsAppCloudCtaUrl, sendWhatsAppCloudReplyButtons, sendWhatsAppCloudText } from "@celsius/shared";
+import { cartFormDetailsFromChat, handleCartClosingInbound, handleCartUnreadableInbound } from "./agent";
 
 const buttonSend = vi.mocked(sendWhatsAppCloudReplyButtons);
 const textSend = vi.mocked(sendWhatsAppCloudText);
+const flowSend = vi.mocked(sendWhatsAppCloudFlow);
 const ctaSend = vi.mocked(sendWhatsAppCloudCtaUrl);
 
 describe("cart closing agent inbound routing", () => {
@@ -196,6 +197,50 @@ describe("cart closing agent inbound routing", () => {
     ],
   });
   const answer = (text: string) => ({ content: [{ type: "text", text }] });
+
+  it("answers before the quotation with the Get quotation button attached", async () => {
+    db.thread.collected = { firstReplySent: true };
+    model.create.mockResolvedValueOnce(answer("Yes, oat milk is available."));
+    await say("ada oat milk?");
+    expect(textSend).not.toHaveBeenCalled();
+    expect(flowSend).toHaveBeenCalledTimes(1);
+    expect(flowSend.mock.calls[0]?.[1]).toMatchObject({ body: "Yes, oat milk is available." });
+  });
+
+  it("fills the form with details typed in chat", async () => {
+    db.thread.collected = { firstReplySent: true };
+    model.create
+      .mockResolvedValueOnce(
+        useTool("save_form_details", {
+          customerName: "Aina",
+          eventDate: "2027-01-20",
+          startTime: "14:00",
+          venue: "Dewan Seri Melati, Shah Alam",
+        }),
+      )
+      .mockResolvedValueOnce(answer("Your form is filled in. Tap Get quotation to pick the cups."));
+    await say("Aina, wedding 20 Jan 2pm, 200 cups, Dewan Seri Melati Shah Alam");
+    expect(flowSend).toHaveBeenCalledTimes(1);
+    expect(flowSend.mock.calls[0]?.[1]?.data).toMatchObject({
+      customer_name: "Aina",
+      event_date: "2027-01-20",
+      start_time: "14:00",
+      venue_address: "Dewan Seri Melati, Shah Alam",
+    });
+    expect(db.thread.collected.quoteSent).toBeUndefined();
+  });
+
+  it("does not send the form twice on the first message", async () => {
+    db.thread.collected = {};
+    model.create.mockResolvedValueOnce(answer("Yes, we cover Putrajaya."));
+    await say("Can the cart come to Putrajaya for a company event?");
+    expect(flowSend).toHaveBeenCalledTimes(1);
+    expect(textSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a past date typed in chat", () => {
+    expect(cartFormDetailsFromChat({ eventDate: "2026-12-01" }, new Date("2026-12-23T04:00:00Z"))).toEqual({});
+  });
 
   it("sends a changed quotation once, with nothing repeated after it", async () => {
     model.create.mockResolvedValueOnce(useTool("update_quote", { cups: 200 })).mockResolvedValueOnce(answer("DONE"));
