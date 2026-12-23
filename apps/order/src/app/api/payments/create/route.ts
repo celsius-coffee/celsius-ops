@@ -6,6 +6,7 @@ import { providerForMethod } from "@/lib/payments/routing";
 import { isIpay88Ready } from "@/lib/ipay88/client";
 import { markRmOrderPaid } from "@/lib/revenue-monster/order-status";
 import type { OrderRow } from "@/lib/supabase/types";
+import { isHostedMethod } from "@/lib/payments/settle-route";
 
 export async function POST(request: NextRequest) {
   try {
@@ -76,6 +77,10 @@ export async function POST(request: NextRequest) {
         /* gateway query failed — fall through and let the customer try a fresh checkout */
       }
     }
+    // Record what the customer is actually paying with. "Change payment method"
+    // used to leave the first pick on the row (e.g. apple_pay on an FPX
+    // payment), which stopped the installed apps polling for confirmation.
+    const methodUpdate = isHostedMethod(paymentMethod) ? { payment_method: paymentMethod } : {};
     // .trim() guards against accidental trailing newlines in the
     // Vercel env var textarea — without it the resulting notifyUrl
     // would contain a \n and RM rejects with "The notifyUrl format
@@ -92,7 +97,7 @@ export async function POST(request: NextRequest) {
       }
       await supabase
         .from("orders")
-        .update({ payment_checkout_id: ipay88CheckoutId(order.order_number) } as Record<string, unknown>)
+        .update({ payment_checkout_id: ipay88CheckoutId(order.order_number), ...methodUpdate } as Record<string, unknown>)
         .eq("id", order.id);
       const isApp = typeof redirectUrlOverride === "string" && redirectUrlOverride.startsWith("celsiuscoffee://");
       const qs = new URLSearchParams({ orderId: order.id, method: paymentMethod, return: isApp ? "app" : "web" });
@@ -114,10 +119,14 @@ export async function POST(request: NextRequest) {
     // Payment Checkout endpoint when the webhook is unreliable (which is
     // the documented case for Direct Payment Checkout). Each retry mints a
     // new checkoutId — overwrite so we always poll the latest attempt.
-    await supabase
+    const { error: saveError } = await supabase
       .from("orders")
-      .update({ payment_checkout_id: checkoutId } as Record<string, unknown>)
+      .update({ payment_checkout_id: checkoutId, ...methodUpdate } as Record<string, unknown>)
       .eq("id", order.id);
+    if (saveError) {
+      // Without the id, only the RM webhook can settle this order.
+      console.error(`[payments/create] ${order.order_number}: could not save checkout id`, saveError.message);
+    }
 
     return NextResponse.json({ paymentUrl });
   } catch (err) {
