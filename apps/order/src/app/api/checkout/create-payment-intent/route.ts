@@ -179,6 +179,19 @@ export async function POST(request: NextRequest) {
       stripeAccountRequestOptions(stripeAccountId),
     );
 
+    // Keep the row on the method being paid with now, so a customer who moved
+    // from FPX to Apple Pay is also looked up at Stripe by the settle crons.
+    if (stripeTypes && paymentMethod !== order.payment_method) {
+      const { error: methodError } = await supabase
+        .from("orders")
+        .update({ payment_method: String(paymentMethod) } as Record<string, unknown>)
+        .eq("id", order.id)
+        .in("status", ["pending", "failed"]);
+      if (methodError) {
+        console.error(`[create-payment-intent] ${order.order_number}: could not save method`, methodError.message);
+      }
+    }
+
     return NextResponse.json({
       clientSecret:    paymentIntent.client_secret,
       paymentIntentId: paymentIntent.id,

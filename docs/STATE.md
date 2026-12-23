@@ -85,6 +85,21 @@ current month.
   No migration. Existing installs with a stored token recover on the server
   deploy alone; installs with a phone and no token need one OTP sign-in.
 
+- 2026-12-22 — **App orders came out ~20 min late: settle paths routed on the
+  method, not the checkout (PR #1319).** C-7242 (Google Pay, 20 Dec),
+  C-4937 (Apple Pay, 21 Dec) and C-6736 (Google Pay, 10 Dec) carried an RM
+  checkout id while `payment_method` still named the Stripe wallet, which is what
+  "Change payment method" on the native order screen leaves behind. The RM
+  webhook, the poll and `reconcile-pending` all returned early for non-RM
+  methods, so only the 15-min `expire-orders` sweep settled them. Stripe Connect
+  (#1311) is NOT the cause: two of the three predate it. Fix: a stored checkout
+  id always means "ask the hosted gateway" (`lib/payments/settle-route.ts`),
+  and `payments/create` records the method actually used. A staff
+  WhatsApp alert for unprinted or unconfirmed orders was written and left out at
+  the owner's request (23 Dec). **Lesson: never decide where the money is from `payment_method`.**
+  Open: C-9532 / C-J7SF75 / C-5W8C01 (Conezion) completed with no docket stamp,
+  cause unknown.
+
 - 2026-12-22 — **Cart Flow 131009 and Stripe paid check (on the closing-loop PR).**
   Production main at 21 Dec 13:14 and 13:21 UTC sent `flow_action_payload.screen`
   `DETAILS` to the still-published Flow whose first screen is `BOOKING`
