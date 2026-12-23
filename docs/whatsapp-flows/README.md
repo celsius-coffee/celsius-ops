@@ -45,7 +45,18 @@ Screen 2 (`CUPS`):
 | Cup size (`7 oz` / `13 oz`) | `RadioButtonsGroup` | Yes |
 | How many cups | `Dropdown` | Yes |
 
-Native Back works between `CUPS` and `DETAILS`. The venue is collected on
+Screen 3 (`MENU`):
+
+| Field | Component | Required |
+| --- | --- | --- |
+| Drinks (any of the 6) | `CheckboxGroup` | No, can be sent later in chat |
+| Oat milk cups | `Dropdown` | No |
+
+Oat milk is +RM 1 per oat milk cup, never more cups than the booking. The
+server adds it to the quotation, PDF, checkout and balance. Merge and deploy
+the code before publishing this screen: older code ignores the oat milk count.
+
+Native Back works between all three screens. The venue is collected on
 the Get quotation form and saved as the booking location. **Share Location**
 after the quotation is only for adding or correcting a pin. No database
 migration.
@@ -68,8 +79,9 @@ require full payment upfront.
    custom / without endpoint Flow. Do **not** attach a data-exchange endpoint.
 4. Open the Flow JSON editor. Delete the sample JSON. Paste the full contents
    of `docs/whatsapp-flows/cart-booking-flow.json`.
-5. Save. Use **Preview** and complete both screens. Confirm name, DatePicker,
-   30-minute start times, event type, cup size, cup count, and native Back.
+5. Save. Use **Preview** and complete all three screens. Confirm name, DatePicker,
+   30-minute start times, event type, cup size, cup count, drinks, oat milk
+   cups, a blank menu, and native Back.
 6. Click **Publish**. Copy the Flow ID Meta shows after publish.
 7. In Vercel, project **celsius-backoffice** (production and preview):
    - Set `WHATSAPP_CART_BOOKING_FLOW_ID` to that Flow ID.

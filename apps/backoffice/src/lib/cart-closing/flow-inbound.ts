@@ -20,6 +20,9 @@ import {
   cartVenueForCheckout,
   cartVenueIsPending,
   cartVenueSavedReply,
+  cartDrinksFromNotes,
+  cartOatMilkCupsFromNotes,
+  withCartMenuNotes,
   formatCartVenueLocation,
   formatCartVenueText,
   isCartDiscountRequest,
@@ -107,6 +110,7 @@ export function cartCheckoutIsFresh(collected: CollectedCartDetails, now: Date =
       now,
       0,
       collected.branding === true,
+      cartOatMilkCupsFromNotes(collected.packageNotes),
     );
     return plan.mode === collected.paymentMode && plan.amountDueNowRm === collected.amountDueNowRm;
   } catch {
@@ -201,6 +205,7 @@ export async function sendCartQuotationWithCheckout(opts: {
         opts.now ?? new Date(),
         0,
         normalized.branding === true,
+        cartOatMilkCupsFromNotes(normalized.packageNotes),
       )
     : null;
   const quote = plan?.quote
@@ -209,13 +214,15 @@ export async function sendCartQuotationWithCheckout(opts: {
           normalized.cupSize === "13oz" ? "13oz" : "7oz",
           Number(normalized.requestedCups ?? normalized.cups),
           normalized.branding === true,
+          cartOatMilkCupsFromNotes(normalized.packageNotes),
         )
       : null);
   const checkoutDetails: CollectedCartDetails = {
     ...normalized,
     cups: plan?.quote.cups ?? normalized.cups,
     location: cartVenueForCheckout(normalized.location),
-    packageNotes: normalized.packageNotes?.trim() ? normalized.packageNotes : "none",
+    // Fewer cups can mean fewer oat milk cups: keep the notes at what is charged.
+    packageNotes: withCartMenuNotes(normalized.packageNotes, { oatMilkCups: quote?.oatMilkCups ?? 0 }),
     discountRm: 0,
   };
 
@@ -463,6 +470,16 @@ export async function handleCartBookingFlowReply(opts: {
   }
 
   const previous = readCollectedCartDetails(opts.previousCollected);
+  // The menu is optional on the form: blank keeps what they already told us.
+  const keptDrinks = parsed.drinks.length ? [] : cartDrinksFromNotes(previous.packageNotes);
+  const keptOatMilk = parsed.oatMilkCups == null ? cartOatMilkCupsFromNotes(previous.packageNotes) : 0;
+  const menuNotes =
+    keptDrinks.length || keptOatMilk
+      ? withCartMenuNotes(parsed.details.packageNotes, {
+          ...(keptDrinks.length ? { drinks: keptDrinks } : {}),
+          ...(keptOatMilk ? { oatMilkCups: keptOatMilk } : {}),
+        })
+      : parsed.details.packageNotes ?? "none";
   const next: CollectedCartDetails = {
     ...previous,
     customerName: parsed.details.customerName ?? undefined,
@@ -473,7 +490,7 @@ export async function handleCartBookingFlowReply(opts: {
     cupSize: parsed.details.cupSize as CartCupSize,
     cups: parsed.details.cups ?? undefined,
     requestedCups: parsed.details.requestedCups ?? undefined,
-    packageNotes: parsed.details.packageNotes ?? "none",
+    packageNotes: menuNotes,
     branding: parsed.details.branding === true,
     location: parsed.details.location ?? previous.location,
     discountRm: 0,
@@ -710,6 +727,7 @@ export async function handleCartQuoteFollowUpText(opts: {
             opts.now ?? new Date(),
             0,
             previous.branding === true,
+            cartOatMilkCupsFromNotes(previous.packageNotes),
           ).totalRm
         : 0;
     const body =

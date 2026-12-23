@@ -2,7 +2,8 @@
   "version": "7.3",
   "routing_model": {
     "DETAILS": ["CUPS"],
-    "CUPS": []
+    "CUPS": ["MENU"],
+    "MENU": []
   },
   "screens": [
     {
@@ -120,8 +121,6 @@
     {
       "id": "CUPS",
       "title": "Cups and event",
-      "terminal": true,
-      "success": true,
       "data": {},
       "layout": {
         "type": "SingleColumnLayout",
@@ -132,7 +131,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Pick the event type, cup size, then how many cups. We will send the quotation next."
+            "text": "Pick the event type, cup size, then how many cups."
           },
           {
             "type": "Dropdown",
@@ -183,6 +182,71 @@
           },
           {
             "type": "Footer",
+            "label": "Continue",
+            "on-click-action": {
+              "name": "navigate",
+              "next": {
+                "type": "screen",
+                "name": "MENU"
+              },
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "MENU",
+      "title": "Drinks menu",
+      "terminal": true,
+      "success": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Drinks menu"
+          },
+          {
+            "type": "TextBody",
+            "text": "Pick your drinks now, or leave this blank and tell us later in the chat. We will send the quotation next."
+          },
+          {
+            "type": "CheckboxGroup",
+            "name": "drinks",
+            "label": "Drinks",
+            "required": false,
+            "data-source": [
+              { "id": "black", "title": "Black" },
+              { "id": "latte", "title": "Latte" },
+              { "id": "caramel_latte", "title": "Caramel Latte" },
+              { "id": "hazelnut_latte", "title": "Hazelnut Latte" },
+              { "id": "matcha", "title": "Matcha" },
+              { "id": "chocolate", "title": "Chocolate" }
+            ]
+          },
+          {
+            "type": "Dropdown",
+            "name": "oat_milk_cups",
+            "label": "Oat milk cups",
+            "required": false,
+            "helper-text": "How many of your cups need oat milk",
+            "data-source": [
+              { "id": "0", "title": "No oat milk" },
+              { "id": "10", "title": "10 cups" },
+              { "id": "20", "title": "20 cups" },
+              { "id": "30", "title": "30 cups" },
+              { "id": "50", "title": "50 cups" },
+              { "id": "80", "title": "80 cups" },
+              { "id": "100", "title": "100 cups" },
+              { "id": "150", "title": "150 cups" },
+              { "id": "200", "title": "200 cups" },
+              { "id": "all", "title": "All cups" }
+            ]
+          },
+          {
+            "type": "Footer",
             "label": "Get quotation",
             "on-click-action": {
               "name": "complete",
@@ -191,9 +255,11 @@
                 "event_date": "${screen.DETAILS.form.event_date}",
                 "start_time": "${screen.DETAILS.form.start_time}",
                 "venue_address": "${screen.DETAILS.form.venue_address}",
-                "event_types": "${form.event_types}",
-                "cup_size": "${form.cup_size}",
-                "estimated_cups": "${form.estimated_cups}"
+                "event_types": "${screen.CUPS.form.event_types}",
+                "cup_size": "${screen.CUPS.form.cup_size}",
+                "estimated_cups": "${screen.CUPS.form.estimated_cups}",
+                "drinks": "${form.drinks}",
+                "oat_milk_cups": "${form.oat_milk_cups}"
               }
             }
           }

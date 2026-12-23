@@ -1,4 +1,5 @@
 import {
+  cartOatMilkCupsFromNotes,
   expectedCartCheckout,
   missingCartBookingFields,
   parseCartEventDate,
@@ -58,6 +59,7 @@ export async function createCartCheckoutLink(input: {
     eventDate,
     discountRm: input.discountRm,
     branding: input.branding,
+    oatMilkCups: cartOatMilkCupsFromNotes(input.packageNotes),
   });
 
   const secret = orderAppCronSecret();

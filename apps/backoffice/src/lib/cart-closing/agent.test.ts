@@ -55,7 +55,8 @@ vi.mock("@/lib/prisma", () => ({
       }),
     },
     cartBooking: {
-      findFirst: vi.fn(async () => null),
+      findFirst: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
+      updateMany: vi.fn(async () => ({ count: 1 })),
     },
     whatsAppMessage: {
       findMany: vi.fn(async () => []),
@@ -93,6 +94,8 @@ vi.mock("@celsius/shared", async () => {
 });
 
 import { sendWhatsAppCloudFlow, sendWhatsAppCloudCtaUrl, sendWhatsAppCloudReplyButtons, sendWhatsAppCloudText } from "@celsius/shared";
+import { prisma } from "@/lib/prisma";
+import { createCartCheckoutLink } from "./checkout";
 import { cartFormDetailsFromChat, handleCartClosingInbound, handleCartUnreadableInbound } from "./agent";
 
 const buttonSend = vi.mocked(sendWhatsAppCloudReplyButtons);
@@ -310,5 +313,77 @@ describe("cart closing agent inbound routing", () => {
     expect(await handleCartUnreadableInbound(photo)).toBe(false);
     expect(textSend).not.toHaveBeenCalled();
     expect(pulse.sendPulse).not.toHaveBeenCalled();
+  });
+
+  describe("drinks chosen in chat", () => {
+    const updateMany = vi.mocked(prisma.cartBooking.updateMany);
+    const checkout = vi.mocked(createCartCheckoutLink);
+    const paidBooking = (extra: Record<string, unknown> = {}) =>
+      vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue({
+        id: "b1",
+        status: "paid",
+        cups: 200,
+        packageNotes: "Event: Nikah. Drinks: to be confirmed.",
+        totalRm: 1680,
+        amountPaidRm: 100,
+        stripeBalanceCheckoutSessionId: null,
+        ...extra,
+      } as never);
+    const pick = (input: Record<string, unknown>) =>
+      model.create.mockResolvedValueOnce(useTool("save_menu", input)).mockResolvedValueOnce(answer("Noted, thank you."));
+    afterEach(() => {
+      vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue(null as never);
+    });
+
+    it("saves drinks before payment without a new quotation", async () => {
+      pick({ drinks: ["Latte", "Matcha", "Teh Tarik"] });
+      await say("nak latte dengan matcha");
+      expect(db.thread.collected.packageNotes).toBe("Drinks: Latte, Matcha.");
+      expect(checkout).not.toHaveBeenCalled();
+    });
+
+    it("sends one fresh quotation when oat milk is added before payment", async () => {
+      model.create.mockResolvedValueOnce(useTool("save_menu", { oatMilkCups: 30 })).mockResolvedValueOnce(answer("DONE"));
+      await say("30 cawan oat milk");
+      expect(checkout).toHaveBeenCalledTimes(1);
+      expect((checkout.mock.calls[0] as unknown as [{ packageNotes: string; cups: number }])[0]).toMatchObject({
+        packageNotes: "Oat milk: 30 cups.",
+        cups: 100,
+      });
+      expect(buttonSend).toHaveBeenCalledTimes(1);
+      expect(textSend).not.toHaveBeenCalled();
+    });
+
+    it("puts oat milk chosen after the deposit on the balance", async () => {
+      paidBooking();
+      pick({ drinks: ["Latte"], oatMilkCups: 50 });
+      await say("latte, 50 oat milk");
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "b1", status: "paid", stripeBalanceCheckoutSessionId: null, totalRm: 1680 },
+        data: { packageNotes: "Event: Nikah. Drinks: Latte. Oat milk: 50 cups.", totalRm: 1730 },
+      });
+      const toolResult = JSON.stringify(model.create.mock.calls[1]?.[0].messages);
+      expect(toolResult).toContain("remaining balance is RM 1630.00");
+      expect(checkout).not.toHaveBeenCalled();
+      expect(pulse.sendPulse).toHaveBeenCalledTimes(1);
+    });
+
+    it("never moves the total once the balance link exists, and asks a person", async () => {
+      paidBooking({ status: "awaiting_balance", stripeBalanceCheckoutSessionId: "cs_1" });
+      pick({ oatMilkCups: 50 });
+      await say("tambah 50 oat milk");
+      expect(updateMany).not.toHaveBeenCalled();
+      expect(db.thread.collected.needsHuman).toMatchObject({ reason: expect.stringContaining("RM 50.00") });
+    });
+
+    it("still saves drinks alone after the balance link exists", async () => {
+      paidBooking({ status: "awaiting_balance", stripeBalanceCheckoutSessionId: "cs_1" });
+      pick({ drinks: ["Chocolate"] });
+      await say("chocolate je");
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "b1", status: "awaiting_balance" },
+        data: { packageNotes: "Event: Nikah. Drinks: Chocolate." },
+      });
+    });
   });
 });

@@ -13,6 +13,8 @@ export const CART_MIN_PACKAGE_NOTE = "Minimum package is 100 cups.";
 export const CART_EVENT_CHARGE_RM = 300;
 export const CART_BRANDING_ADDON_RM = 300;
 export const CART_BRANDING_NOTE = "Custom cart and cup branding";
+/** Charged on each cup made with oat milk, not on every cup in the booking. */
+export const CART_OAT_MILK_RM_PER_CUP = 1;
 export const CART_BALANCE_DUE_DAYS = 7;
 export const CART_PAYMENT_TERMS =
   "Full payment due 1 week before event; events within 7 days require full payment upfront";
@@ -31,6 +33,8 @@ export interface CartQuote {
   drinksRm: number;
   eventChargeRm: number;
   brandingRm: number;
+  oatMilkCups: number;
+  oatMilkRm: number;
   totalRm: number;
   depositRm: number;
 }
@@ -129,7 +133,49 @@ export function withCartBrandingNotes(notes: string | null | undefined, branding
   return `${CART_BRANDING_NOTE}. ${cleaned}`;
 }
 
-export function quoteCartBooking(cupSize: CartCupSize, cups: number, branding = false): CartQuote {
+const CART_OAT_MILK_NOTE_RE = /\s*\bOat milk: (\d+) cups\b\.?/i;
+
+/** Oat milk cups are kept in the booking notes, like branding, so no new column is needed. */
+export function cartOatMilkCupsFromNotes(notes: string | null | undefined): number {
+  return Number((notes ?? "").match(CART_OAT_MILK_NOTE_RE)?.[1] ?? 0);
+}
+
+const CART_DRINKS_NOTE_RE = /\s*\bDrinks: ([^.]*)\.?/i;
+const CART_DRINKS_LATER = "to be confirmed";
+
+/** Drinks the customer has chosen. Empty when they will decide later. */
+export function cartDrinksFromNotes(notes: string | null | undefined): string[] {
+  const listed = (notes ?? "").match(CART_DRINKS_NOTE_RE)?.[1]?.trim() ?? "";
+  if (!listed || listed.toLowerCase() === CART_DRINKS_LATER) return [];
+  return listed.split(",").map((d) => d.trim()).filter(Boolean);
+}
+
+/**
+ * Rewrite the drinks and oat milk lines in the booking notes. A field left out
+ * keeps what is there; an empty drinks list means the customer decides later.
+ */
+export function withCartMenuNotes(
+  notes: string | null | undefined,
+  menu: { drinks?: string[]; oatMilkCups?: number },
+): string {
+  const text = String(notes ?? "");
+  const oatMilkCups = Math.round(menu.oatMilkCups ?? cartOatMilkCupsFromNotes(text));
+  const drinks = menu.drinks ? menu.drinks.join(", ") || CART_DRINKS_LATER : text.match(CART_DRINKS_NOTE_RE)?.[1]?.trim();
+  const cleaned = text.replace(CART_OAT_MILK_NOTE_RE, "").replace(CART_DRINKS_NOTE_RE, "").trim();
+  const lines = [
+    cleaned.toLowerCase() === "none" ? "" : cleaned.replace(/\.$/, ""),
+    drinks ? `Drinks: ${drinks}` : "",
+    oatMilkCups > 0 ? `Oat milk: ${oatMilkCups} cups` : "",
+  ].filter(Boolean);
+  return lines.length ? `${lines.join(". ")}.` : "none";
+}
+
+export function quoteCartBooking(
+  cupSize: CartCupSize,
+  cups: number,
+  branding = false,
+  oatMilkCups = 0,
+): CartQuote {
   const requestedRaw = Math.round(Number(cups));
   const requestedCups = Number.isFinite(requestedRaw) && requestedRaw >= 1 ? requestedRaw : 1;
   const qty = resolveCartQuoteCups(requestedCups);
@@ -137,6 +183,10 @@ export function quoteCartBooking(cupSize: CartCupSize, cups: number, branding = 
   const drinksRm = roundMoney(perCupRm * qty);
   const eventChargeRm = CART_EVENT_CHARGE_RM;
   const brandingRm = branding ? CART_BRANDING_ADDON_RM : 0;
+  // Never more oat milk cups than cups billed.
+  const oatRaw = Math.round(Number(oatMilkCups));
+  const oatCups = Number.isFinite(oatRaw) && oatRaw > 0 ? Math.min(oatRaw, qty) : 0;
+  const oatMilkRm = roundMoney(oatCups * CART_OAT_MILK_RM_PER_CUP);
   return {
     cupSize,
     cups: qty,
@@ -146,7 +196,9 @@ export function quoteCartBooking(cupSize: CartCupSize, cups: number, branding = 
     drinksRm,
     eventChargeRm,
     brandingRm,
-    totalRm: roundMoney(drinksRm + eventChargeRm + brandingRm),
+    oatMilkCups: oatCups,
+    oatMilkRm,
+    totalRm: roundMoney(drinksRm + eventChargeRm + brandingRm + oatMilkRm),
     depositRm: CART_DEPOSIT_RM,
   };
 }
@@ -326,6 +378,7 @@ export function planCartPayment(
   now: Date = new Date(),
   discountRm: unknown = 0,
   branding = false,
+  oatMilkCups = 0,
 ): CartPaymentPlan {
   const eventDateMyt = parseCartEventDate(eventDate, now);
   if (!eventDateMyt) {
@@ -335,7 +388,7 @@ export function planCartPayment(
   if (daysUntilEvent == null || daysUntilEvent < 0) {
     throw new Error("Event date is in the past.");
   }
-  const quote = quoteCartBooking(cupSize, cups, branding);
+  const quote = quoteCartBooking(cupSize, cups, branding, oatMilkCups);
   const discount = clampCartDiscountRm(discountRm);
   const listedTotalRm = quote.totalRm;
   const totalRm = roundMoney(Math.max(0, listedTotalRm - discount));
@@ -378,6 +431,10 @@ export function missingCartBookingFields(details: CartBookingDetails): string[] 
   return missing;
 }
 
+export function cartOatMilkLine(quote: Pick<CartQuote, "oatMilkCups" | "oatMilkRm">): string {
+  return `Oat milk, ${quote.oatMilkCups} cups at RM ${CART_OAT_MILK_RM_PER_CUP.toFixed(2)}/cup = RM ${quote.oatMilkRm.toFixed(2)}`;
+}
+
 export function formatCartQuote(quote: CartQuote, plan?: CartPaymentPlan | null): string {
   const size = quote.cupSize === "13oz" ? "13 oz" : "7 oz";
   const lines = [
@@ -385,6 +442,7 @@ export function formatCartQuote(quote: CartQuote, plan?: CartPaymentPlan | null)
     ...(quote.minimumPackageApplied ? [CART_MIN_PACKAGE_NOTE] : []),
     `Event charge RM ${quote.eventChargeRm.toFixed(2)}`,
     ...(quote.brandingRm > 0 ? [`Custom cart and cup branding RM ${quote.brandingRm.toFixed(2)}`] : []),
+    ...(quote.oatMilkRm > 0 ? [cartOatMilkLine(quote)] : []),
     `Total RM ${quote.totalRm.toFixed(2)}`,
   ];
   if (plan) {
@@ -428,11 +486,13 @@ export function expectedCartCheckout(input: {
   amountPaidRm?: number | null;
   discountRm?: number | null;
   branding?: boolean | null;
+  oatMilkCups?: number | null;
   now?: Date;
 }): CartCheckoutExpectation {
   const now = input.now ?? new Date();
   const branding = input.branding === true;
-  const listedPlan = planCartPayment(input.cupSize, input.cups, input.eventDate, now, 0, branding);
+  const oatMilkCups = input.oatMilkCups ?? 0;
+  const listedPlan = planCartPayment(input.cupSize, input.cups, input.eventDate, now, 0, branding, oatMilkCups);
   const storedDiscount =
     input.totalRm != null ? cartDiscountFromStoredTotal(listedPlan.listedTotalRm, input.totalRm) : 0;
   const requestedDiscount = input.discountRm != null ? clampCartDiscountRm(input.discountRm) : storedDiscount;
@@ -446,6 +506,7 @@ export function expectedCartCheckout(input: {
     now,
     Math.max(storedDiscount, requestedDiscount),
     branding,
+    oatMilkCups,
   );
 
   if (input.kind === "balance") {

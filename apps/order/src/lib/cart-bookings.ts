@@ -45,6 +45,8 @@ import {
   matchCartCheckoutSessionForPaymentIntent,
   CART_PAID_PAGE_COPY,
   cartDiscountFromStoredTotal,
+  cartDrinksFromNotes,
+  cartOatMilkCupsFromNotes,
   clampCartDiscountRm,
   cartBrandingFromNotes,
   parseCartBrandingFlag,
@@ -167,10 +169,11 @@ export async function buildBookingInvoicePdf(
 ): Promise<{ bytes: Uint8Array; filename: string; invoiceNumber: string }> {
   const complete = requireCompleteBooking(booking);
   const branding = cartBrandingFromNotes(booking.packageNotes);
-  const listedPlan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), 0, branding);
+  const oatMilkCups = cartOatMilkCupsFromNotes(booking.packageNotes);
+  const listedPlan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), 0, branding, oatMilkCups);
   const storedTotal = booking.totalRm != null ? num(booking.totalRm) : listedPlan.listedTotalRm;
   const discountRm = cartDiscountFromStoredTotal(listedPlan.listedTotalRm, storedTotal);
-  const plan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), discountRm, branding);
+  const plan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), discountRm, branding, oatMilkCups);
   const invoiceNumber = booking.invoiceNumber || cartInvoiceNumber(booking.id);
   const paid = cartAmountPaidRm(booking);
   const paymentMode: CartPaymentMode | "balance" =
@@ -190,6 +193,8 @@ export async function buildBookingInvoicePdf(
     drinksRm: plan.quote.drinksRm,
     eventChargeRm: plan.quote.eventChargeRm,
     brandingRm: plan.quote.brandingRm,
+    oatMilkCups: plan.quote.oatMilkCups,
+    oatMilkRm: plan.quote.oatMilkRm,
     discountRm: plan.discountRm,
     totalRm: plan.totalRm,
     amountDueNowRm: num(booking.amountDueNowRm, plan.amountDueNowRm),
@@ -275,11 +280,13 @@ export async function createCartCheckout(input: {
               new Date(),
               0,
               cartBrandingFromNotes(booking.packageNotes),
+              cartOatMilkCupsFromNotes(booking.packageNotes),
             ).listedTotalRm,
             num(booking.totalRm),
           )
         : 0,
     branding: cartBrandingFromNotes(booking.packageNotes),
+    oatMilkCups: cartOatMilkCupsFromNotes(booking.packageNotes),
   });
 
   if (input.kind !== "balance") {
@@ -412,12 +419,13 @@ export async function createCartDepositCheckout(input: {
   if (!booking) throw new Error("Booking not found");
   const complete = requireCompleteBooking(booking);
   const branding = cartBrandingFromNotes(booking.packageNotes);
-  const listedPlan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), 0, branding);
+  const oatMilkCups = cartOatMilkCupsFromNotes(booking.packageNotes);
+  const listedPlan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), 0, branding, oatMilkCups);
   const discountRm =
     booking.totalRm != null
       ? cartDiscountFromStoredTotal(listedPlan.listedTotalRm, num(booking.totalRm))
       : 0;
-  const plan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), discountRm, branding);
+  const plan = planCartPayment(complete.cupSize, complete.cups, complete.eventDate, new Date(), discountRm, branding, oatMilkCups);
   const checkout = await createCartCheckout({
     bookingId: input.bookingId,
     paymentMode: plan.mode,
@@ -469,6 +477,7 @@ export async function upsertQuotedBooking(input: {
     new Date(),
     clampCartDiscountRm(input.discountRm),
     branding,
+    cartOatMilkCupsFromNotes(packageNotes),
   );
   const now = new Date().toISOString();
 
@@ -610,6 +619,7 @@ function bookingSummary(booking: BookingRow): string {
     booking.eventTime ? `Time: ${booking.eventTime}` : null,
     booking.location ? `Venue: ${booking.location}` : null,
     booking.cups ? `Cups: ${booking.cups} x ${booking.cupSize || "?"}` : null,
+    booking.packageNotes && booking.packageNotes !== "none" ? `Package: ${booking.packageNotes}` : null,
     booking.totalRm != null ? `Quoted total: RM ${total.toFixed(2)}` : null,
     `Amount paid: RM ${paid.toFixed(2)}`,
     total ? `Remaining balance: RM ${remainingCartBalanceRm(total, paid).toFixed(2)}` : null,
@@ -685,9 +695,10 @@ export async function confirmCartBookingPayment(session: Stripe.Checkout.Session
 
   if (!fresh.customerNotifiedAt || (!decision.alreadySettled && paymentType === "balance")) {
     const remaining = remainingCartBalanceRm(num(fresh.totalRm), cartAmountPaidRm(fresh));
+    const drinksChosen = cartDrinksFromNotes(fresh.packageNotes).length > 0;
     const customerMsg = decision.paidInFull
-      ? cartPaidInFullMessage({ eventDate: fresh.eventDate, eventTime: fresh.eventTime })
-      : cartDepositPaidMessage({ remainingRm: remaining, eventDate: fresh.eventDate });
+      ? cartPaidInFullMessage({ eventDate: fresh.eventDate, eventTime: fresh.eventTime, drinksChosen })
+      : cartDepositPaidMessage({ remainingRm: remaining, eventDate: fresh.eventDate, drinksChosen });
     const sent = await sendAndRecord(fresh.phone, customerMsg);
     const invoiceKind: CartInvoiceKind = decision.paidInFull ? "paid_invoice" : "deposit_receipt";
     await sendInvoicePdf(fresh, invoiceKind, cartPaidInvoiceCaption(decision.paidInFull));

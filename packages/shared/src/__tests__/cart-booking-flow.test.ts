@@ -7,6 +7,7 @@ import {
   CART_BOOKING_FLOW_MESSAGE_BODY,
   CART_BOOKING_FLOW_SCREEN,
   CART_LOCATION_REQUEST_BODY,
+  CART_EVENT_DRINK_MENU,
   CART_VENUE_PENDING,
   buildCartFlowPrefillData,
   buildWhatsAppCloudFlowPayload,
@@ -33,7 +34,9 @@ describe("cart booking WhatsApp Flow JSON", () => {
 
     const details = docsJson.screens.find((s: { id: string }) => s.id === "DETAILS");
     const cupsScreen = docsJson.screens.find((s: { id: string }) => s.id === "CUPS");
-    expect(docsJson.screens.map((s: { id: string }) => s.id)).toEqual(["DETAILS", "CUPS"]);
+    expect(docsJson.screens.map((s: { id: string }) => s.id)).toEqual(["DETAILS", "CUPS", "MENU"]);
+    expect(docsJson.routing_model).toEqual({ DETAILS: ["CUPS"], CUPS: ["MENU"], MENU: [] });
+    const menuScreen = docsJson.screens[2];
     expect(details.layout.children.map((c: { name?: string }) => c.name).filter(Boolean)).toEqual([
       "customer_name",
       "event_date",
@@ -59,9 +62,21 @@ describe("cart booking WhatsApp Flow JSON", () => {
       required: true,
       "init-value": "${data.venue_address}",
     });
-    expect(cupsScreen.layout.children.find((c: { type: string }) => c.type === "Footer")["on-click-action"].payload).toMatchObject({
+    expect(menuScreen.layout.children.find((c: { type: string }) => c.type === "Footer")["on-click-action"].payload).toEqual({
+      customer_name: "${screen.DETAILS.form.customer_name}",
+      event_date: "${screen.DETAILS.form.event_date}",
+      start_time: "${screen.DETAILS.form.start_time}",
       venue_address: "${screen.DETAILS.form.venue_address}",
+      event_types: "${screen.CUPS.form.event_types}",
+      cup_size: "${screen.CUPS.form.cup_size}",
+      estimated_cups: "${screen.CUPS.form.estimated_cups}",
+      drinks: "${form.drinks}",
+      oat_milk_cups: "${form.oat_milk_cups}",
     });
+    const drinks = menuScreen.layout.children.find((c: { name?: string }) => c.name === "drinks");
+    expect(drinks).toMatchObject({ type: "CheckboxGroup", required: false });
+    expect(drinks["data-source"].map((o: { title: string }) => o.title)).toEqual([...CART_EVENT_DRINK_MENU]);
+    expect(menuScreen.layout.children.find((c: { name?: string }) => c.name === "oat_milk_cups").required).toBe(false);
     expect(JSON.stringify(docsJson)).not.toMatch(/RM \d/);
     expect(details.layout.children.find((c: { name?: string }) => c.name === "start_time")["init-value"]).toBe(
       "${data.start_time}",
@@ -76,7 +91,8 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(cupsScreen.layout.children.find((c: { name?: string }) => c.name === "estimated_cups").type).toBe(
       "Dropdown",
     );
-    expect(cupsScreen.terminal).toBe(true);
+    expect(cupsScreen.terminal).toBeUndefined();
+    expect(menuScreen.terminal).toBe(true);
     expect(JSON.stringify(docsJson)).not.toMatch(/Vanilla/i);
     expect(JSON.stringify(docsJson)).not.toMatch(/BOOKING|VENUE/);
 
@@ -121,7 +137,8 @@ describe("nfm_reply parsing and server-side pricing", () => {
         estimated_cups: "180",
         cup_size: "7oz",
         event_types: "wedding",
-        drinks: ["black", "latte", "caramel_latte", "oat_milk"],
+        drinks: ["black", "latte", "caramel_latte"],
+        oat_milk_cups: "50",
         branding: true,
         notes: "Need extra oat milk",
         totalRm: 1,
@@ -138,7 +155,7 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(parsed.details.cups).toBe(180);
     expect(parsed.details.requestedCups).toBe(180);
     expect(parsed.details.packageNotes).toContain("Event: Wedding");
-    expect(parsed.details.packageNotes).toContain("Drinks: Black, Latte, Caramel Latte, Oat Milk");
+    expect(parsed.details.packageNotes).toContain("Drinks: Black, Latte, Caramel Latte. Oat milk: 50 cups.");
     expect(parsed.venueKnown).toBe(false);
     expect(parsed.ignoredClientTotals.totalRm).toBe(1);
     expect(parsed.plan?.mode).toBe("deposit");
@@ -146,8 +163,8 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(parsed.details.branding).toBe(true);
     expect(parsed.details.packageNotes).toContain("Custom cart and cup branding");
     expect(parsed.plan?.quote.perCupRm).toBe(7.9);
-    expect(parsed.plan?.totalRm).toBe(planCartPayment("7oz", 180, "2026-12-27", NOW, 0, true).totalRm);
-    expect(parsed.plan?.totalRm).toBe(2022);
+    expect(parsed.plan?.totalRm).toBe(planCartPayment("7oz", 180, "2026-12-27", NOW, 0, true, 50).totalRm);
+    expect(parsed.plan?.totalRm).toBe(2072);
     expect(parsed.startTime).toBe("14:00");
     expect(parsed.eventTypeId).toBe("wedding");
   });
@@ -268,6 +285,35 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(cartFlowSummary({ ...mid.details, location: "Venue to be confirmed" }, mid.plan)).not.toContain(
       "Venue to be confirmed",
     );
+  });
+});
+
+describe("optional drinks menu", () => {
+  const form = {
+    customer_name: "Aina",
+    event_date: "2026-12-27",
+    start_time: "10:00",
+    cup_size: "7oz",
+    estimated_cups: "100",
+    event_types: "nikah",
+  };
+
+  it("quotes a booking that will choose drinks later", () => {
+    const parsed = parseCartBookingFlowResponse({ ...form, drinks: [] }, NOW);
+    expect(parsed.details.packageNotes).toBe("Event: Nikah. Drinks: to be confirmed.");
+    expect(parsed.drinks).toEqual([]);
+    expect(parsed.oatMilkCups).toBeNull();
+    expect(parsed.plan?.totalRm).toBe(1090);
+  });
+
+  it("does not mention the menu for a form that never asked", () => {
+    expect(parseCartBookingFlowResponse(form, NOW).details.packageNotes).toBe("Event: Nikah.");
+  });
+
+  it("charges every cup for All cups, and never more oat milk cups than cups", () => {
+    expect(parseCartBookingFlowResponse({ ...form, oat_milk_cups: "all" }, NOW).plan?.totalRm).toBe(1190);
+    expect(parseCartBookingFlowResponse({ ...form, oat_milk_cups: "200" }, NOW).plan?.totalRm).toBe(1190);
+    expect(parseCartBookingFlowResponse({ ...form, oat_milk_cups: "0" }, NOW).plan?.totalRm).toBe(1090);
   });
 });
 
