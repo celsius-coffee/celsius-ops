@@ -20,6 +20,12 @@ current month.
   the venue. Flow JSON is unchanged in this follow-up and still needs a
   separate WhatsApp Manager publish for Adjust prefill. Do not merge,
   deploy, or publish. Resume: owner reviews the PR.
+- 2026-12-23 — **Cart WhatsApp e2e simulation on PR #1331.** Drove the
+  inbound handlers with a stubbed WhatsApp/Stripe layer. ANTHROPIC_API_KEY
+  was unset, so typed replies used a model stub. Fixed step messages,
+  prices, venue, reminders, and deposit-paid copy matched the locked flow.
+  Adjust still sends the extra line "Tap Get quotation to update any
+  detail." A T&C question resends the Pay deposit CTA. Do not merge.
 
 - 2026-12-23 — **#1329 merged (473ea4c, ~5:33 PM MYT): every agent is on main.** #1300, #1301,
   #1302 and #1328 closed as included. Follow-up branch `claude/agents-office`: (1) Office like
