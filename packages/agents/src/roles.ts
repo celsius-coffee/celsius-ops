@@ -36,6 +36,8 @@ export const ROLE_KEYS = [
   "growth",
   "ops-coach",
   "analyst",
+  "kitchen-planner",
+  "floor-planner",
 ] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
@@ -185,6 +187,24 @@ export const ROLES: readonly RoleDef[] = [
     startsAt: "L2",
     birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/analyst/birth-kit.md" },
     limits: ["Every number comes from a record; a comparison names its baseline."],
+  },
+  {
+    key: "kitchen-planner", name: "Kitchen planner", area: "operations",
+    does: "Writes each outlet's prep list every morning: how much of each in-house item a usual day needs, in batches",
+    measuredBy: "Prep items run out or binned; lists the kitchen lead changed",
+    takesOver: [],
+    startsAt: "L1",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/kitchen-planner/birth-kit.md" },
+    limits: ["Never changes a recipe or stock: the list is a guide the kitchen lead adjusts."],
+  },
+  {
+    key: "floor-planner", name: "Floor planner", area: "operations",
+    does: "Reads how long customers wait, by outlet and channel (counter, QR table, app pickup), lunch apart, and failed app orders",
+    measuredBy: "Share of orders served within 10 minutes",
+    takesOver: [],
+    startsAt: "L1",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/floor-planner/birth-kit.md" },
+    limits: [PEOPLE_LIMIT],
   },
 ];
 

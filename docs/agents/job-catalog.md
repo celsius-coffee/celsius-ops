@@ -102,7 +102,15 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/analyst/`, birth kit `docs/agents/a
 - A1 Morning brief at 6 AM: yesterday's sales by outlet against a usual same weekday, and every agent's waiting cards. Ceiling L3.
 - Later: answering questions about the numbers; folding the 9 AM Telegram messages in (the owner's call).
 
+## 11. Kitchen planner (prep)
+Born 23 Dec 2026 at L1 (`packages/agents/src/kitchen-planner/`, birth kit `docs/agents/kitchen-planner/birth-kit.md`).
+- K1 Prep list per outlet, daily 7 AM. Ceiling L3.
+
+## 12. Floor planner (service)
+Born 23 Dec 2026 at L1 (`packages/agents/src/floor-planner/`, birth kit `docs/agents/floor-planner/birth-kit.md`).
+- FP1 Serving times by outlet and channel, Mondays 9 AM. Ceiling L3.
+
 ## Not born at Celsius yet
-Kitchen planner, Menu engineer, Food safety and quality, Facilities
-and devices, Payroll, Customer care, Treasurer, Tax, Expansion, Legal and
-compliance. Each is born only when a job proves out and the owner agrees.
+Menu engineer, Food safety and quality, Facilities and devices, Payroll,
+Customer care, Treasurer, Tax, Expansion, Legal and compliance. Each is born
+only when a job proves out and the owner agrees.

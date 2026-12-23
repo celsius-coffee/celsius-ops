@@ -11,6 +11,16 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **Seven more agents born at L1** (branch `claude/agents-people-money`, stacked on
+  #1328): Payables P1-P4, Roster R1-R4, Talent T1-T4, Reputation RP1-RP3, Analyst A1 (6 AM brief),
+  Kitchen planner K1 (prep list), Floor planner FP1 (serving times). Each birth kit is written from a
+  read-only production scan (Mac: ~/Desktop/Archive/celsius-agents/people-money-scan.md), not
+  Gosamē's. Scan facts worth keeping: 5 bills have two bank transfers linked (RM 1,426), 7 bill
+  numbers sit inside two paid bills; no Office warning on a bill was ever dismissed; 109 of 118
+  open bills have no due date; at most 12 of 66 rosters were out before their week; 0 of 15
+  joiners since Sep has an onboarding step; 24 bad-review drafts, 0 posted. hr_* tables are read
+  with plain SELECTs (optional columns via to_jsonb). The runner now passes agent names. No new tables.
+
 - 2026-12-23 — **Buyer and Stock controller born at L1** (branch `claude/agents-buyer-stock`,
   stacked on the Forecaster). Ammar: "add all the agents in gosame to celsius", "including its
   birthkit", "start fresh": each kit and job list is written from Celsius's own data (read-only

@@ -36,3 +36,5 @@ export * as roster from "./roster";
 export * as talent from "./talent";
 export * as reputation from "./reputation";
 export * as analyst from "./analyst";
+export * as kitchenPlanner from "./kitchen-planner";
+export * as floorPlanner from "./floor-planner";

@@ -17,6 +17,8 @@ import { ROSTER_JOBS } from "./roster/jobs";
 import { TALENT_JOBS } from "./talent/jobs";
 import { REPUTATION_JOBS } from "./reputation/jobs";
 import { ANALYST_JOBS } from "./analyst/jobs";
+import { KITCHEN_JOBS } from "./kitchen-planner/jobs";
+import { FLOOR_JOBS } from "./floor-planner/jobs";
 import type { StockReads } from "./stock-controller/load";
 
 /**
@@ -26,7 +28,7 @@ import type { StockReads } from "./stock-controller/load";
  */
 export type AgentsCtx = { db: PrismaClient; born?: Record<string, AgentLevel>; names?: Record<string, string>; sales?: ForecastSales; stock?: StockReads };
 
-export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB, ...BUYER_JOBS, ...STOCK_JOBS, ...PAYABLES_JOBS, ...ROSTER_JOBS, ...TALENT_JOBS, ...REPUTATION_JOBS, ...ANALYST_JOBS];
+export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB, ...BUYER_JOBS, ...STOCK_JOBS, ...PAYABLES_JOBS, ...ROSTER_JOBS, ...TALENT_JOBS, ...REPUTATION_JOBS, ...ANALYST_JOBS, ...KITCHEN_JOBS, ...FLOOR_JOBS];
 
 /**
  * The jobs due now (Malaysian time). The runner wakes every 10 minutes: an
