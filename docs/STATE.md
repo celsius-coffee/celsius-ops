@@ -11,14 +11,18 @@ current month.
 
 ## Verified facts
 
-- 2026-12-22 — **SMS loops tuned (PR, not merged).** Win-back and deep win-back text only
-  members with 2+ visits and no longer offer RM40+ bars; every running offer text says
-  "Valid till <date>" (`{valid}` token, last full MYT day); champion picks and auto-pause
-  read all measured rounds (was cut at 1,000) and, via `evidenceTag`, only rounds sent to
-  the current audience. A WhatsApp "STOP" now sets `members.sms_opt_out`
-  (`lib/loyalty/promo-opt-out.ts`). Marketing SMS can't carry links (MCMC, Sep 2024) and
-  no SMS reply feed is wired. LESSON: `voucher_templates.min_order_value` is SEN; the two
-  gated freebies were seeded as 25 and 30 and were corrected live to 2500 and 3000.
+- 2026-12-23 — **Co-purchase suggestions after RPC lockdown (PR, not merged).**
+  `get_co_purchased_products` is service-role/postgres only; anon RPC returns
+  401/`42501`. Pickup product-page Pair With called that RPC with the anon key
+  and fell back to category suggestions. Cart `/api/suggest-pairs` and till
+  `/api/pos/loyalty/suggest-pairs` already used the service role and still
+  returned "Often paired together" on 23 Dec. Fix: public
+  `GET /api/co-purchased-products` on the order app (service role, scores
+  only, no login) and pickup-native now calls that route. Tills already call
+  `/api/pos/loyalty/suggest-pairs`; that route no longer falls back to the
+  anon key. No pos-native JS change. No DB grants changed. Resume: deploy
+  `celsius-pickup-app`, then pickup-native OTA; deploy backoffice for the
+  POS route hardening. Do not merge or deploy from this session.
 
 - 2026-12-23 — **Cart Flow venue field, 13 oz tiers (PR #1322, not merged).**
   Get quotation form now collects **Venue** on the DETAILS screen and sends
@@ -38,6 +42,15 @@ current month.
   **Adjust** and **Share Location**, then a **Pay deposit** / **Pay now** CTA.
   Standard WhatsApp Cloud API cannot mix a URL button and reply buttons on one
   message. Do not merge or deploy. Resume: owner reviews the PR.
+
+- 2026-12-22 — **SMS loops tuned (PR, not merged).** Win-back and deep win-back text only
+  members with 2+ visits and no longer offer RM40+ bars; every running offer text says
+  "Valid till <date>" (`{valid}` token, last full MYT day); champion picks and auto-pause
+  read all measured rounds (was cut at 1,000) and, via `evidenceTag`, only rounds sent to
+  the current audience. A WhatsApp "STOP" now sets `members.sms_opt_out`
+  (`lib/loyalty/promo-opt-out.ts`). Marketing SMS can't carry links (MCMC, Sep 2024) and
+  no SMS reply feed is wired. LESSON: `voucher_templates.min_order_value` is SEN; the two
+  gated freebies were seeded as 25 and 30 and were corrected live to 2500 and 3000.
 
 - 2026-12-22 — **Cart WhatsApp closing journey polish (PR, not merged).**
   Flow CTA is **Get quotation**. Opening caption no longer says to fill a
