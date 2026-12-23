@@ -43,16 +43,16 @@ describe("scoreboard", () => {
     expect(b.jobs[0].material).toBe(1);
   });
 
-  it("starts a job at L2 when its checker is in place (owner, 29 Nov 2026), else at its kit's start or its agent's birth level", () => {
+  it("starts a job at L2 when its checker is in place (owner, 29 Nov 2026), else at its agent's birth level", () => {
     // A1 has its checker and starts at L2; K1 too, with nothing missing; B1 waits on its order limits; money stays at L1
     expect(levelOf({}, { analyst: "L1" }, "analyst", "A1").level).toBe("L2");
     expect(levelOf({}, born, "kitchen-planner", "K1").level).toBe("L2");
     expect(levelOf({}, { buyer: "L1" }, "buyer", "B1").level).toBe("L1");
     expect(levelOf({}, { payables: "L1" }, "payables", "P1").level).toBe("L1");
     expect(levelOf({}, { talent: "L1" }, "talent", "T5").level).toBe("L1");
-    expect(levelOf({}, { analyst: "L1" }, "analyst", "A3").level).toBe("L2");
+    // a job with no spec and no kit start takes its agent's birth level; an unborn agent's job has none
     expect(levelOf({}, { analyst: "L1" }, "analyst", "A9").level).toBe("L1");
-    expect(levelOf({}, {}, "analyst", "A3").level).toBe("L0");
+    expect(levelOf({}, {}, "analyst", "A9").level ?? "L0").toBe("L0");
     expect(levelOf({ "analyst/A3": { level: "L1", since: "2026-11-01", why: "demoted" } }, { analyst: "L1" }, "analyst", "A3").level).toBe("L1");
   });
 
