@@ -492,7 +492,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       {
         name: "save_form_details",
         description:
-          "Save the name, date, start time or venue the customer typed, so the Get quotation form opens with them filled in. Pass only what they clearly stated. Never pass a question as the venue. Your reply is then sent with the Get quotation button.",
+          "Save the name, date, start time or venue the customer typed, so the team can see them. The Get quotation form opens with only the name and venue filled in; the customer picks the date and time there. Pass only what they clearly stated. Never pass a question as the venue. Your reply is then sent with the Get quotation button.",
         input_schema: {
           type: "object",
           properties: {
@@ -683,7 +683,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               });
               Object.assign(nextCollected, details);
               savedFormDetails = true;
-              resultText = `Saved for the form: ${JSON.stringify(details)}. Do not call send_booking_flow: your reply carries the button. Ask them to tap Get quotation, check the details and pick the cups.`;
+              resultText = `Saved for the form: ${JSON.stringify(details)}. Do not call send_booking_flow: your reply carries the button. Ask them to tap Get quotation and pick the date, time and cups. Only the name and venue open filled in.`;
             }
           } else if (tool.name === "send_quotation") {
             if (!nextCollected.customerName || !nextCollected.eventDate || !nextCollected.cupSize || !nextCollected.cups) {

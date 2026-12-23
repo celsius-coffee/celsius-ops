@@ -473,16 +473,13 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       expect.objectContaining({
         screen: "DETAILS",
         data: {
-          intro: "Update any detail, then continue to get a new quotation.",
           customer_name: "Aina Rahman",
-          event_date: "2026-12-27",
-          start_time: "14:00",
           venue_address: "Dewan Serbaguna, Shah Alam, Selangor",
         },
       }),
     );
     const firstCall = flowSend.mock.calls[0]?.[1] as { data?: Record<string, string> };
-    expect(firstCall.data).toHaveProperty("start_time", "14:00");
+    expect(firstCall.data).not.toHaveProperty("start_time");
     expect(firstCall.data).not.toHaveProperty("cup_size");
     expect(firstCall.data).not.toHaveProperty("estimated_cups");
   });

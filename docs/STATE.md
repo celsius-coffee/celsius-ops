@@ -11,7 +11,17 @@ current month.
 
 ## Verified facts
 
-- 2026-12-23 — **Cart closer learns from its chats (PR open, not merged).** New
+- 2026-12-24 — **New cart form published on the existing Flow "Celsius Cart Booking v2".**
+  Published in place, so `WHATSAPP_CART_BOOKING_FLOW_ID` is unchanged (that it
+  points at v2 is inferred, confirm with `/test`). WhatsApp Manager now allows
+  editing a published Flow. Two changes from #1334's JSON: `helper-text` is not
+  allowed on a `Dropdown` (publish is blocked), and DETAILS declares only
+  `customer_name` and `venue_address`. **Lesson: a declared `data` key that is
+  not sent can break the form, and a date or dropdown cannot be sent blank, so
+  declare only text keys that are always sent.** Customers therefore pick the
+  date and time even when they typed them in chat.
+
+- 2026-12-23 — **Cart closer learns from its chats #1336 merged (190ab8f8), live.** New
   role `cart-closer` (`packages/agents/src/cart-closer`, model call in
   `apps/backoffice/src/lib/agents/cart-coach.ts`). Owner's split, 23 Dec: tone,
   wording and objection handling apply straight away; new facts wait for the

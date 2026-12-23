@@ -17,7 +17,10 @@ Publishable file: [`cart-booking-flow.json`](./cart-booking-flow.json)
 
 The same JSON is exported from `@celsius/shared` as `CART_BOOKING_FLOW_JSON`.
 The first Flow screen ID is `DETAILS`. The Cloud API send uses that screen ID
-and can pass `flow_action_payload.data` so Adjust reopens the form pre-filled.
+and can pass `flow_action_payload.data` so Adjust reopens the form with the
+name and venue filled in. The date and time are not pre-filled: every key
+declared in a screen's `data` must be sent, and WhatsApp rejects a blank date or
+dropdown value.
 
 This Flow is static JSON. It does **not** use a data-exchange endpoint.
 Meta `open_url` / `EmbeddedLink` can only carry a static URL, or a dynamic URL
