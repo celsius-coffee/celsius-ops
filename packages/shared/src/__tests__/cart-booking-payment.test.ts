@@ -159,6 +159,7 @@ describe("paid booking guards and checkout session matching", () => {
   it("blocks a new quote when the active booking is paid or paid in full", () => {
     expect(cartBookingBlocksNewQuote("paid")).toBe(true);
     expect(cartBookingBlocksNewQuote("PAID_IN_FULL")).toBe(true);
+    expect(cartBookingBlocksNewQuote("awaiting_balance")).toBe(true);
     expect(cartBookingBlocksNewQuote("awaiting_deposit")).toBe(false);
     expect(cartBookingBlocksNewQuote("awaiting_full_payment")).toBe(false);
     expect(cartBookingBlocksNewQuote("quoted")).toBe(false);

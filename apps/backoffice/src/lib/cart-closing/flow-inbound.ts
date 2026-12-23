@@ -24,6 +24,8 @@ import {
   formatCartVenueText,
   isCartDiscountRequest,
   looksLikeCartVenueText,
+  mytYmd,
+  parseCartEventDate,
   parseCartBookingFlowResponse,
   parseCartQuoteEdit,
   planCartPayment,
@@ -35,6 +37,7 @@ import {
   type CartPaymentMode,
   type CartVenuePin,
 } from "@celsius/shared";
+import { handOffCartThread } from "./handoff";
 import { fulfillCartBookingCheckout, uploadCartQuotationPdf } from "./fulfill";
 import {
   markCartThreadAwaitingVenue,
@@ -59,6 +62,7 @@ export type CollectedCartDetails = CartBookingDetails & {
   startTime?: string;
   eventTypeId?: string;
   checkoutUrl?: string;
+  checkoutCreatedAt?: string;
   bookingId?: string;
   quoteSent?: boolean;
   quoteSentAt?: string;
@@ -73,6 +77,46 @@ export type CollectedCartDetails = CartBookingDetails & {
 
 export function readCollectedCartDetails(collected: unknown): CollectedCartDetails {
   return customerFacingCollected(collected) as CollectedCartDetails;
+}
+
+/** Stripe Checkout links die after 24 hours; replace them a little earlier. */
+const CHECKOUT_FRESH_MS = 23 * 60 * 60 * 1000;
+
+/**
+ * True while the saved payment link can still be used: not expired, and still
+ * asking for what the payment rule asks for today (a deposit turns into full
+ * payment once the event is under 7 days away).
+ */
+export function cartCheckoutIsFresh(collected: CollectedCartDetails, now: Date = new Date()): boolean {
+  if (
+    !collected.checkoutUrl ||
+    !collected.paymentMode ||
+    collected.amountDueNowRm == null ||
+    collected.remainingBalanceRm == null
+  ) {
+    return false;
+  }
+  const createdAt = new Date(collected.checkoutCreatedAt ?? collected.quoteSentAt ?? "").getTime();
+  if (Number.isNaN(createdAt) || now.getTime() - createdAt >= CHECKOUT_FRESH_MS) return false;
+  if (!collected.cupSize || !collected.cups || !collected.eventDate) return false;
+  try {
+    const plan = planCartPayment(
+      collected.cupSize === "13oz" ? "13oz" : "7oz",
+      Number(collected.requestedCups ?? collected.cups),
+      collected.eventDate,
+      now,
+      0,
+      collected.branding === true,
+    );
+    return plan.mode === collected.paymentMode && plan.amountDueNowRm === collected.amountDueNowRm;
+  } catch {
+    return false;
+  }
+}
+
+function cartEventDatePassed(eventDate: string | null | undefined, now: Date): boolean {
+  const ymd = parseCartEventDate(eventDate, now);
+  return !!ymd && ymd < mytYmd(now);
 }
 
 async function saveCollected(opts: {
@@ -195,8 +239,26 @@ export async function sendCartQuotationWithCheckout(opts: {
     await saveCollected({
       threadId: opts.threadId,
       previous: opts.previousCollected,
-      next: { ...checkoutDetails, quoteSent: true, quoteSentAt: nowIso, termsSent: false },
+      // Drop the previous link and amounts: they belong to the old quotation.
+      next: {
+        ...checkoutDetails,
+        checkoutUrl: undefined,
+        checkoutCreatedAt: undefined,
+        paymentMode: undefined,
+        amountDueNowRm: undefined,
+        remainingBalanceRm: undefined,
+        quoteSent: true,
+        quoteSentAt: nowIso,
+        termsSent: false,
+        termsSentAt: undefined,
+        quoteReminderSent: false,
+        depositReminderSent: false,
+      },
       customerName: checkoutDetails.customerName,
+    });
+    await handOffCartThread({
+      threadId: opts.threadId,
+      reason: "The payment link could not be created for their quotation.",
     });
     const sent = await sendCartQuoteActionButtons({
       to: opts.phone,
@@ -215,6 +277,7 @@ export async function sendCartQuotationWithCheckout(opts: {
   const next: CollectedCartDetails = {
     ...checkoutDetails,
     checkoutUrl: fulfilled.checkoutUrl,
+    checkoutCreatedAt: nowIso,
     bookingId: fulfilled.bookingId,
     paymentMode: fulfilled.paymentMode,
     amountDueNowRm: fulfilled.amountDueNowRm,
@@ -223,6 +286,7 @@ export async function sendCartQuotationWithCheckout(opts: {
     quoteSent: true,
     quoteSentAt: nowIso,
     termsSent: false,
+    termsSentAt: undefined,
     quoteReminderSent: false,
     depositReminderSent: false,
     awaitingVenue: false,
@@ -278,26 +342,46 @@ export async function sendCartProceedPayment(opts: {
     return { handled: true, reply: CART_ALREADY_PAID_REPLY };
   }
 
+  const now = opts.now ?? new Date();
+  if (cartEventDatePassed(previous.eventDate, now)) {
+    return {
+      handled: true,
+      reply: "The event date on this quotation has passed. Tap Adjust on the quotation to pick a new date.",
+    };
+  }
+
   let checkoutUrl = previous.checkoutUrl;
+  let checkoutCreatedAt = previous.checkoutCreatedAt;
   let paymentMode = previous.paymentMode;
   let amountDueNowRm = previous.amountDueNowRm;
   let remainingBalanceRm = previous.remainingBalanceRm;
   let bookingId = previous.bookingId;
   let invoiceNumber = previous.invoiceNumber;
 
-  if (!checkoutUrl || !paymentMode || amountDueNowRm == null || remainingBalanceRm == null) {
+  if (
+    !checkoutUrl ||
+    !paymentMode ||
+    amountDueNowRm == null ||
+    remainingBalanceRm == null ||
+    !cartCheckoutIsFresh(previous, now)
+  ) {
     const quoted = await fulfillCartBookingCheckout({
       phone: opts.phone,
       fromNumber: opts.fromNumber,
       details: previous,
     });
     if (!quoted.ok) {
+      await handOffCartThread({
+        threadId: opts.threadId,
+        reason: "They tapped Proceed, but the payment link could not be created.",
+      });
       return {
         handled: true,
         reply: "The payment link could not be created yet. We will follow up shortly.",
       };
     }
     checkoutUrl = quoted.checkoutUrl;
+    checkoutCreatedAt = now.toISOString();
     paymentMode = quoted.paymentMode;
     amountDueNowRm = quoted.amountDueNowRm;
     remainingBalanceRm = quoted.remainingBalanceRm;
@@ -305,13 +389,14 @@ export async function sendCartProceedPayment(opts: {
     invoiceNumber = quoted.invoiceNumber;
   }
 
-  const nowIso = (opts.now ?? new Date()).toISOString();
+  const nowIso = now.toISOString();
   await saveCollected({
     threadId: opts.threadId,
     previous: opts.previousCollected,
     next: {
       ...previous,
       checkoutUrl,
+      checkoutCreatedAt,
       bookingId,
       paymentMode,
       amountDueNowRm,

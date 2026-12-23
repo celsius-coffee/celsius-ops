@@ -12,7 +12,7 @@ export function cartClosingStep(opts: {
   bookingStatus?: string | null;
 }): CartClosingStep {
   const status = opts.bookingStatus ?? "";
-  if (cartBookingBlocksNewQuote(status) || status === "awaiting_balance") {
+  if (cartBookingBlocksNewQuote(status)) {
     return "deposit_paid";
   }
   if (opts.collected.termsSent === true) return "terms_sent";

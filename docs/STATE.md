@@ -11,6 +11,19 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **Cart closing agent hardening, stacked on #1331 (not merged).**
+  Found by reading #1331: Stripe links die after 24 h, so Proceed or Pay on an
+  older quote opened a dead link (now replaced after 23 h, or when the deposit
+  rule has turned into full payment); a re-quote whose checkout failed kept the
+  old link and amounts; `awaiting_balance` did not block a new quote, so a
+  customer who had paid the deposit could be charged a second one; quotes and
+  Pay buttons were sent twice after a tool call; a model error left the
+  customer with no reply. New: `ask_teammate`, and voice notes, photos and
+  files in an open cart chat, mark the thread "Needs reply" in Cart WhatsApp
+  and send one message on the pulse channel. The mark is `collected.needsHuman`
+  (no migration). Resume: `/test` on WhatsApp after deploy; the model's own
+  replies have only been tested with a stub.
+
 - 2026-12-23 — **Cart WhatsApp closing is one agent (PR #1331, not merged).**
   Every typed message goes to the closing agent. It knows the step
   (greeting, form, quote sent, T&C sent, deposit paid), answers, and

@@ -213,9 +213,17 @@ export async function expirePreviousCheckoutSession(
   }
 }
 
-/** A paid or paid-in-full booking must not get another quote or Checkout session. */
+/**
+ * A deposit-paid, balance-due or paid-in-full booking must not get another quote
+ * or Checkout session. `awaiting_balance` is set once the balance reminder goes
+ * out, after the deposit is already paid.
+ */
 export function cartBookingBlocksNewQuote(status: string | null | undefined): boolean {
-  return status === CART_STATUS_DEPOSIT_PAID || status === CART_STATUS_PAID_IN_FULL;
+  return (
+    status === CART_STATUS_DEPOSIT_PAID ||
+    status === CART_STATUS_AWAITING_BALANCE ||
+    status === CART_STATUS_PAID_IN_FULL
+  );
 }
 
 export type CartPaidPageState = "paid" | "pending" | "unknown";

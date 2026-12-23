@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = {
   thread: {
@@ -105,8 +105,11 @@ const FLOW_SUBMIT = {
 };
 
 describe("cart booking Flow nfm_reply and closing loop", () => {
+  afterEach(() => vi.useRealTimers());
   beforeEach(() => {
     vi.clearAllMocks();
+    // The event dates below are fixed, so the clock is too.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-20T02:00:00.000Z") });
     vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue(null as never);
     db.thread = { id: "thread-1", collected: {}, customerName: null, status: "open" };
     process.env.WHATSAPP_CART_BOOKING_FLOW_ID = "flow-123";
@@ -244,6 +247,65 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     expect(payBody).toContain("Terms & Conditions");
     expect(payBody).toContain("Full payment to lock the booking");
     expect(db.thread.status).toBe("awaiting_full_payment");
+  });
+
+  const tapProceed = () =>
+    handleCartClosingButton({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      buttonId: "cart_proceed",
+      buttonTitle: "Proceed",
+    });
+  const submitForm = (event_date: string) =>
+    handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: db.thread.collected,
+      responseJson: JSON.stringify({ ...FLOW_SUBMIT, event_date }),
+    });
+
+  it("reuses the payment link when Proceed is tapped the same day", async () => {
+    await submitForm("2027-01-20");
+    vi.setSystemTime(new Date("2026-12-20T08:00:00.000Z"));
+    await tapProceed();
+    expect(checkout).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes a new payment link when the quoted one is a day old", async () => {
+    await submitForm("2027-01-20");
+    vi.setSystemTime(new Date("2026-12-21T04:00:00.000Z"));
+    await tapProceed();
+    expect(checkout).toHaveBeenCalledTimes(2);
+    expect(ctaSend).toHaveBeenCalledTimes(1);
+    expect(db.thread.collected.checkoutCreatedAt).toBe("2026-12-21T04:00:00.000Z");
+  });
+
+  it("does not send a payment link once the event date has passed", async () => {
+    await submitForm("2026-12-22");
+    vi.setSystemTime(new Date("2026-12-24T04:00:00.000Z"));
+    const proceed = await tapProceed();
+    expect(proceed.reply).toContain("has passed");
+    expect(ctaSend).not.toHaveBeenCalled();
+  });
+
+  it("drops the old payment link when a new quotation cannot create one", async () => {
+    await submitForm("2027-01-20");
+    expect(db.thread.collected.checkoutUrl).toBe("https://checkout.stripe.com/test");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    checkout.mockRejectedValueOnce(new Error("Stripe down"));
+    await submitForm("2027-01-27");
+    expect(db.thread.collected.checkoutUrl).toBeUndefined();
+    expect(db.thread.collected.amountDueNowRm).toBeUndefined();
+  });
+
+  it("makes no second quote or link after the balance reminder", async () => {
+    vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue({ status: "awaiting_balance" } as never);
+    await submitForm("2027-01-20");
+    expect((await tapProceed()).reply).toContain("already confirmed");
+    expect(checkout).not.toHaveBeenCalled();
   });
 
   it("sets the thread to awaiting_full_payment when the event is within 7 days", async () => {

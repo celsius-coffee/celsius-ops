@@ -14,6 +14,7 @@ type Thread = {
   aiPaused: boolean;
   status: string;
   testMode?: boolean;
+  needsHuman?: { reason: string; at: string } | null;
   lastBody: string;
   lastDirection: "IN" | "OUT";
   lastAt: string;
@@ -27,6 +28,7 @@ type ThreadDetail = {
   aiPaused: boolean;
   status: string;
   testMode?: boolean;
+  needsHuman?: { reason: string; at: string } | null;
   windowOpen: boolean;
   bookings: Array<{
     id: string;
@@ -186,6 +188,9 @@ export default function CartInboxPage() {
                       ) : (
                         <Badge className="bg-info-soft text-[10px] text-info-text">AI on</Badge>
                       )}
+                      {t.needsHuman && (
+                        <Badge className="bg-warn-soft text-[10px] text-warn-text">Needs reply</Badge>
+                      )}
                       {t.testMode && (
                         <Badge variant="secondary" className="text-[10px]">
                           TEST
@@ -239,6 +244,12 @@ export default function CartInboxPage() {
                   )}
                 </div>
               </div>
+
+              {detail.needsHuman && (
+                <div className="border-b bg-warn-soft px-4 py-2 text-xs text-warn-text">
+                  Needs your reply since {fmtTime(detail.needsHuman.at)}. {detail.needsHuman.reason}
+                </div>
+              )}
 
               {detail.bookings[0] && (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-2 text-xs text-text-2">

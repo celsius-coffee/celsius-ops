@@ -11,7 +11,6 @@ import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
   CART_ALREADY_PAID_REPLY,
-  CART_CLOSING_FALLBACK_REPLY,
   buildCartPayCtaBody,
   cartBookingBlocksNewQuote,
   describeWhatsAppSendError,
@@ -39,6 +38,12 @@ import {
   sendCartQuoteActionButtons,
 } from "./interactive";
 import {
+  CART_HANDOFF_REPLY,
+  CART_UNREADABLE_REPLY,
+  handOffCartThread,
+} from "./handoff";
+import {
+  cartCheckoutIsFresh,
   handleCartBookingFlowReply,
   handleCartBookingLocationPin,
   handleCartClosingButton,
@@ -70,6 +75,9 @@ function agentEnabled(): boolean {
   if (process.env.CART_CLOSING_AGENT_ENABLED === "false") return false;
   return !!process.env.ANTHROPIC_API_KEY;
 }
+
+const ALREADY_SENT_NOTE =
+  "The customer already has this message with its buttons. If they also asked something it does not answer, reply with that answer only. Otherwise reply with exactly DONE.";
 
 type Collected = CollectedCartDetails & {
   firstReplySent?: boolean;
@@ -141,6 +149,7 @@ async function latestBookingStatus(phone: string): Promise<string | null> {
 
 async function bringBackToStep(opts: {
   step: CartClosingStep;
+  threadId: string;
   phone: string;
   fromNumber: string;
   collected: Collected;
@@ -170,6 +179,25 @@ async function bringBackToStep(opts: {
       text: cleanReply,
       replyToWaId: opts.replyToWaId,
     });
+    if (!cartCheckoutIsFresh(opts.collected)) {
+      const thread = await prisma.cartBookingThread.findUnique({ where: { id: opts.threadId } });
+      const paid = await sendCartProceedPayment({
+        threadId: opts.threadId,
+        phone: opts.phone,
+        fromNumber: opts.fromNumber,
+        previousCollected: thread?.collected ?? opts.collected,
+        replyToWaId: opts.replyToWaId,
+      });
+      if (paid.reply) {
+        await sendCustomerReply({
+          to: opts.phone,
+          from: opts.fromNumber,
+          text: paid.reply,
+          replyToWaId: opts.replyToWaId,
+        });
+      }
+      return;
+    }
     await sendCartPayCta({
       to: opts.phone,
       from: opts.fromNumber,
@@ -190,6 +218,40 @@ async function bringBackToStep(opts: {
     text: cleanReply,
     replyToWaId: opts.replyToWaId,
   });
+}
+
+/**
+ * Voice notes, photos and files in a cart chat. The agent cannot read them, so
+ * a person is told. Only for chats already open as a cart enquiry: anything
+ * else (a supplier's invoice photo) is not ours.
+ */
+export async function handleCartUnreadableInbound(evt: {
+  fromNumber: string;
+  toNumber: string;
+  type: string;
+  waMessageId?: string;
+}): Promise<boolean> {
+  try {
+    const phone = canonicalPhone(evt.fromNumber);
+    const thread = await prisma.cartBookingThread.findUnique({ where: { phone } });
+    if (!thread || thread.status === "closed" || thread.aiPaused) return false;
+    if (customerFacingCollected(thread.collected).firstReplySent !== true) return false;
+    if (!(await claimCartInboundMessage({ threadId: thread.id, waMessageId: evt.waMessageId }))) return true;
+    await handOffCartThread({
+      threadId: thread.id,
+      reason: `They sent a ${evt.type === "audio" ? "voice note" : evt.type} the AI cannot read.`,
+    });
+    await sendCustomerReply({
+      to: phone,
+      from: evt.toNumber,
+      text: CART_UNREADABLE_REPLY,
+      replyToWaId: evt.waMessageId,
+    });
+    return true;
+  } catch (e) {
+    console.error("[cart-closing] unreadable inbound failed:", e instanceof Error ? e.message : e);
+    return false;
+  }
 }
 
 export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<boolean> {
@@ -333,14 +395,11 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       if (isSimpleCartOpener(text)) return true;
     }
 
+    // AI replies are switched off: a person answers from the inbox.
     if (!agentEnabled()) {
-      await bringBackToStep({
-        step,
-        phone,
-        fromNumber: evt.toNumber,
-        collected,
-        reply: CART_CLOSING_FALLBACK_REPLY,
-        replyToWaId: evt.waMessageId,
+      await handOffCartThread({
+        threadId: claimedThread.id,
+        reason: `AI replies are off. They wrote: "${text.slice(0, 200)}"`,
       });
       return true;
     }
@@ -402,6 +461,18 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
           "Send the approved Terms & Conditions and Pay button for the current booking. Do not rewrite the terms.",
         input_schema: { type: "object", properties: {} },
       },
+      {
+        name: "ask_teammate",
+        description:
+          "Hand the chat to a person when you cannot answer from the official cart facts, or the customer asks for a person, a change to a paid booking, a refund, or a complaint. Then tell the customer a teammate will reply here.",
+        input_schema: {
+          type: "object",
+          properties: {
+            question: { type: "string", description: "What the person needs to answer, in one English sentence." },
+          },
+          required: ["question"],
+        },
+      },
     ];
 
     const messages: Anthropic.MessageParam[] = [
@@ -419,20 +490,29 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
 
     let reply = "";
     let sentApprovedStep = false;
+    let handoffReason = "";
     for (let i = 0; i < 4; i++) {
-      const resp = await anthropic.messages.create({
-        model: MODEL,
-        max_tokens: 700,
-        system: CART_CLOSING_SYSTEM,
-        tools,
-        messages,
-      });
+      let resp: Anthropic.Message;
+      try {
+        resp = await anthropic.messages.create({
+          model: MODEL,
+          max_tokens: 700,
+          system: CART_CLOSING_SYSTEM,
+          tools,
+          messages,
+        });
+      } catch (e) {
+        console.error("[cart-closing] model call failed:", e instanceof Error ? e.message : e);
+        break;
+      }
 
       const toolUses = resp.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
       const texts = resp.content.filter((b): b is Anthropic.TextBlock => b.type === "text");
-      if (texts.length) reply = texts.map((t) => t.text).join("\n").trim();
-
-      if (!toolUses.length) break;
+      // Text beside a tool call is only a lead-in; the answer is the turn with no tools.
+      if (!toolUses.length) {
+        reply = texts.map((t) => t.text).join("\n").trim();
+        break;
+      }
 
       messages.push({ role: "assistant", content: resp.content });
       const toolResults: Anthropic.ToolResultBlockParam[] = [];
@@ -477,7 +557,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               replyToWaId: evt.waMessageId,
             });
             sentApprovedStep = true;
-            resultText = "Approved greeting sent with Get quotation.";
+            resultText = `Approved greeting sent with Get quotation. ${ALREADY_SENT_NOTE}`;
           } else if (tool.name === "send_booking_flow") {
             if (!isCartBookingFlowConfigured()) {
               resultText =
@@ -490,9 +570,9 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 collected: nextCollected as Record<string, unknown>,
                 adjust: nextCollected.quoteSent === true,
               });
-              sentApprovedStep = sent.ok;
+              if (sent.ok) sentApprovedStep = true;
               resultText = sent.ok
-                ? "Booking Flow sent with the Get quotation button."
+                ? `Booking Flow sent with the Get quotation button. ${ALREADY_SENT_NOTE}`
                 : sent.error || "Could not send the booking Flow.";
             }
           } else if (tool.name === "send_quotation") {
@@ -507,10 +587,10 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 details: nextCollected,
                 replyToWaId: evt.waMessageId,
               });
-              sentApprovedStep = true;
-              resultText = quoted.checkoutUrl
-                ? "Approved quotation sent with the PDF, short quote, and Adjust and Proceed buttons."
-                : quoted.reply || "Could not send the quotation.";
+              if (!quoted.reply) sentApprovedStep = true;
+              resultText = quoted.reply
+                ? `Not sent. Tell the customer: ${quoted.reply}`
+                : `Approved quotation sent with Adjust and Proceed buttons. ${ALREADY_SENT_NOTE}`;
             }
           } else if (tool.name === "update_quote") {
             const edit = parseCartQuoteEdit(text);
@@ -536,10 +616,10 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 },
                 replyToWaId: evt.waMessageId,
               });
-              sentApprovedStep = true;
-              resultText = quoted.checkoutUrl
-                ? "Fresh approved quotation sent. Prices were recalculated by the system."
-                : quoted.reply || "Could not send the updated quotation.";
+              if (!quoted.reply) sentApprovedStep = true;
+              resultText = quoted.reply
+                ? `Not sent. Tell the customer: ${quoted.reply}`
+                : `Fresh approved quotation sent. Prices were recalculated by the system. ${ALREADY_SENT_NOTE}`;
             }
           } else if (tool.name === "send_payment_step") {
             if (cartBookingBlocksNewQuote(bookingStatus)) {
@@ -554,9 +634,15 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 previousCollected: latest?.collected ?? claimedThread.collected,
                 replyToWaId: evt.waMessageId,
               });
-              sentApprovedStep = true;
-              resultText = paid.reply || "Approved Terms and Pay button sent.";
+              if (!paid.reply) sentApprovedStep = true;
+              resultText = paid.reply
+                ? `Not sent. Tell the customer: ${paid.reply}`
+                : `Approved Terms and Pay button sent. ${ALREADY_SENT_NOTE}`;
             }
+          } else if (tool.name === "ask_teammate") {
+            const question = typeof input.question === "string" ? input.question.trim() : "";
+            handoffReason = question || `They wrote: "${text.slice(0, 200)}"`;
+            resultText = "A teammate has been asked. Tell the customer a teammate will reply here.";
           } else {
             resultText = "Unknown tool";
           }
@@ -568,8 +654,28 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       messages.push({ role: "user", content: toolResults });
     }
 
-    if (sentApprovedStep && !reply) return true;
-    if (!reply) reply = CART_CLOSING_FALLBACK_REPLY;
+    if (reply.replace(/[^a-z]/gi, "").toUpperCase() === "DONE") {
+      if (sentApprovedStep) reply = "";
+      else reply = CART_HANDOFF_REPLY;
+    }
+    if (!reply && !sentApprovedStep) reply = CART_HANDOFF_REPLY;
+    if (reply === CART_HANDOFF_REPLY && !handoffReason) {
+      handoffReason = `The AI could not answer. They wrote: "${text.slice(0, 200)}"`;
+    }
+    if (handoffReason) await handOffCartThread({ threadId: claimedThread.id, reason: handoffReason });
+    if (!reply) return true;
+
+    // The step's buttons are already the last thing sent (or a person is taking
+    // over), so the answer goes out as plain text instead of repeating them.
+    if (sentApprovedStep || handoffReason) {
+      await sendCustomerReply({
+        to: phone,
+        from: evt.toNumber,
+        text: reply,
+        replyToWaId: evt.waMessageId,
+      });
+      return true;
+    }
 
     const refreshed = await prisma.cartBookingThread.findUnique({ where: { id: claimedThread.id } });
     const latestCollected = {
@@ -582,6 +688,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     });
     await bringBackToStep({
       step: latestStep,
+      threadId: claimedThread.id,
       phone,
       fromNumber: evt.toNumber,
       collected: latestCollected,

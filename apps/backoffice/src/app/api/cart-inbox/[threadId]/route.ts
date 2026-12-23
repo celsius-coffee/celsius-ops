@@ -6,6 +6,7 @@ import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import { describeWhatsAppSendError, sendWhatsAppCloudText } from "@celsius/shared";
 import { isWhatsAppConfigured } from "@/lib/whatsapp";
 import { getCartThread } from "@/lib/cart-closing/inbox";
+import { withoutCartNeedsHuman } from "@/lib/cart-closing/handoff";
 import { canonicalPhone, isCartWindowOpen } from "@/lib/cart-closing/window";
 
 const ALLOWED = ["OWNER", "ADMIN", "MANAGER"];
@@ -74,10 +75,14 @@ export async function POST(
     raw: { human: true, by: session.name, error: result.ok ? undefined : describeWhatsAppSendError(result) },
   });
 
+  const existing = await prisma.cartBookingThread.findUnique({ where: { phone }, select: { collected: true } });
   await prisma.cartBookingThread.upsert({
     where: { phone },
     create: { phone, aiPaused: true, status: "open" },
-    update: { aiPaused: true },
+    update: {
+      aiPaused: true,
+      ...(result.ok && existing ? { collected: withoutCartNeedsHuman(existing.collected) } : {}),
+    },
   });
 
   if (!result.ok) {
@@ -108,9 +113,11 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
+  const existing = await prisma.cartBookingThread.findUnique({ where: { phone }, select: { collected: true } });
+  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const thread = await prisma.cartBookingThread.update({
     where: { phone },
-    data: { aiPaused: body.aiPaused },
+    data: { aiPaused: body.aiPaused, collected: withoutCartNeedsHuman(existing.collected) },
   });
   return NextResponse.json({ ok: true, aiPaused: thread.aiPaused });
 }

@@ -14,7 +14,8 @@ import {
 import { sendCartPayCta, sendCartQuoteActionButtons } from "./interactive";
 import { isCartWindowOpen } from "./window";
 import { preserveCartTestFlags } from "./test-mode";
-import { readCollectedCartDetails, type CollectedCartDetails } from "./flow-inbound";
+import { cartCheckoutIsFresh, readCollectedCartDetails, type CollectedCartDetails } from "./flow-inbound";
+import { readCartNeedsHuman } from "./handoff";
 
 const REMINDER_DELAY_MS = 2 * 60 * 60 * 1000;
 
@@ -65,6 +66,8 @@ export async function runCartClosingReminders(now: Date = new Date()): Promise<{
   for (const thread of threads) {
     const collected = readCollectedCartDetails(thread.collected);
     if (collected.quoteSent !== true) continue;
+    // A person owes this customer an answer; a "tap Proceed" nudge would talk over it.
+    if (readCartNeedsHuman(thread.collected)) continue;
     if (!(await isCartWindowOpen(thread.phone, now))) continue;
 
     const booking = await prisma.cartBooking.findFirst({
@@ -103,6 +106,7 @@ export async function runCartClosingReminders(now: Date = new Date()): Promise<{
       collected.checkoutUrl &&
       collected.paymentMode &&
       collected.amountDueNowRm != null &&
+      cartCheckoutIsFresh(collected, now) &&
       cartReminderDue({ sentAt: collected.termsSentAt, alreadySent: collected.depositReminderSent, now })
     ) {
       const body = buildCartDepositReminder({
