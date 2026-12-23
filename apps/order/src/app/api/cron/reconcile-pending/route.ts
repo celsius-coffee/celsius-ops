@@ -73,7 +73,65 @@ export async function GET(request: NextRequest) {
   }
 }
 
+// Vercel cron can't fire more than once a minute, so a run repeats while an
+// order is still waiting to be paid: checks land about every 20s instead of
+// every 60s. With nothing pending it does one pass and returns, as before.
+export const maxDuration = 120;
+const PASS_EVERY_MS = 20_000;
+const MAX_PASSES = 3;
+/** No new order is started after this, so runs barely overlap the next one. */
+const DEADLINE_MS = 55_000;
+
+type PassResult = { checked: number; advanced: number; failed: number; unresolved: number };
+
 async function runReconcile(): Promise<NextResponse> {
+  const startedAt = Date.now();
+  const deadline = startedAt + DEADLINE_MS;
+
+  const result = await runPass({ statuses: ["pending", "failed"], maxAgeMs: 55 * 60 * 1000 });
+  let passes = 1;
+
+  while (passes < MAX_PASSES && (await hasRecentPendingOrder())) {
+    const nextAt = startedAt + passes * PASS_EVERY_MS;
+    if (nextAt >= deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, nextAt - Date.now())));
+    // A slow gateway can push us past the deadline; the next run takes over.
+    if (Date.now() >= deadline) break;
+    // Repeats cover live checkouts only. Failed and older rows stay once a minute.
+    const again = await runPass({ statuses: ["pending"], maxAgeMs: REPEAT_MAX_AGE_MS, deadline });
+    result.checked += again.checked;
+    result.advanced += again.advanced;
+    result.failed += again.failed;
+    result.unresolved = again.unresolved;
+    passes += 1;
+  }
+
+  return NextResponse.json({ ...result, passes });
+}
+
+/** Repeat passes watch orders this young; most customers pay within minutes. */
+const REPEAT_MAX_AGE_MS = 15 * 60 * 1000;
+
+async function hasRecentPendingOrder(): Promise<boolean> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("orders")
+    .select("id")
+    .eq("status", "pending")
+    .gt("created_at", new Date(Date.now() - REPEAT_MAX_AGE_MS).toISOString())
+    .limit(1);
+  // The first pass already succeeded; don't fail the run over the extra ones.
+  if (error) {
+    console.warn("[reconcile-pending] repeat check failed:", error.message);
+    return false;
+  }
+  return (data ?? []).length > 0;
+}
+
+async function runPass(opts: {
+  statuses: string[];
+  maxAgeMs: number;
+  deadline?: number;
+}): Promise<PassResult> {
   // Stripe is optional: with it unconfigured (retired in favour of iPay88 /
   // RM), Stripe-routed rows are counted unresolved instead of failing the
   // whole sweep — which would also stop hosted-checkout orders settling.
@@ -82,7 +140,7 @@ async function runReconcile(): Promise<NextResponse> {
   const supabase = getSupabaseAdmin();
   const now      = Date.now();
   const olderThan  = new Date(now - 45 * 1000).toISOString();
-  const youngerThan = new Date(now - 55 * 60 * 1000).toISOString();
+  const youngerThan = new Date(now - opts.maxAgeMs).toISOString();
 
   // "failed" rows are swept too: a customer can retry payment on the same
   // order after a failed attempt, so money can land on an order already
@@ -93,7 +151,7 @@ async function runReconcile(): Promise<NextResponse> {
   const { data: pending, error } = await supabase
     .from("orders")
     .select("id, order_number, status, store_id, loyalty_id, loyalty_points_earned, reward_id, payment_method, payment_checkout_id, total")
-    .in("status", ["pending", "failed"])
+    .in("status", opts.statuses)
     .lt("created_at", olderThan)
     .gt("created_at", youngerThan);
 
@@ -102,9 +160,10 @@ async function runReconcile(): Promise<NextResponse> {
   }
 
   const orders = (pending ?? []) as OrderLite[];
-  const result = { checked: orders.length, advanced: 0, failed: 0, unresolved: 0 };
+  const result: PassResult = { checked: orders.length, advanced: 0, failed: 0, unresolved: 0 };
 
   for (const order of orders) {
+    if (opts.deadline && Date.now() >= opts.deadline) break;
     try {
       // RM-routed orders are reconciled against Revenue Monster's
       // Query Payment Checkout endpoint via the same code path the
@@ -135,7 +194,7 @@ async function runReconcile(): Promise<NextResponse> {
           throw err;
         });
         if (rm?.status === "SUCCESS") {
-          const paid = await markRmOrderPaid({ orderId: order.id }, rm.transactionId);
+          const paid = await markRmOrderPaid({ orderId: order.id }, rm.transactionId, "reconcile-pending");
           if (paid) result.advanced += 1;
           else      result.unresolved += 1;
           continue;
@@ -213,6 +272,9 @@ async function runReconcile(): Promise<NextResponse> {
               await deductLoyaltyPoints(order.loyalty_id, order.reward_id, order.store_id);
             }
           }
+          console.log(
+            `[settled] order=${order.order_number} via=reconcile-pending-stripe`,
+          );
           result.advanced += 1;
         }
       } else if (
@@ -248,5 +310,5 @@ async function runReconcile(): Promise<NextResponse> {
     }
   }
 
-  return NextResponse.json(result);
+  return result;
 }

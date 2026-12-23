@@ -46,8 +46,11 @@ order. The sweep below is designed to catch every link in that chain.
      `40` other, `999999` = gateway → escalate to NTT DATA.
 3. **Webhook health** — logs for `POST /api/payments/webhook`: any
    `sig verify threw`, `signature did not verify`, non-2xx, or
-   `[rmkey] parsed=FAILED` → OUR defect, fix path below. Silence in logs +
-   `parsed=rsa` at boot = healthy.
+   `[rmkey] parsed=FAILED` → OUR defect, fix path below. Silence is NOT
+   healthy: every callback logs one `[rm webhook]` line. `matched_by=none` or
+   `result=none` → OUR defect; large `paid_to_callback_s` → RM was slow.
+   `[settled] via=` shows what confirmed each order; mostly
+   `reconcile-pending` means callbacks aren't doing their job.
 4. **Gateway health** — `TimeoutError` on RM queries, RM 5xx, or webhook
    gaps while payments were initiated → GATEWAY-side. Do not "fix" our code
    for this; collect timestamps/order numbers into an escalation note.

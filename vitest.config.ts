@@ -10,11 +10,21 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 // load (first hit: par-calc.test.ts → par-calc.ts → `@/lib/prisma`, #714).
 // apps/backoffice/vitest.config.ts declares the same alias but only applies
 // when vitest runs from inside that app — vitest does not auto-apply nested
-// configs to a root run. `@/` is only used by backoffice code today; if
-// another app adopts the alias for root-run tests, this needs a per-project
-// split instead of a single mapping.
+// configs to a root run. apps/order uses `@/` too, so the alias follows the
+// importing file: order files get apps/order/src, everything else backoffice.
+const backofficeSrc = path.resolve(dir, "apps/backoffice/src");
+const orderSrc = path.resolve(dir, "apps/order/src");
+
 export default defineConfig({
-  resolve: {
-    alias: { "@": path.resolve(dir, "apps/backoffice/src") },
-  },
+  plugins: [
+    {
+      name: "at-alias-per-app",
+      enforce: "pre",
+      resolveId(id, importer) {
+        if (!id.startsWith("@/")) return null;
+        const root = importer?.startsWith(orderSrc + path.sep) ? orderSrc : backofficeSrc;
+        return this.resolve(path.join(root, id.slice(2)), importer, { skipSelf: true });
+      },
+    },
+  ],
 });

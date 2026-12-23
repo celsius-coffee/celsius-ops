@@ -17,6 +17,15 @@ current month.
   clock-out lands on `/shift-done`. New `/api/hr/today` (own rows only, no pay). Details in
   `docs/design/staff-app-structure.md` §4b. The "staff" Vercel project still does not auto-deploy
   from main since the repo move: deploy by hand or reconnect its Git. Not yet tried on a phone.
+- 2026-12-23 — **Revenue Monster callbacks never matched an order (PR, not merged).**
+  RM's documented notify payload puts our order under `data.order.{id,additionalData}`;
+  `data.referenceId` is RM's own number. The webhook read the un-nested fields, so per
+  the docs every callback was looked up as a non-existent order and acknowledged silently,
+  leaving confirmation to the order-page poll and the 1-min cron. Fix:
+  `lib/revenue-monster/callback.ts`. Not yet seen against a real callback: after deploy
+  check `[rm webhook]` log lines (`matched_by`, `paid_to_callback_s`) and `[settled] via=`
+  (Vercel keeps about a day). `reconcile-pending` now repeats every ~20s while an order is pending.
+  **Lesson: "no webhook errors in the logs" is not webhook health; log what it matched.**
 - 2026-12-18 — **Staff app "seamless like Gosamē", phase 1** (owner: "improve the crew app make
   it seamless like the ones we have in gosame"; branch `claude/staff-app-seamless-signin`, draft PR).
   Crew 30-day "This is my phone" sign-in (STAFF only; `@celsius/auth` `createSession(user, { maxAge })`,
