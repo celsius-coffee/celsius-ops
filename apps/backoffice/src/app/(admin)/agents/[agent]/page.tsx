@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { AlertTriangle, ArrowLeft, ExternalLink } from "lucide-react";
+import { CartLessons } from "../cart-lessons";
 import { ProposalsPanel } from "../proposals-panel";
 import { LEVEL_WORDS, LevelChip, RunStatus, useTeam, whenMyt } from "../team";
 
@@ -63,6 +64,7 @@ export default function AgentPage() {
                 <h2 className="mb-2 text-sm font-semibold text-text">Waiting on you</h2>
                 <ProposalsPanel agent={a.key} />
               </section>
+              {a.key === "cart-closer" && <CartLessons />}
               <section>
                 <h2 className="mb-2 text-sm font-semibold text-text">This week</h2>
                 <p className="text-sm text-text-2">

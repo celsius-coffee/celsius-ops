@@ -34,6 +34,7 @@ export const ROLE_KEYS = [
   "payables",
   "reputation",
   "growth",
+  "cart-closer",
   "ops-coach",
   "analyst",
   "kitchen-planner",
@@ -171,6 +172,19 @@ export const ROLES: readonly RoleDef[] = [
     startsAt: "L1",
     birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/marketing/birth-kit.md" },
     limits: [PUBLISHED_LIMIT, "Ad spend above the set budget waits for a person.", "It never sends a text, pauses a loop or changes a budget itself; it tells a person."],
+  },
+  {
+    key: "cart-closer", name: "Cart closer", area: "customers",
+    does: "Closes coffee cart bookings on WhatsApp, and learns from each chat that ends in a payment, goes quiet or gets a reply from the team",
+    measuredBy: "The share of cart enquiries that end in a payment",
+    takesOver: [],
+    startsAt: "L1",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/cart-closer/birth-kit.md" },
+    limits: [
+      PUBLISHED_LIMIT,
+      "Prices, discounts and terms are locked in code; no lesson can carry one.",
+      "A new fact about the service waits for the owner. Every lesson can be undone.",
+    ],
   },
   {
     key: "ops-coach", name: "Ops coach", area: "operations",

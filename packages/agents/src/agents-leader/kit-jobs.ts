@@ -74,6 +74,10 @@ export const KIT_JOBS: Record<string, Record<string, KitJob>> = {
     M4: { name: "Yesterday's ads", ceiling: "L3", when: "daily 9 AM", accept: "A campaign that stops showing is named the next morning; every budget change is seen by a person" },
     M5: { name: "The week on Google Ads", ceiling: "L3", when: "Mondays 9 AM", accept: "Cost per conversion by campaign; every Google bill marked paid within its month" },
   },
+  "cart-closer": {
+    CC1: { name: "Learn from each chat", ceiling: "L2", start: "L2", when: "within 10 minutes of a chat closing, going quiet for 6 hours or getting a reply from the team", accept: "No lesson carries a price, a discount, a promise or a customer's own words; few lessons undone by the owner" },
+    CC2: { name: "Closing rate", ceiling: "L3", when: "Mondays 9 AM", accept: "Every number ties to the chats and bookings; test chats never counted" },
+  },
   "analyst": {
     A1: { name: "Morning brief", ceiling: "L3", when: "daily 6 AM", accept: "Every number matches Office's sales page; no outlet missing" },
   },

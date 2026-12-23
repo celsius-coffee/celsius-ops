@@ -39,3 +39,4 @@ export * as analyst from "./analyst";
 export * as kitchenPlanner from "./kitchen-planner";
 export * as floorPlanner from "./floor-planner";
 export * as marketing from "./marketing";
+export * as cartCloser from "./cart-closer";
