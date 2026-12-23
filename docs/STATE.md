@@ -11,7 +11,15 @@ current month.
 
 ## Verified facts
 
-- 2026-12-23 — **Cart Flow drinks menu and oat milk (PR open, not merged).**
+- 2026-12-23 — **Cart agent answers in the customer's language (PR open, not merged).**
+  Owner asked for more natural replies, above all in Malay. Prompt-only change
+  (`cart-closing/prompt.ts`): mirror language and tone, everyday Malay, no
+  textbook Malay, button names stay in English, amounts never change. The
+  fixed step messages, PDF and form are still English; Malay wording is drafted
+  for the owner and must not be switched on before they approve it. Real model
+  replies are untested (no API key in the build environment): use `/test`.
+
+- 2026-12-23 — **Cart Flow drinks menu and oat milk: #1334 merged (0b8244d2).**
   Owner rules: 6 drinks at one price per cup size; oat milk is +RM 1 per oat
   milk cup; choosing the menu is optional in the form and can be done later in
   chat. Flow has a third screen `MENU` (needs a WhatsApp Manager publish).

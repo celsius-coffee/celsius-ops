@@ -39,6 +39,17 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).not.toMatch(/Ammar/i);
   });
 
+  it("answers Malay in natural Malay without translating button names or amounts", () => {
+    expect(CART_CLOSING_SYSTEM).toContain("Reply in the language of their latest message");
+    expect(CART_CLOSING_SYSTEM).toContain("Never write textbook or translated Malay");
+    expect(CART_CLOSING_SYSTEM).toContain("Write button names exactly as they appear, in English");
+    expect(CART_CLOSING_SYSTEM).toContain("Keep every amount, date and condition exactly the same");
+    // Tone examples must obey the same rules: no price before the quotation.
+    const examples = CART_CLOSING_SYSTEM.split("Examples of the tone.")[1].split("Language and format:")[0];
+    expect(examples).toContain("Tekan Get quotation");
+    expect(examples).not.toMatch(/RM/);
+  });
+
   it("only mentions barista@celsiuscoffee.com in cart closing and cart booking source", () => {
     const blob = [
       cartSource(path.resolve(__dirname)),
