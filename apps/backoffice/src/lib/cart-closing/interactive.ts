@@ -11,6 +11,7 @@ import {
   CART_BOOKING_FLOW_CTA,
   CART_BOOKING_FLOW_MESSAGE_BODY,
   CART_BOOKING_FLOW_SCREEN,
+  CART_EVENTS_HERO_IMAGE_URL,
   CART_LOCATION_REQUEST_BODY,
   CART_QUOTATION_PAYMENT_TERMS,
   CART_QUOTE_ACTIONS_BODY,
@@ -20,8 +21,10 @@ import {
   buildCartFlowPrefillData,
   cartFlowNavigateData,
   cartBookingFlowId,
+  cartPayCtaLabel,
   cartQuotationBodyExceedsWhatsAppLimit,
   describeWhatsAppSendError,
+  sendWhatsAppCloudCtaUrl,
   sendWhatsAppCloudFlow,
   sendWhatsAppCloudLocationRequest,
   sendWhatsAppCloudReplyButtons,
@@ -57,6 +60,7 @@ export async function sendCartBookingFlowMessage(opts: {
   replyToWaId?: string;
   body?: string;
   collected?: Record<string, unknown> | null;
+  headerImage?: boolean;
 }): Promise<{ ok: boolean; error?: string }> {
   const flowId = cartBookingFlowId();
   if (!flowId) {
@@ -83,8 +87,20 @@ export async function sendCartBookingFlowMessage(opts: {
     screen: CART_BOOKING_FLOW_SCREEN,
     flowToken: `cart-${opts.to.replace(/[^0-9]/g, "")}-${Date.now()}`,
     replyToWaId: opts.replyToWaId,
+    ...(opts.headerImage ? { headerImageUrl: CART_EVENTS_HERO_IMAGE_URL } : {}),
     ...(data ? { data } : {}),
   });
+  if (!result.ok && opts.headerImage) {
+    result = await sendWhatsAppCloudFlow(opts.to, {
+      flowId,
+      body,
+      cta: CART_BOOKING_FLOW_CTA,
+      screen: CART_BOOKING_FLOW_SCREEN,
+      flowToken: `cart-${opts.to.replace(/[^0-9]/g, "")}-${Date.now()}`,
+      replyToWaId: opts.replyToWaId,
+      ...(data ? { data } : {}),
+    });
+  }
   // Live Meta Flow published before the DETAILS/CUPS JSON still opens on BOOKING.
   // Navigating to DETAILS against that Flow is the 131009 seen on 21 Dec.
   if (!result.ok && result.errorCode === 131009) {
@@ -95,6 +111,7 @@ export async function sendCartBookingFlowMessage(opts: {
       screen: "BOOKING",
       flowToken: `cart-${opts.to.replace(/[^0-9]/g, "")}-${Date.now()}`,
       replyToWaId: opts.replyToWaId,
+      ...(opts.headerImage ? { headerImageUrl: CART_EVENTS_HERO_IMAGE_URL } : {}),
     });
   }
   await recordInteractiveSend({
@@ -130,6 +147,35 @@ export async function sendCartLocationRequest(opts: {
   });
   if (!result.ok) {
     console.error("[cart-closing] location request send failed:", describeWhatsAppSendError(result));
+    return { ok: false, error: describeWhatsAppSendError(result) };
+  }
+  return { ok: true };
+}
+
+export async function sendCartPayCta(opts: {
+  to: string;
+  from: string;
+  body: string;
+  checkoutUrl: string;
+  paymentMode: "deposit" | "full_payment";
+  replyToWaId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const body = stripCartWhatsAppCopy(opts.body);
+  const result = await sendWhatsAppCloudCtaUrl(opts.to, {
+    body,
+    displayText: cartPayCtaLabel(opts.paymentMode),
+    url: opts.checkoutUrl,
+    replyToWaId: opts.replyToWaId,
+  });
+  await recordInteractiveSend({
+    to: opts.to,
+    from: opts.from,
+    body,
+    kind: "cta_url",
+    result,
+  });
+  if (!result.ok) {
+    console.error("[cart-closing] pay CTA send failed:", describeWhatsAppSendError(result));
     return { ok: false, error: describeWhatsAppSendError(result) };
   }
   return { ok: true };

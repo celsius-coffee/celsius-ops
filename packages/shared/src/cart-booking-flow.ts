@@ -23,8 +23,7 @@ export const CART_BOOKING_FLOW_SCREEN = "DETAILS";
 export const CART_BOOKING_FLOW_VERSION = "7.3";
 export const CART_FLOW_CUP_QUANTITIES = [50, 80, 100, 150, 200, 250, 300, 400, 500] as const;
 
-export const CART_BOOKING_FLOW_MESSAGE_BODY =
-  "Tap Get quotation to share the date, cup count, and event type.";
+export const CART_BOOKING_FLOW_MESSAGE_BODY = "Hi! Thank you for your interest in Celsius Coffee Cart.";
 
 export const CART_LOCATION_REQUEST_BODY =
   "Please share the event venue. Tap Send location to drop a pin, or type the full venue address here.";
@@ -838,15 +837,12 @@ export function cartFlowSummary(
   const size = details.cupSize === "13oz" ? "13 oz" : "7 oz";
   const eventType = cartQuotationEventType(details);
   const venue = cartQuotationVenueLine(details.location);
+  const detailBits = [`${details.cups} cups`, size, eventType].filter(Boolean);
   const lines = [
     details.customerName ? `Thanks ${details.customerName}.` : "Thanks.",
-    "",
-    "Quotation",
-    "",
-    `${details.eventDate}, ${details.eventTime}.`,
-    `${details.cups} cups, ${size}.`,
+    `${details.eventDate}, ${details.eventTime}`,
+    detailBits.join(", "),
   ];
-  if (eventType) lines.push(eventType);
   if (venue) lines.push(venue);
   const minimumApplied =
     plan?.quote.minimumPackageApplied === true ||
@@ -855,21 +851,15 @@ export function cartFlowSummary(
       Number(details.cups) >= CART_MIN_PACKAGE_CUPS);
   if (minimumApplied) lines.push(CART_MIN_PACKAGE_NOTE);
   if (plan) {
-    lines.push(
-      "",
-      `RM ${plan.quote.perCupRm.toFixed(2)} / cup`,
-      `Drinks RM ${plan.quote.drinksRm.toFixed(2)}`,
-      `Event setup RM ${plan.quote.eventChargeRm.toFixed(2)}`,
-    );
+    lines.push(`RM ${plan.quote.perCupRm.toFixed(2)}/cup + RM ${plan.quote.eventChargeRm.toFixed(2)} setup`);
     if (plan.quote.brandingRm > 0) {
-      lines.push(`Custom branding RM ${plan.quote.brandingRm.toFixed(2)}`);
+      lines.push(`Branding RM ${plan.quote.brandingRm.toFixed(2)}`);
     }
     lines.push(`Total RM ${plan.totalRm.toFixed(2)}`);
-    lines.push("");
     if (plan.mode === "deposit") {
-      lines.push("RM 100 deposit locks the date today.");
+      lines.push("RM 100 deposit locks the date.");
     } else {
-      lines.push("Full payment is required because the event is within 7 days.");
+      lines.push("Full payment is due now.");
     }
   }
   return stripCartWhatsAppCopy(lines.join("\n"));

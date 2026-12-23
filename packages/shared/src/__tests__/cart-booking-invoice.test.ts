@@ -30,7 +30,7 @@ describe("cart invoice PDF", () => {
     expect(Buffer.from(bytes.slice(0, 4)).toString()).toBe("%PDF");
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(1);
-    expect(cartInvoiceFilename(base.invoiceNumber, "quotation")).toBe("CART-20261220-ABC123.pdf");
+    expect(cartInvoiceFilename(base.invoiceNumber, "quotation")).toBe("CART-20261220-ABC123-quotation.pdf");
     expect(CART_PAYMENT_TERMS).toMatch(/1 week before event/);
   });
 

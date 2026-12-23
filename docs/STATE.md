@@ -11,6 +11,16 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **Cart WhatsApp closing trim, Pay button, PDF quote (PR, not merged).**
+  Live 23 Dec `/test` opening sent two messages: hero image caption with prices,
+  then a Flow message "Tap Get quotation to share the date, cup count, and
+  event type." Opening is now one Flow message: short greeting, optional hero
+  image header, **Get quotation** button, no prices. After submit the customer
+  gets a Gosame-layout Celsius quotation PDF, a short text quote with
+  **Adjust** and **Share Location**, then a **Pay deposit** / **Pay now** CTA.
+  Standard WhatsApp Cloud API cannot mix a URL button and reply buttons on one
+  message. Do not merge or deploy. Resume: owner reviews the PR.
+
 - 2026-12-22 — **Cart WhatsApp closing journey polish (PR, not merged).**
   Flow CTA is **Get quotation**. Opening caption no longer says to fill a
   website form or quote a misleading "From RM 5.90 / cup"; 7 oz rates are
