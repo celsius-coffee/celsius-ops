@@ -193,7 +193,7 @@ describe("cart closing agent inbound routing", () => {
       waMessageId: `wamid.${text}`,
       type: "text",
     });
-  const useTool = (name: string, input: Record<string, unknown> = {}) => ({
+  const callTool = (name: string, input: Record<string, unknown> = {}) => ({
     content: [
       { type: "text", text: "Sure, one moment." },
       { type: "tool_use", id: "t1", name, input },
@@ -214,7 +214,7 @@ describe("cart closing agent inbound routing", () => {
     db.thread.collected = { firstReplySent: true };
     model.create
       .mockResolvedValueOnce(
-        useTool("save_form_details", {
+        callTool("save_form_details", {
           customerName: "Aina",
           eventDate: "2027-01-20",
           startTime: "14:00",
@@ -246,7 +246,7 @@ describe("cart closing agent inbound routing", () => {
   });
 
   it("sends a changed quotation once, with nothing repeated after it", async () => {
-    model.create.mockResolvedValueOnce(useTool("update_quote", { cups: 200 })).mockResolvedValueOnce(answer("DONE"));
+    model.create.mockResolvedValueOnce(callTool("update_quote", { cups: 200 })).mockResolvedValueOnce(answer("DONE"));
     await say("make it 200 cups");
     expect(buttonSend).toHaveBeenCalledTimes(1);
     expect(textSend).not.toHaveBeenCalled();
@@ -254,7 +254,7 @@ describe("cart closing agent inbound routing", () => {
 
   it("answers a second question after the quotation without repeating the buttons", async () => {
     model.create
-      .mockResolvedValueOnce(useTool("update_quote", { cups: 200 }))
+      .mockResolvedValueOnce(callTool("update_quote", { cups: 200 }))
       .mockResolvedValueOnce(answer("Yes, oat milk is available."));
     await say("200 cups, and ada oat milk?");
     expect(buttonSend).toHaveBeenCalledTimes(1);
@@ -279,14 +279,14 @@ describe("cart closing agent inbound routing", () => {
 
   it("tells a person once when the AI asks a teammate", async () => {
     model.create
-      .mockResolvedValueOnce(useTool("ask_teammate", { question: "Can the cart go to Ipoh?" }))
+      .mockResolvedValueOnce(callTool("ask_teammate", { question: "Can the cart go to Ipoh?" }))
       .mockResolvedValueOnce(answer("A teammate will reply to you here."));
     await say("boleh pergi ipoh?");
     expect(pulse.sendPulse).toHaveBeenCalledTimes(1);
     expect(db.thread.collected.needsHuman).toMatchObject({ reason: "Can the cart go to Ipoh?" });
     expect(textSend).toHaveBeenCalledTimes(1);
     model.create
-      .mockResolvedValueOnce(useTool("ask_teammate", { question: "Still waiting on Ipoh." }))
+      .mockResolvedValueOnce(callTool("ask_teammate", { question: "Still waiting on Ipoh." }))
       .mockResolvedValueOnce(answer("A teammate will reply to you here."));
     await say("so?");
     expect(pulse.sendPulse).toHaveBeenCalledTimes(1);
@@ -330,7 +330,7 @@ describe("cart closing agent inbound routing", () => {
         ...extra,
       } as never);
     const pick = (input: Record<string, unknown>) =>
-      model.create.mockResolvedValueOnce(useTool("save_menu", input)).mockResolvedValueOnce(answer("Noted, thank you."));
+      model.create.mockResolvedValueOnce(callTool("save_menu", input)).mockResolvedValueOnce(answer("Noted, thank you."));
     afterEach(() => {
       vi.mocked(prisma.cartBooking.findFirst).mockResolvedValue(null as never);
     });
@@ -343,7 +343,7 @@ describe("cart closing agent inbound routing", () => {
     });
 
     it("sends one fresh quotation when oat milk is added before payment", async () => {
-      model.create.mockResolvedValueOnce(useTool("save_menu", { oatMilkCups: 30 })).mockResolvedValueOnce(answer("DONE"));
+      model.create.mockResolvedValueOnce(callTool("save_menu", { oatMilkCups: 30 })).mockResolvedValueOnce(answer("DONE"));
       await say("30 cawan oat milk");
       expect(checkout).toHaveBeenCalledTimes(1);
       expect((checkout.mock.calls[0] as unknown as [{ packageNotes: string; cups: number }])[0]).toMatchObject({
