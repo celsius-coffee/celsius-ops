@@ -50,12 +50,12 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/roster/`, birth kit `docs/agents/ro
 - R3 Hours and overtime to decide before pay, Mondays 10 AM. Ceiling L2.
 - R4 Labour against sales, Mondays 9 AM. Ceiling L3.
 
-## 4. Talent (staff records and compliance)
-| Job | Today | Ceiling |
-|---|---|---|
-| T1 Deactivate leavers on their last day | `hr_deactivate_resigned` | L2 |
-| T2 Certificates and permits before they expire | cert-expiry and HR compliance reminders | L2 |
-| T3 Answer HR questions from staff | `hr_ops_agent` | L2 |
+## 4. Talent (staff records)
+Born 23 Dec 2026 at L1 (`packages/agents/src/talent/`, birth kit `docs/agents/talent/birth-kit.md`). Leaver deactivation, certificate reminders and the HR assistant stay as they are.
+- T1 Onboarding not finished, Mondays 9 AM. Ceiling L3.
+- T2 Probation reviews due, probation dates missing, Mondays 9 AM. Ceiling L2.
+- T3 Leavers with no last day, Mondays 9 AM. Ceiling L3.
+- T4 Certificates expiring, Mondays 9 AM. Ceiling L3.
 
 ## 5. Controller (the books)
 | Job | Today | Ceiling |

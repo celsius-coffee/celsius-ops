@@ -124,10 +124,11 @@ export const ROLES: readonly RoleDef[] = [
   },
   {
     key: "talent", name: "Talent", area: "people",
-    does: "Keeps staff records and compliance right: leavers deactivated, certificates and permits renewed, HR questions answered",
-    measuredBy: "Expired certificates; leavers still active; HR answers a person corrected",
+    does: "Looks after people's records from joining to leaving: onboarding done, probation reviewed, leavers' last days recorded, certificates renewed",
+    measuredBy: "Joiners fully onboarded in 30 days; probation reviews on time; expired certificates",
     takesOver: ["hr_deactivate_resigned", "hr_ops_agent"],
     startsAt: "L1",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/talent/birth-kit.md" },
     limits: [PEOPLE_LIMIT],
   },
   {
