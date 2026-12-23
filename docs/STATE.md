@@ -11,6 +11,19 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **Co-purchase suggestions after RPC lockdown (PR, not merged).**
+  `get_co_purchased_products` is service-role/postgres only; anon RPC returns
+  401/`42501`. Pickup product-page Pair With called that RPC with the anon key
+  and fell back to category suggestions. Cart `/api/suggest-pairs` and till
+  `/api/pos/loyalty/suggest-pairs` already used the service role and still
+  returned "Often paired together" on 23 Dec. Fix: public
+  `GET /api/co-purchased-products` on the order app (service role, scores
+  only, no login) and pickup-native now calls that route. Tills already call
+  `/api/pos/loyalty/suggest-pairs`; that route no longer falls back to the
+  anon key. No pos-native JS change. No DB grants changed. Resume: deploy
+  `celsius-pickup-app`, then pickup-native OTA; deploy backoffice for the
+  POS route hardening. Do not merge or deploy from this session.
+
 - 2026-12-23 — **Cart Flow venue field, 13 oz tiers (PR #1322, not merged).**
   Get quotation form now collects **Venue** on the DETAILS screen and sends
   `venue_address` in the submit payload. Quote, PDF, and checkout use that

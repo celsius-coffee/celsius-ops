@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchCoPurchasedProducts } from "./co-purchase";
 import { isPromoLiveNow } from "./promo-eligibility";
 
 /**
@@ -119,9 +120,9 @@ export async function suggestPairs(opts: {
   const coScore = new Map<string, number>();
   await Promise.all(
     cartIds.map(async (pid) => {
-      const { data } = await supabase.rpc("get_co_purchased_products", { for_product_id: pid, limit_count: 20 });
-      for (const row of (data ?? []) as { paired_with: string; co_count: number }[]) {
-        coScore.set(row.paired_with, (coScore.get(row.paired_with) ?? 0) + Number(row.co_count ?? 0));
+      const rows = await fetchCoPurchasedProducts(supabase, pid, 20);
+      for (const row of rows) {
+        coScore.set(row.paired_with, (coScore.get(row.paired_with) ?? 0) + row.co_count);
       }
     }),
   );
