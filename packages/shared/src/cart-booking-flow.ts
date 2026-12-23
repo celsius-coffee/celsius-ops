@@ -72,21 +72,9 @@ export const CART_BOOKING_FLOW_JSON = {
       id: "DETAILS",
       title: "Basic details",
       data: {
-        intro: {
-          type: "string",
-          __example__: "Name, event date, start time, and venue."
-        },
         customer_name: {
           type: "string",
           __example__: ""
-        },
-        event_date: {
-          type: "string",
-          __example__: "2027-01-16"
-        },
-        start_time: {
-          type: "string",
-          __example__: "10:00"
         },
         venue_address: {
           type: "string",
@@ -102,7 +90,7 @@ export const CART_BOOKING_FLOW_JSON = {
           },
           {
             type: "TextBody",
-            text: "${data.intro}"
+            text: "Name, event date, start time, and venue."
           },
           {
             type: "TextInput",
@@ -117,15 +105,13 @@ export const CART_BOOKING_FLOW_JSON = {
             name: "event_date",
             label: "Event date",
             required: true,
-            "helper-text": "Malaysia date of the event",
-            "init-value": "${data.event_date}"
+            "helper-text": "Malaysia date of the event"
           },
           {
             type: "Dropdown",
             name: "start_time",
             label: "Start time",
             required: true,
-            "init-value": "${data.start_time}",
             "data-source": [
               {
                 id: "08:00",
@@ -431,7 +417,6 @@ export const CART_BOOKING_FLOW_JSON = {
             name: "oat_milk_cups",
             label: "Oat milk cups",
             required: false,
-            "helper-text": "How many of your cups need oat milk",
             "data-source": [
               {
                 id: "0",

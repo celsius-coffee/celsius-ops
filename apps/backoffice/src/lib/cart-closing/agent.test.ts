@@ -226,10 +226,8 @@ describe("cart closing agent inbound routing", () => {
       .mockResolvedValueOnce(answer("Your form is filled in. Tap Get quotation to pick the cups."));
     await say("Aina, wedding 20 Jan 2pm, 200 cups, Dewan Seri Melati Shah Alam");
     expect(flowSend).toHaveBeenCalledTimes(1);
-    expect(flowSend.mock.calls[0]?.[1]?.data).toMatchObject({
+    expect(flowSend.mock.calls[0]?.[1]?.data).toEqual({
       customer_name: "Aina",
-      event_date: "2027-01-20",
-      start_time: "14:00",
       venue_address: "Dewan Seri Melati, Shah Alam",
     });
     expect(db.thread.collected.quoteSent).toBeUndefined();
