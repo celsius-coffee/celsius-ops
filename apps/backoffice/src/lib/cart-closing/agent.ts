@@ -1,38 +1,34 @@
 /**
- * WhatsApp coffee-cart / catering closing agent.
+ * WhatsApp coffee-cart closing agent.
  *
- * Handles customer enquiries on the existing Cloud API webhook. Collects
- * complete event details, quotes locked prices, and sends a PDF invoice plus
- * a Stripe Checkout link. Payment is RM 100 deposit when the event is >= 7
- * days away (MYT), otherwise full payment upfront. Never notifies Syafiq.
- * Human inbox replies pause AI.
+ * One agent owns the conversation. Form submissions and button taps advance
+ * the approved mockup steps. Every typed message comes here: the agent
+ * answers, then brings the customer back to the current step. Fixed step
+ * messages are sent by tools and are never rewritten.
  */
 import Anthropic from "@anthropic-ai/sdk";
-import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
+  CART_ALREADY_PAID_REPLY,
   CART_CLOSING_FALLBACK_REPLY,
+  buildCartPayCtaBody,
+  cartBookingBlocksNewQuote,
   describeWhatsAppSendError,
   formatCartQuote,
   isCartBookingFlowConfigured,
   isSimpleCartOpener,
-  missingCartBookingFields,
   parseCartEventDate,
+  parseCartQuoteEdit,
   planCartPayment,
   quoteCartBooking,
-  resolveCartQuoteCups,
-  cartBrandingFromNotes,
-  withCartBrandingNotes,
   sendWhatsAppCloudText,
   stripCartWhatsAppCopy,
-  buildCartPayCtaBody,
   type CartCupSize,
   type CartVenuePin,
 } from "@celsius/shared";
 import {
   customerFacingCollected,
-  preserveCartTestFlags,
   readCartTestCollected,
 } from "./test-mode";
 import { CART_CLOSING_SYSTEM } from "./prompt";
@@ -46,12 +42,14 @@ import {
   handleCartBookingFlowReply,
   handleCartBookingLocationPin,
   handleCartClosingButton,
-  handleCartQuoteFollowUpText,
-  handleCartTypedVenueIfAwaiting,
+  readCollectedCartDetails,
+  sendCartProceedPayment,
   sendCartQuotationWithCheckout,
+  type CollectedCartDetails,
 } from "./flow-inbound";
 import { sendCartFirstEnquiry } from "./first-reply";
 import { claimCartCollectedFlag, claimCartInboundMessage } from "./claim-flag";
+import { cartClosingStep, cartClosingStepLabel, type CartClosingStep } from "./step";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = process.env.CART_CLOSING_MODEL || "claude-sonnet-4-6";
@@ -73,27 +71,9 @@ function agentEnabled(): boolean {
   return !!process.env.ANTHROPIC_API_KEY;
 }
 
-const SYSTEM = CART_CLOSING_SYSTEM;
-
-type Collected = {
-  customerName?: string;
-  eventDate?: string;
-  eventTime?: string;
-  location?: string;
-  cupSize?: CartCupSize;
-  cups?: number;
-  packageNotes?: string;
+type Collected = CollectedCartDetails & {
   firstReplySent?: boolean;
   lastHandledWaMessageId?: string;
-  discountRm?: number;
-  requestedCups?: number;
-  branding?: boolean;
-  quoteSent?: boolean;
-  termsSent?: boolean;
-  checkoutUrl?: string;
-  paymentMode?: "deposit" | "full_payment";
-  amountDueNowRm?: number;
-  remainingBalanceRm?: number;
 };
 
 async function loadHistory(phone: string, sinceIso?: string) {
@@ -150,6 +130,68 @@ function inboundKind(evt: CartInboundEvent): "text" | "nfm_reply" | "button_repl
   return null;
 }
 
+async function latestBookingStatus(phone: string): Promise<string | null> {
+  const booking = await prisma.cartBooking.findFirst({
+    where: { phone },
+    orderBy: { createdAt: "desc" },
+    select: { status: true },
+  });
+  return booking?.status ?? null;
+}
+
+async function bringBackToStep(opts: {
+  step: CartClosingStep;
+  phone: string;
+  fromNumber: string;
+  collected: Collected;
+  reply: string;
+  replyToWaId?: string;
+}): Promise<void> {
+  const cleanReply = stripCartWhatsAppCopy(opts.reply);
+  if (opts.step === "quote_sent") {
+    const sent = await sendCartQuoteActionButtons({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+      body: cleanReply,
+    });
+    if (sent.ok) return;
+  }
+  if (
+    opts.step === "terms_sent" &&
+    opts.collected.checkoutUrl &&
+    opts.collected.paymentMode &&
+    opts.collected.amountDueNowRm != null &&
+    opts.collected.remainingBalanceRm != null
+  ) {
+    await sendCustomerReply({
+      to: opts.phone,
+      from: opts.fromNumber,
+      text: cleanReply,
+      replyToWaId: opts.replyToWaId,
+    });
+    await sendCartPayCta({
+      to: opts.phone,
+      from: opts.fromNumber,
+      body: buildCartPayCtaBody({
+        paymentMode: opts.collected.paymentMode,
+        amountDueNowRm: opts.collected.amountDueNowRm,
+        remainingBalanceRm: opts.collected.remainingBalanceRm,
+      }),
+      checkoutUrl: opts.collected.checkoutUrl,
+      paymentMode: opts.collected.paymentMode,
+      replyToWaId: opts.replyToWaId,
+    });
+    return;
+  }
+  await sendCustomerReply({
+    to: opts.phone,
+    from: opts.fromNumber,
+    text: cleanReply,
+    replyToWaId: opts.replyToWaId,
+  });
+}
+
 export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<boolean> {
   try {
     const kind = inboundKind(evt);
@@ -199,6 +241,8 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     const claimedThread =
       (await prisma.cartBookingThread.findUnique({ where: { id: thread.id } })) ?? thread;
 
+    // Structured WhatsApp events advance the approved flow. The agent owns
+    // these transitions; it does not rewrite the mockup messages.
     if (kind === "nfm_reply") {
       const handled = await handleCartBookingFlowReply({
         threadId: thread.id,
@@ -259,84 +303,59 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       return true;
     }
 
-    const typedVenue = await handleCartTypedVenueIfAwaiting({
-      threadId: thread.id,
-      phone,
-      fromNumber: evt.toNumber,
-      previousCollected: claimedThread.collected,
-      text,
-    });
-    if (typedVenue.handled) {
-      if (typedVenue.reply) {
-        await sendCustomerReply({
-          to: phone,
-          from: evt.toNumber,
-          text: typedVenue.reply,
-          replyToWaId: evt.waMessageId,
-        });
-      }
-      return true;
-    }
-
-    const quoteFollowUp = await handleCartQuoteFollowUpText({
-      threadId: thread.id,
-      phone,
-      fromNumber: evt.toNumber,
-      previousCollected: claimedThread.collected,
-      text,
-      replyToWaId: evt.waMessageId,
-    });
-    if (quoteFollowUp.handled) {
-      if (quoteFollowUp.reply) {
-        await sendCustomerReply({
-          to: phone,
-          from: evt.toNumber,
-          text: quoteFollowUp.reply,
-          replyToWaId: evt.waMessageId,
-        });
-      }
-      return true;
-    }
-
-    if (!agentEnabled()) return true;
-
-    const latestThread = typedVenue.handled
-      ? ((await prisma.cartBookingThread.findUnique({ where: { id: thread.id } })) ?? claimedThread)
-      : claimedThread;
-
-    const testMeta = readCartTestCollected(latestThread.collected);
+    // Every typed message goes to the agent. Nothing intercepts it as a venue,
+    // a discount script, or a silent quote edit.
+    const testMeta = readCartTestCollected(claimedThread.collected);
     const history = await loadHistory(
       phone,
       testMeta.testMode === true ? testMeta.testStartedAt : undefined,
     );
-    const collected = customerFacingCollected(latestThread.collected) as Collected;
+    const collected = {
+      ...(customerFacingCollected(claimedThread.collected) as Collected),
+      ...readCollectedCartDetails(claimedThread.collected),
+    };
+    const bookingStatus = await latestBookingStatus(phone);
+    let step = cartClosingStep({ collected, bookingStatus });
 
-    const isFirstEnquiry = collected.firstReplySent !== true;
-    if (isFirstEnquiry) {
+    if (step === "greeting") {
       const claimedFirstReply = await claimCartCollectedFlag({
-        threadId: latestThread.id,
+        threadId: claimedThread.id,
         flag: "firstReplySent",
       });
-      if (!claimedFirstReply) {
-        return true;
-      } else {
-        await sendCartFirstEnquiry({
-          to: phone,
-          from: evt.toNumber,
-          replyToWaId: evt.waMessageId,
-        });
-        collected.firstReplySent = true;
-        if (isSimpleCartOpener(text)) {
-          return true;
-        }
-      }
+      if (!claimedFirstReply) return true;
+      await sendCartFirstEnquiry({
+        to: phone,
+        from: evt.toNumber,
+        replyToWaId: evt.waMessageId,
+      });
+      collected.firstReplySent = true;
+      step = "form";
+      if (isSimpleCartOpener(text)) return true;
+    }
+
+    if (!agentEnabled()) {
+      await bringBackToStep({
+        step,
+        phone,
+        fromNumber: evt.toNumber,
+        collected,
+        reply: CART_CLOSING_FALLBACK_REPLY,
+        replyToWaId: evt.waMessageId,
+      });
+      return true;
     }
 
     const tools: Anthropic.Tool[] = [
       {
+        name: "get_booking_state",
+        description:
+          "Read the current step, saved booking details, and locked prices. Use this before answering a question.",
+        input_schema: { type: "object", properties: {} },
+      },
+      {
         name: "quote_price",
         description:
-          "Quote locked cart prices. Include eventDate (YYYY-MM-DD) so the quote states deposit vs full payment.",
+          "Read locked cart prices from the system. You cannot change these prices.",
         input_schema: {
           type: "object",
           properties: {
@@ -349,46 +368,49 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
         },
       },
       {
-        name: "save_event_details",
-        description:
-          "Save collected event details. Need customer name, event date, time/duration, full venue address, cup size, cups, and menu/setup notes.",
-        input_schema: {
-          type: "object",
-          properties: {
-            customerName: { type: "string" },
-            eventDate: { type: "string" },
-            eventTime: { type: "string" },
-            location: { type: "string" },
-            cupSize: { type: "string", enum: ["7oz", "13oz"] },
-            cups: { type: "number" },
-            packageNotes: { type: "string" },
-            branding: { type: "boolean" },
-          },
-        },
-      },
-      {
-        name: "create_checkout_link",
-        description:
-          "Create the Stripe Checkout link and PDF invoice. Only call when name, date, time, full venue address, cup size, cups, and notes are known.",
+        name: "send_greeting",
+        description: "Send the approved greeting with the Get quotation button. Do not rewrite it.",
         input_schema: { type: "object", properties: {} },
       },
       {
         name: "send_booking_flow",
         description:
-          "Send the WhatsApp booking Flow with a Get quotation button. Use once the customer wants to book or asks for a quote. If this tool says the Flow is not configured, continue the conversation.",
+          "Send or resend the Get quotation form. Use when the customer needs the form. Do not rewrite the greeting.",
+        input_schema: { type: "object", properties: {} },
+      },
+      {
+        name: "send_quotation",
+        description:
+          "Send the approved quotation message. Use only when the customer asks to see the quotation again, or after a form submit that has not been quoted yet.",
+        input_schema: { type: "object", properties: {} },
+      },
+      {
+        name: "update_quote",
+        description:
+          "Change cup count or cup size from a clear customer request, then send a fresh approved quotation. Prices stay locked.",
+        input_schema: {
+          type: "object",
+          properties: {
+            cups: { type: "number" },
+            cupSize: { type: "string", enum: ["7oz", "13oz"] },
+          },
+        },
+      },
+      {
+        name: "send_payment_step",
+        description:
+          "Send the approved Terms & Conditions and Pay button for the current booking. Do not rewrite the terms.",
         input_schema: { type: "object", properties: {} },
       },
     ];
 
-    const firstEnquiryNote = isFirstEnquiry
-      ? "First enquiry welcome and booking form were already sent. Do not repeat the welcome.\n\n"
-      : "";
     const messages: Anthropic.MessageParam[] = [
       {
         role: "user",
         content:
-          firstEnquiryNote +
-          `Saved details so far: ${JSON.stringify(collected)}\n\n` +
+          `Current step: ${step}. ${cartClosingStepLabel(step)}\n` +
+          `Saved details: ${JSON.stringify(collected)}\n` +
+          `Latest customer message: ${text}\n\n` +
           history
             .map((m) => `${m.direction === "inbound" ? "Customer" : "Celsius"}: ${m.body ?? `[${m.type}]`}`)
             .join("\n"),
@@ -396,11 +418,12 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     ];
 
     let reply = "";
+    let sentApprovedStep = false;
     for (let i = 0; i < 4; i++) {
       const resp = await anthropic.messages.create({
         model: MODEL,
         max_tokens: 700,
-        system: SYSTEM,
+        system: CART_CLOSING_SYSTEM,
         tools,
         messages,
       });
@@ -413,13 +436,26 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
 
       messages.push({ role: "assistant", content: resp.content });
       const toolResults: Anthropic.ToolResultBlockParam[] = [];
-      let nextCollected = { ...collected, ...(customerFacingCollected(latestThread.collected) as Collected) };
+      const latest = await prisma.cartBookingThread.findUnique({ where: { id: claimedThread.id } });
+      const nextCollected = {
+        ...collected,
+        ...(customerFacingCollected(latest?.collected ?? claimedThread.collected) as Collected),
+      };
 
       for (const tool of toolUses) {
         const input = (tool.input ?? {}) as Record<string, unknown>;
         let resultText = "";
         try {
-          if (tool.name === "quote_price") {
+          if (tool.name === "get_booking_state") {
+            const status = await latestBookingStatus(phone);
+            const current = cartClosingStep({ collected: nextCollected, bookingStatus: status });
+            resultText = JSON.stringify({
+              step: current,
+              details: nextCollected,
+              pricesLocked: true,
+              discountsAllowed: false,
+            });
+          } else if (tool.name === "quote_price") {
             const cupSize = input.cupSize === "13oz" ? "13oz" : "7oz";
             const estimated = Number(input.cups);
             const eventDateRaw =
@@ -430,85 +466,96 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               resultText = "Cup count must be at least 1.";
             } else {
               const quote = quoteCartBooking(cupSize, estimated, branding);
-              if (eventDate) {
-                const plan = planCartPayment(cupSize, estimated, eventDate, new Date(), 0, branding);
-                resultText = formatCartQuote(quote, plan);
-              } else {
-                resultText =
-                  formatCartQuote(quote) +
-                  "\nNeed the event date before confirming deposit vs full payment. Full payment due 1 week before event; events within 7 days require full payment upfront.";
-              }
+              resultText = eventDate
+                ? formatCartQuote(quote, planCartPayment(cupSize, estimated, eventDate, new Date(), 0, branding))
+                : formatCartQuote(quote);
             }
-          } else if (tool.name === "save_event_details") {
-            const parsedDate =
-              typeof input.eventDate === "string" ? parseCartEventDate(input.eventDate) : null;
-            nextCollected = {
-              ...nextCollected,
-              ...(typeof input.customerName === "string" ? { customerName: input.customerName } : {}),
-              ...(typeof input.eventDate === "string"
-                ? { eventDate: parsedDate ?? input.eventDate }
-                : {}),
-              ...(typeof input.eventTime === "string" ? { eventTime: input.eventTime } : {}),
-              ...(typeof input.location === "string" ? { location: input.location } : {}),
-              ...(input.cupSize === "13oz" || input.cupSize === "7oz" ? { cupSize: input.cupSize } : {}),
-              ...(typeof input.cups === "number" && Number.isFinite(input.cups)
-                ? {
-                    cups: resolveCartQuoteCups(input.cups),
-                    requestedCups: Math.max(1, Math.round(input.cups)),
-                  }
-                : {}),
-              ...(typeof input.packageNotes === "string" ? { packageNotes: input.packageNotes } : {}),
-              ...(typeof input.branding === "boolean" ? { branding: input.branding } : {}),
-            };
-            if (nextCollected.branding === true || cartBrandingFromNotes(nextCollected.packageNotes)) {
-              nextCollected.branding = true;
-              nextCollected.packageNotes = withCartBrandingNotes(nextCollected.packageNotes, true);
-            }
-            await prisma.cartBookingThread.update({
-              where: { id: latestThread.id },
-              data: {
-                collected: preserveCartTestFlags(
-                  latestThread.collected,
-                  nextCollected as Record<string, unknown>,
-                ) as Prisma.InputJsonValue,
-                customerName: nextCollected.customerName ?? latestThread.customerName,
-                status: "quoted",
-              },
-            });
-            const missing = missingCartBookingFields(nextCollected);
-            resultText = missing.length
-              ? `Saved: ${JSON.stringify(nextCollected)}. Still missing: ${missing.join(", ")}.`
-              : `Saved complete details: ${JSON.stringify(nextCollected)}`;
-          } else if (tool.name === "create_checkout_link") {
-            const latest = await prisma.cartBookingThread.findUnique({ where: { id: latestThread.id } });
-            const c = {
-              ...nextCollected,
-              ...(customerFacingCollected(latest?.collected ?? latestThread.collected) as Collected),
-            };
-            const quoted = await sendCartQuotationWithCheckout({
-              threadId: latestThread.id,
-              phone,
-              fromNumber: evt.toNumber,
-              previousCollected: latest?.collected ?? latestThread.collected,
-              details: c,
+          } else if (tool.name === "send_greeting") {
+            await sendCartFirstEnquiry({
+              to: phone,
+              from: evt.toNumber,
               replyToWaId: evt.waMessageId,
             });
-            resultText = quoted.checkoutUrl
-              ? "Quotation sent with the PDF, short quote, and Adjust and Proceed buttons."
-              : quoted.reply || "Could not create the Stripe payment link.";
+            sentApprovedStep = true;
+            resultText = "Approved greeting sent with Get quotation.";
           } else if (tool.name === "send_booking_flow") {
             if (!isCartBookingFlowConfigured()) {
               resultText =
-                "WhatsApp cart booking Flow is not configured. Continue the consultative conversation and collect details in chat.";
+                "WhatsApp cart booking Flow is not configured. Ask only for the event date and roughly how many cups.";
             } else {
               const sent = await sendCartBookingFlowMessage({
                 to: phone,
                 from: evt.toNumber,
                 replyToWaId: evt.waMessageId,
+                collected: nextCollected as Record<string, unknown>,
+                adjust: nextCollected.quoteSent === true,
               });
+              sentApprovedStep = sent.ok;
               resultText = sent.ok
                 ? "Booking Flow sent with the Get quotation button."
                 : sent.error || "Could not send the booking Flow.";
+            }
+          } else if (tool.name === "send_quotation") {
+            if (!nextCollected.customerName || !nextCollected.eventDate || !nextCollected.cupSize || !nextCollected.cups) {
+              resultText = "Cannot send the quotation yet. The Get quotation form is not complete.";
+            } else {
+              const quoted = await sendCartQuotationWithCheckout({
+                threadId: claimedThread.id,
+                phone,
+                fromNumber: evt.toNumber,
+                previousCollected: latest?.collected ?? claimedThread.collected,
+                details: nextCollected,
+                replyToWaId: evt.waMessageId,
+              });
+              sentApprovedStep = true;
+              resultText = quoted.checkoutUrl
+                ? "Approved quotation sent with the PDF, short quote, and Adjust and Proceed buttons."
+                : quoted.reply || "Could not send the quotation.";
+            }
+          } else if (tool.name === "update_quote") {
+            const edit = parseCartQuoteEdit(text);
+            const cups = typeof input.cups === "number" ? input.cups : edit?.cups;
+            const cupSize =
+              input.cupSize === "13oz" || input.cupSize === "7oz"
+                ? (input.cupSize as CartCupSize)
+                : edit?.cupSize ?? nextCollected.cupSize;
+            if (!nextCollected.customerName || !nextCollected.eventDate || !cupSize || !cups) {
+              resultText = "Need a clear cup count or cup size, plus the saved booking details.";
+            } else {
+              const quoted = await sendCartQuotationWithCheckout({
+                threadId: claimedThread.id,
+                phone,
+                fromNumber: evt.toNumber,
+                previousCollected: latest?.collected ?? claimedThread.collected,
+                details: {
+                  ...nextCollected,
+                  cups,
+                  requestedCups: cups,
+                  cupSize,
+                  discountRm: 0,
+                },
+                replyToWaId: evt.waMessageId,
+              });
+              sentApprovedStep = true;
+              resultText = quoted.checkoutUrl
+                ? "Fresh approved quotation sent. Prices were recalculated by the system."
+                : quoted.reply || "Could not send the updated quotation.";
+            }
+          } else if (tool.name === "send_payment_step") {
+            if (cartBookingBlocksNewQuote(bookingStatus)) {
+              resultText = CART_ALREADY_PAID_REPLY;
+            } else if (step !== "quote_sent" && step !== "terms_sent") {
+              resultText = "Payment comes after Proceed. Do not skip the quotation step.";
+            } else {
+              const paid = await sendCartProceedPayment({
+                threadId: claimedThread.id,
+                phone,
+                fromNumber: evt.toNumber,
+                previousCollected: latest?.collected ?? claimedThread.collected,
+                replyToWaId: evt.waMessageId,
+              });
+              sentApprovedStep = true;
+              resultText = paid.reply || "Approved Terms and Pay button sent.";
             }
           } else {
             resultText = "Unknown tool";
@@ -521,52 +568,24 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       messages.push({ role: "user", content: toolResults });
     }
 
-    if (!reply) {
-      reply = CART_CLOSING_FALLBACK_REPLY;
-    }
+    if (sentApprovedStep && !reply) return true;
+    if (!reply) reply = CART_CLOSING_FALLBACK_REPLY;
 
-    const cleanReply = stripCartWhatsAppCopy(reply);
-    if (collected.quoteSent === true && collected.termsSent !== true) {
-      const sent = await sendCartQuoteActionButtons({
-        to: phone,
-        from: evt.toNumber,
-        replyToWaId: evt.waMessageId,
-        body: cleanReply,
-      });
-      if (sent.ok) return true;
-    }
-    if (
-      collected.termsSent === true &&
-      collected.checkoutUrl &&
-      collected.paymentMode &&
-      collected.amountDueNowRm != null &&
-      collected.remainingBalanceRm != null
-    ) {
-      await sendCustomerReply({
-        to: phone,
-        from: evt.toNumber,
-        text: cleanReply,
-        replyToWaId: evt.waMessageId,
-      });
-      await sendCartPayCta({
-        to: phone,
-        from: evt.toNumber,
-        body: buildCartPayCtaBody({
-          paymentMode: collected.paymentMode,
-          amountDueNowRm: collected.amountDueNowRm,
-          remainingBalanceRm: collected.remainingBalanceRm,
-        }),
-        checkoutUrl: collected.checkoutUrl,
-        paymentMode: collected.paymentMode,
-        replyToWaId: evt.waMessageId,
-      });
-      return true;
-    }
-
-    await sendCustomerReply({
-      to: phone,
-      from: evt.toNumber,
-      text: cleanReply,
+    const refreshed = await prisma.cartBookingThread.findUnique({ where: { id: claimedThread.id } });
+    const latestCollected = {
+      ...collected,
+      ...(customerFacingCollected(refreshed?.collected ?? claimedThread.collected) as Collected),
+    };
+    const latestStep = cartClosingStep({
+      collected: latestCollected,
+      bookingStatus: await latestBookingStatus(phone),
+    });
+    await bringBackToStep({
+      step: latestStep,
+      phone,
+      fromNumber: evt.toNumber,
+      collected: latestCollected,
+      reply,
       replyToWaId: evt.waMessageId,
     });
     return true;

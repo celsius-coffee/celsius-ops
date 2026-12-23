@@ -11,13 +11,14 @@ current month.
 
 ## Verified facts
 
-- 2026-12-23 — **Cart WhatsApp closing flow mockup v9 (PR, not merged).**
-  After Get quotation the customer gets one message: quotation PDF as the
-  reply-button document header, short quote, **Adjust** and **Proceed**.
-  Pay / T&C wait until Proceed. Same-day quote and deposit reminders run
-  from `/api/cron/cart-closing-reminders`. Typed questions are never saved
-  as the venue. Flow JSON now prefills date, start time, and Adjust intro;
-  live Meta Flow still needs a separate paste-and-publish. Do not merge,
+- 2026-12-23 — **Cart WhatsApp closing is one agent (PR #1331, not merged).**
+  Every typed message goes to the closing agent. It knows the step
+  (greeting, form, quote sent, T&C sent, deposit paid), answers, and
+  brings the customer back to Proceed or Pay. Approved mockup messages
+  are sent by tools and are not rewritten. Form submits and button taps
+  still advance those exact steps. Typed questions are never saved as
+  the venue. Flow JSON is unchanged in this follow-up and still needs a
+  separate WhatsApp Manager publish for Adjust prefill. Do not merge,
   deploy, or publish. Resume: owner reviews the PR.
 
 - 2026-12-23 — **#1329 merged (473ea4c, ~5:33 PM MYT): every agent is on main.** #1300, #1301,
