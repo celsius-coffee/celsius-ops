@@ -20,6 +20,25 @@ current month.
   no SMS reply feed is wired. LESSON: `voucher_templates.min_order_value` is SEN; the two
   gated freebies were seeded as 25 and 30 and were corrected live to 2500 and 3000.
 
+- 2026-12-23 — **Cart Flow venue field, 13 oz tiers (PR #1322, not merged).**
+  Get quotation form now collects **Venue** on the DETAILS screen and sends
+  `venue_address` in the submit payload. Quote, PDF, and checkout use that
+  location. Share Location stays for a pin correction. Cup-size options no
+  longer show prices. 13 oz is RM 10.90 under 200 cups, RM 9.90 for 200-299,
+  RM 8.90 from 300. 7 oz unchanged. Live Meta Flow still needs a separate
+  paste-and-publish of `docs/whatsapp-flows/cart-booking-flow.json`.
+  Do not merge or deploy. Resume: owner publishes the Flow JSON, then `/test`.
+
+- 2026-12-23 — **Cart WhatsApp closing trim, Pay button, PDF quote (PR, not merged).**
+  Live 23 Dec `/test` opening sent two messages: hero image caption with prices,
+  then a Flow message "Tap Get quotation to share the date, cup count, and
+  event type." Opening is now one Flow message: short greeting, optional hero
+  image header, **Get quotation** button, no prices. After submit the customer
+  gets a Gosame-layout Celsius quotation PDF, a short text quote with
+  **Adjust** and **Share Location**, then a **Pay deposit** / **Pay now** CTA.
+  Standard WhatsApp Cloud API cannot mix a URL button and reply buttons on one
+  message. Do not merge or deploy. Resume: owner reviews the PR.
+
 - 2026-12-22 — **Cart WhatsApp closing journey polish (PR, not merged).**
   Flow CTA is **Get quotation**. Opening caption no longer says to fill a
   website form or quote a misleading "From RM 5.90 / cup"; 7 oz rates are
@@ -74,6 +93,21 @@ current month.
   Resume: merge, redeploy `celsius-pickup-app`, then the next pickup-native OTA.
   No migration. Existing installs with a stored token recover on the server
   deploy alone; installs with a phone and no token need one OTP sign-in.
+
+- 2026-12-22 — **App orders came out ~20 min late: settle paths routed on the
+  method, not the checkout (PR #1319).** C-7242 (Google Pay, 20 Dec),
+  C-4937 (Apple Pay, 21 Dec) and C-6736 (Google Pay, 10 Dec) carried an RM
+  checkout id while `payment_method` still named the Stripe wallet, which is what
+  "Change payment method" on the native order screen leaves behind. The RM
+  webhook, the poll and `reconcile-pending` all returned early for non-RM
+  methods, so only the 15-min `expire-orders` sweep settled them. Stripe Connect
+  (#1311) is NOT the cause: two of the three predate it. Fix: a stored checkout
+  id always means "ask the hosted gateway" (`lib/payments/settle-route.ts`),
+  and `payments/create` records the method actually used. A staff
+  WhatsApp alert for unprinted or unconfirmed orders was written and left out at
+  the owner's request (23 Dec). **Lesson: never decide where the money is from `payment_method`.**
+  Open: C-9532 / C-J7SF75 / C-5W8C01 (Conezion) completed with no docket stamp,
+  cause unknown.
 
 - 2026-12-22 — **Cart Flow 131009 and Stripe paid check (on the closing-loop PR).**
   Production main at 21 Dec 13:14 and 13:21 UTC sent `flow_action_payload.screen`

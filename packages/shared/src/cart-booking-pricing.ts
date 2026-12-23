@@ -13,7 +13,6 @@ export const CART_MIN_PACKAGE_NOTE = "Minimum package is 100 cups.";
 export const CART_EVENT_CHARGE_RM = 300;
 export const CART_BRANDING_ADDON_RM = 300;
 export const CART_BRANDING_NOTE = "Custom cart and cup branding";
-export const CART_13OZ_PER_CUP_RM = 11.8;
 export const CART_BALANCE_DUE_DAYS = 7;
 export const CART_PAYMENT_TERMS =
   "Full payment due 1 week before event; events within 7 days require full payment upfront";
@@ -69,6 +68,12 @@ export function sevenOzRate(cups: number): number {
   if (cups >= 300) return 5.9;
   if (cups >= 200) return 6.9;
   return 7.9;
+}
+
+export function thirteenOzRate(cups: number): number {
+  if (cups >= 300) return 8.9;
+  if (cups >= 200) return 9.9;
+  return 10.9;
 }
 
 /**
@@ -128,7 +133,7 @@ export function quoteCartBooking(cupSize: CartCupSize, cups: number, branding = 
   const requestedRaw = Math.round(Number(cups));
   const requestedCups = Number.isFinite(requestedRaw) && requestedRaw >= 1 ? requestedRaw : 1;
   const qty = resolveCartQuoteCups(requestedCups);
-  const perCupRm = cupSize === "13oz" ? CART_13OZ_PER_CUP_RM : sevenOzRate(qty);
+  const perCupRm = cupSize === "13oz" ? thirteenOzRate(qty) : sevenOzRate(qty);
   const drinksRm = roundMoney(perCupRm * qty);
   const eventChargeRm = CART_EVENT_CHARGE_RM;
   const brandingRm = branding ? CART_BRANDING_ADDON_RM : 0;

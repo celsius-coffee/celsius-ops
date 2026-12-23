@@ -11,6 +11,7 @@ import {
   CART_ALREADY_PAID_REPLY,
   CART_DISCOUNT_HOLD_REPLY,
   CART_SHARE_LOCATION_BUTTON_ID,
+  buildCartPayCtaBody,
   buildCartQuotationWhatsAppBody,
   cartBookingBlocksNewQuote,
   cartFlowSummary,
@@ -36,6 +37,7 @@ import {
   markCartThreadAwaitingVenue,
   sendCartBookingFlowMessage,
   sendCartLocationRequest,
+  sendCartPayCta,
   sendCartQuoteActionButtons,
 } from "./interactive";
 import {
@@ -172,6 +174,7 @@ export async function sendCartQuotationWithCheckout(opts: {
     const body = buildCartQuotationWhatsAppBody({
       summary,
       checkoutError: fulfilled.error,
+      venueKnown: !cartVenueIsPending(checkoutDetails.location),
     });
     const sent = await sendCartQuoteActionButtons({
       to: opts.phone,
@@ -210,6 +213,7 @@ export async function sendCartQuotationWithCheckout(opts: {
     remainingBalanceRm: fulfilled.remainingBalanceRm,
     invoiceNumber: fulfilled.invoiceNumber,
     pdfSent: fulfilled.pdfSent,
+    venueKnown: !cartVenueIsPending(checkoutDetails.location),
   });
   const sent = await sendCartQuoteActionButtons({
     to: opts.phone,
@@ -218,10 +222,32 @@ export async function sendCartQuotationWithCheckout(opts: {
     body,
   });
 
+  const payBody = buildCartPayCtaBody({
+    paymentMode: fulfilled.paymentMode,
+    amountDueNowRm: fulfilled.amountDueNowRm,
+    remainingBalanceRm: fulfilled.remainingBalanceRm,
+  });
+  const pay = await sendCartPayCta({
+    to: opts.phone,
+    from: opts.fromNumber,
+    body: payBody,
+    checkoutUrl: fulfilled.checkoutUrl,
+    paymentMode: fulfilled.paymentMode,
+    replyToWaId: opts.replyToWaId,
+  });
+
   if (!sent.ok) {
     return {
       handled: true,
-      reply: body,
+      reply: pay.ok ? body : `${body}\n\n${payBody}\n${fulfilled.checkoutUrl}`,
+      checkoutUrl: fulfilled.checkoutUrl,
+    };
+  }
+
+  if (!pay.ok) {
+    return {
+      handled: true,
+      reply: `${payBody}\n${fulfilled.checkoutUrl}`,
       checkoutUrl: fulfilled.checkoutUrl,
     };
   }
