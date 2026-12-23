@@ -11,6 +11,12 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **The agent stack goes live as one PR** (#1329, retargeted to main): it carries
+  #1300 (runtime), #1301 (Agents Leader), #1302 (Forecaster) and #1328 (Buyer, Stock controller)
+  with main merged in, so those four close as included. Ammar: "make it live". Every agent posts
+  L1 cards to /agents; nothing is sent outside Office. The Forecaster logs "tables not there yet"
+  until migration 20261218_forecast is applied from the Mac.
+
 - 2026-12-23 — **Seven more agents born at L1** (branch `claude/agents-people-money`, stacked on
   #1328): Payables P1-P4, Roster R1-R4, Talent T1-T4, Reputation RP1-RP3, Analyst A1 (6 AM brief),
   Kitchen planner K1 (prep list), Floor planner FP1 (serving times). Each birth kit is written from a
