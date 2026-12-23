@@ -30,12 +30,12 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).toContain("Only list all three packages if the customer asks");
     expect(CART_CLOSING_SYSTEM).toContain("Always quote the standard listed price");
     expect(CART_CLOSING_SYSTEM).toContain("Never offer a discount");
-    expect(CART_CLOSING_SYSTEM).toContain("tap Adjust");
+    expect(CART_CLOSING_SYSTEM).toContain("Adjust");
     expect(CART_CLOSING_SYSTEM).not.toContain("apply_closing_discount");
     expect(CART_CLOSING_SYSTEM).not.toContain("up to RM 100 off");
     expect(CART_CLOSING_SYSTEM).toContain("Custom Coffee Cart and Cups Branding, +RM 300");
     expect(CART_CLOSING_SYSTEM).toContain("Step 3. Close.");
-    expect(CART_CLOSING_SYSTEM).toContain("payment link");
+    expect(CART_CLOSING_SYSTEM).toContain("Pay button");
     expect(CART_CLOSING_SYSTEM).not.toContain("Proceed Booking");
     expect(CART_CLOSING_SYSTEM).toContain("RM 7.90");
     expect(CART_CLOSING_SYSTEM).toContain("RM 6.90");
@@ -53,9 +53,10 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).toContain("13A");
     expect(CART_CLOSING_SYSTEM).toContain("13 Jan 2027");
     expect(CART_CLOSING_SYSTEM).toContain("send_booking_flow");
-    expect(CART_CLOSING_SYSTEM).toContain("request_venue_location");
+    expect(CART_CLOSING_SYSTEM).toContain("Never ask for the venue again");
     expect(CART_CLOSING_SYSTEM).toContain("Do not send another photo");
-    expect(CART_CLOSING_SYSTEM).toContain("Send location");
+    expect(CART_CLOSING_SYSTEM).toContain("Proceed");
+    expect(CART_CLOSING_SYSTEM).toContain("Never save a typed question as the venue");
     expect(CART_CLOSING_SYSTEM).not.toMatch(/Ammar/i);
     expect(CART_CLOSING_SYSTEM).not.toContain("Would 200 cups of 7 oz fit your crowd?");
     expect(CART_CLOSING_SYSTEM).toContain("Skip Western filler");

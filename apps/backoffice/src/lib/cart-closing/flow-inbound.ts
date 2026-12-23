@@ -10,11 +10,12 @@ import {
   CART_ADJUST_BUTTON_ID,
   CART_ALREADY_PAID_REPLY,
   CART_DISCOUNT_HOLD_REPLY,
+  CART_PROCEED_BUTTON_ID,
   CART_SHARE_LOCATION_BUTTON_ID,
+  buildCartDiscountHoldReply,
   buildCartPayCtaBody,
-  buildCartQuotationWhatsAppBody,
+  buildCartShortQuoteBody,
   cartBookingBlocksNewQuote,
-  cartFlowSummary,
   cartVenueConfirmationLabel,
   cartVenueForCheckout,
   cartVenueIsPending,
@@ -22,9 +23,11 @@ import {
   formatCartVenueLocation,
   formatCartVenueText,
   isCartDiscountRequest,
+  looksLikeCartVenueText,
   parseCartBookingFlowResponse,
   parseCartQuoteEdit,
   planCartPayment,
+  quoteCartBooking,
   resolveCartQuoteCups,
   stripCartWhatsAppCopy,
   type CartBookingDetails,
@@ -32,7 +35,7 @@ import {
   type CartPaymentMode,
   type CartVenuePin,
 } from "@celsius/shared";
-import { fulfillCartBookingCheckout } from "./fulfill";
+import { fulfillCartBookingCheckout, uploadCartQuotationPdf } from "./fulfill";
 import {
   markCartThreadAwaitingVenue,
   sendCartBookingFlowMessage,
@@ -58,6 +61,14 @@ export type CollectedCartDetails = CartBookingDetails & {
   checkoutUrl?: string;
   bookingId?: string;
   quoteSent?: boolean;
+  quoteSentAt?: string;
+  termsSent?: boolean;
+  termsSentAt?: string;
+  quoteReminderSent?: boolean;
+  depositReminderSent?: boolean;
+  amountDueNowRm?: number;
+  remainingBalanceRm?: number;
+  invoiceNumber?: string;
 };
 
 export function readCollectedCartDetails(collected: unknown): CollectedCartDetails {
@@ -148,7 +159,14 @@ export async function sendCartQuotationWithCheckout(opts: {
         normalized.branding === true,
       )
     : null;
-  const summary = cartFlowSummary(normalized, plan);
+  const quote = plan?.quote
+    ?? (normalized.cupSize && normalized.cups
+      ? quoteCartBooking(
+          normalized.cupSize === "13oz" ? "13oz" : "7oz",
+          Number(normalized.requestedCups ?? normalized.cups),
+          normalized.branding === true,
+        )
+      : null);
   const checkoutDetails: CollectedCartDetails = {
     ...normalized,
     cups: plan?.quote.cups ?? normalized.cups,
@@ -163,18 +181,22 @@ export async function sendCartQuotationWithCheckout(opts: {
     details: checkoutDetails,
   });
 
+  const nowIso = (opts.now ?? new Date()).toISOString();
+  const body = quote
+    ? buildCartShortQuoteBody({
+        quote,
+        plan,
+        checkoutError: fulfilled.ok ? null : fulfilled.error,
+      })
+    : "Please review the quotation.";
+
   if (!fulfilled.ok) {
     console.error("[cart-closing] quotation checkout failed:", fulfilled.error);
     await saveCollected({
       threadId: opts.threadId,
       previous: opts.previousCollected,
-      next: { ...checkoutDetails, quoteSent: true },
+      next: { ...checkoutDetails, quoteSent: true, quoteSentAt: nowIso, termsSent: false },
       customerName: checkoutDetails.customerName,
-    });
-    const body = buildCartQuotationWhatsAppBody({
-      summary,
-      checkoutError: fulfilled.error,
-      venueKnown: !cartVenueIsPending(checkoutDetails.location),
     });
     const sent = await sendCartQuoteActionButtons({
       to: opts.phone,
@@ -189,70 +211,136 @@ export async function sendCartQuotationWithCheckout(opts: {
     };
   }
 
+  const headerDocument = await uploadCartQuotationPdf(fulfilled.bookingId);
   const next: CollectedCartDetails = {
     ...checkoutDetails,
     checkoutUrl: fulfilled.checkoutUrl,
     bookingId: fulfilled.bookingId,
     paymentMode: fulfilled.paymentMode,
+    amountDueNowRm: fulfilled.amountDueNowRm,
+    remainingBalanceRm: fulfilled.remainingBalanceRm,
+    invoiceNumber: fulfilled.invoiceNumber,
     quoteSent: true,
-    awaitingVenue: cartVenueIsPending(checkoutDetails.location),
+    quoteSentAt: nowIso,
+    termsSent: false,
+    quoteReminderSent: false,
+    depositReminderSent: false,
+    awaitingVenue: false,
   };
   await saveCollected({
     threadId: opts.threadId,
     previous: opts.previousCollected,
     next,
     customerName: next.customerName,
-    status: fulfilled.paymentMode === "full_payment" ? "awaiting_full_payment" : "awaiting_deposit",
+    status: "quoted",
   });
 
-  const body = buildCartQuotationWhatsAppBody({
-    summary,
-    checkoutUrl: fulfilled.checkoutUrl,
-    paymentMode: fulfilled.paymentMode,
-    amountDueNowRm: fulfilled.amountDueNowRm,
-    remainingBalanceRm: fulfilled.remainingBalanceRm,
-    invoiceNumber: fulfilled.invoiceNumber,
-    pdfSent: fulfilled.pdfSent,
-    venueKnown: !cartVenueIsPending(checkoutDetails.location),
-  });
   const sent = await sendCartQuoteActionButtons({
     to: opts.phone,
     from: opts.fromNumber,
     replyToWaId: opts.replyToWaId,
     body,
+    ...(headerDocument ? { headerDocument } : {}),
+  });
+
+  if (!sent.ok && headerDocument) {
+    const retry = await sendCartQuoteActionButtons({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+      body,
+    });
+    return {
+      handled: true,
+      reply: retry.ok ? "" : body,
+      checkoutUrl: fulfilled.checkoutUrl,
+    };
+  }
+
+  return {
+    handled: true,
+    reply: sent.ok ? "" : body,
+    checkoutUrl: fulfilled.checkoutUrl,
+  };
+}
+
+export async function sendCartProceedPayment(opts: {
+  threadId: string;
+  phone: string;
+  fromNumber: string;
+  previousCollected: unknown;
+  replyToWaId?: string;
+  now?: Date;
+}): Promise<{ handled: boolean; reply: string }> {
+  const previous = readCollectedCartDetails(opts.previousCollected);
+  const existing = await latestCartBooking(opts.phone);
+  if (cartBookingBlocksNewQuote(existing?.status)) {
+    return { handled: true, reply: CART_ALREADY_PAID_REPLY };
+  }
+
+  let checkoutUrl = previous.checkoutUrl;
+  let paymentMode = previous.paymentMode;
+  let amountDueNowRm = previous.amountDueNowRm;
+  let remainingBalanceRm = previous.remainingBalanceRm;
+  let bookingId = previous.bookingId;
+  let invoiceNumber = previous.invoiceNumber;
+
+  if (!checkoutUrl || !paymentMode || amountDueNowRm == null || remainingBalanceRm == null) {
+    const quoted = await fulfillCartBookingCheckout({
+      phone: opts.phone,
+      fromNumber: opts.fromNumber,
+      details: previous,
+    });
+    if (!quoted.ok) {
+      return {
+        handled: true,
+        reply: "The payment link could not be created yet. We will follow up shortly.",
+      };
+    }
+    checkoutUrl = quoted.checkoutUrl;
+    paymentMode = quoted.paymentMode;
+    amountDueNowRm = quoted.amountDueNowRm;
+    remainingBalanceRm = quoted.remainingBalanceRm;
+    bookingId = quoted.bookingId;
+    invoiceNumber = quoted.invoiceNumber;
+  }
+
+  const nowIso = (opts.now ?? new Date()).toISOString();
+  await saveCollected({
+    threadId: opts.threadId,
+    previous: opts.previousCollected,
+    next: {
+      ...previous,
+      checkoutUrl,
+      bookingId,
+      paymentMode,
+      amountDueNowRm,
+      remainingBalanceRm,
+      invoiceNumber,
+      termsSent: true,
+      termsSentAt: previous.termsSentAt ?? nowIso,
+    },
+    customerName: previous.customerName,
+    status: paymentMode === "full_payment" ? "awaiting_full_payment" : "awaiting_deposit",
   });
 
   const payBody = buildCartPayCtaBody({
-    paymentMode: fulfilled.paymentMode,
-    amountDueNowRm: fulfilled.amountDueNowRm,
-    remainingBalanceRm: fulfilled.remainingBalanceRm,
+    paymentMode,
+    amountDueNowRm,
+    remainingBalanceRm,
   });
   const pay = await sendCartPayCta({
     to: opts.phone,
     from: opts.fromNumber,
     body: payBody,
-    checkoutUrl: fulfilled.checkoutUrl,
-    paymentMode: fulfilled.paymentMode,
+    checkoutUrl,
+    paymentMode,
     replyToWaId: opts.replyToWaId,
   });
-
-  if (!sent.ok) {
-    return {
-      handled: true,
-      reply: pay.ok ? body : `${body}\n\n${payBody}\n${fulfilled.checkoutUrl}`,
-      checkoutUrl: fulfilled.checkoutUrl,
-    };
-  }
-
-  if (!pay.ok) {
-    return {
-      handled: true,
-      reply: `${payBody}\n${fulfilled.checkoutUrl}`,
-      checkoutUrl: fulfilled.checkoutUrl,
-    };
-  }
-
-  return { handled: true, reply: "", checkoutUrl: fulfilled.checkoutUrl };
+  return {
+    handled: true,
+    reply: pay.ok ? "" : `${payBody}\n${checkoutUrl}`,
+  };
 }
 
 export async function handleCartBookingFlowReply(opts: {
@@ -349,6 +437,7 @@ export async function handleCartClosingButton(opts: {
       replyToWaId: opts.replyToWaId,
       collected: previous as Record<string, unknown>,
       body: "Tap Get quotation to update any detail. We will send a fresh quotation after you submit.",
+      adjust: true,
     });
     return {
       handled: true,
@@ -356,6 +445,16 @@ export async function handleCartClosingButton(opts: {
         ? ""
         : "Please type the detail you want to change, for example 150 cups or 13 oz.",
     };
+  }
+
+  if (id === CART_PROCEED_BUTTON_ID || title === "proceed") {
+    return sendCartProceedPayment({
+      threadId: opts.threadId,
+      phone: opts.phone,
+      fromNumber: opts.fromNumber,
+      previousCollected: opts.previousCollected,
+      replyToWaId: opts.replyToWaId,
+    });
   }
 
   if (id === CART_SHARE_LOCATION_BUTTON_ID || title === "share location" || title === "change location") {
@@ -456,6 +555,10 @@ export async function handleCartTypedVenueIfAwaiting(opts: {
 }): Promise<{ handled: boolean; reply?: string }> {
   const previous = readCollectedCartDetails(opts.previousCollected);
   if (previous.awaitingVenue !== true) return { handled: false };
+  // After a quotation the form already collected the venue. A typed question
+  // such as "Boleh murah lagi ke" must never be saved as the venue.
+  if (previous.quoteSent === true) return { handled: false };
+  if (!looksLikeCartVenueText(opts.text)) return { handled: false };
   const venue = formatCartVenueText(opts.text);
   if (!venue) return { handled: false };
   if (/\?$/.test(venue) || /^(hi|hello|hey|salam)\b/i.test(venue)) return { handled: false };
@@ -479,7 +582,7 @@ export async function handleCartTypedVenueIfAwaiting(opts: {
 
   const confirmation = cartVenueSavedReply(venue);
 
-  if (alreadyPaid || previous.quoteSent === true || previous.checkoutUrl) {
+  if (alreadyPaid || previous.checkoutUrl) {
     return { handled: true, reply: confirmation };
   }
 
@@ -513,11 +616,30 @@ export async function handleCartQuoteFollowUpText(opts: {
   if (previous.quoteSent !== true && !previous.cups) return { handled: false };
 
   if (isCartDiscountRequest(opts.text)) {
+    const totalRm =
+      previous.cupSize && previous.cups && previous.eventDate
+        ? planCartPayment(
+            previous.cupSize === "13oz" ? "13oz" : "7oz",
+            Number(previous.requestedCups ?? previous.cups),
+            previous.eventDate,
+            opts.now ?? new Date(),
+            0,
+            previous.branding === true,
+          ).totalRm
+        : 0;
+    const body =
+      totalRm > 0
+        ? buildCartDiscountHoldReply({
+            customerName: previous.customerName,
+            totalRm,
+            eventDate: previous.eventDate,
+          })
+        : CART_DISCOUNT_HOLD_REPLY;
     await sendCartQuoteActionButtons({
       to: opts.phone,
       from: opts.fromNumber,
       replyToWaId: opts.replyToWaId,
-      body: CART_DISCOUNT_HOLD_REPLY,
+      body,
     });
     return { handled: true, reply: "" };
   }

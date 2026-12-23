@@ -26,6 +26,7 @@ import {
   withCartBrandingNotes,
   sendWhatsAppCloudText,
   stripCartWhatsAppCopy,
+  buildCartPayCtaBody,
   type CartCupSize,
   type CartVenuePin,
 } from "@celsius/shared";
@@ -38,7 +39,8 @@ import { CART_CLOSING_SYSTEM } from "./prompt";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 import {
   sendCartBookingFlowMessage,
-  sendCartLocationRequest,
+  sendCartPayCta,
+  sendCartQuoteActionButtons,
 } from "./interactive";
 import {
   handleCartBookingFlowReply,
@@ -86,6 +88,12 @@ type Collected = {
   discountRm?: number;
   requestedCups?: number;
   branding?: boolean;
+  quoteSent?: boolean;
+  termsSent?: boolean;
+  checkoutUrl?: string;
+  paymentMode?: "deposit" | "full_payment";
+  amountDueNowRm?: number;
+  remainingBalanceRm?: number;
 };
 
 async function loadHistory(phone: string, sinceIso?: string) {
@@ -370,12 +378,6 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
           "Send the WhatsApp booking Flow with a Get quotation button. Use once the customer wants to book or asks for a quote. If this tool says the Flow is not configured, continue the conversation.",
         input_schema: { type: "object", properties: {} },
       },
-      {
-        name: "request_venue_location",
-        description:
-          "Send WhatsApp's native Send location button so the customer can drop a venue pin. They may also type the address.",
-        input_schema: { type: "object", properties: {} },
-      },
     ];
 
     const firstEnquiryNote = isFirstEnquiry
@@ -492,7 +494,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
               replyToWaId: evt.waMessageId,
             });
             resultText = quoted.checkoutUrl
-              ? "Quotation sent with the Stripe payment link, terms, and Adjust and Share Location buttons."
+              ? "Quotation sent with the PDF, short quote, and Adjust and Proceed buttons."
               : quoted.reply || "Could not create the Stripe payment link.";
           } else if (tool.name === "send_booking_flow") {
             if (!isCartBookingFlowConfigured()) {
@@ -508,15 +510,6 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
                 ? "Booking Flow sent with the Get quotation button."
                 : sent.error || "Could not send the booking Flow.";
             }
-          } else if (tool.name === "request_venue_location") {
-            const sent = await sendCartLocationRequest({
-              to: phone,
-              from: evt.toNumber,
-              replyToWaId: evt.waMessageId,
-            });
-            resultText = sent.ok
-              ? "Native Send location button sent. The customer can drop a pin or type the venue address."
-              : sent.error || "Could not send the location request.";
           } else {
             resultText = "Unknown tool";
           }
@@ -532,10 +525,48 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       reply = CART_CLOSING_FALLBACK_REPLY;
     }
 
+    const cleanReply = stripCartWhatsAppCopy(reply);
+    if (collected.quoteSent === true && collected.termsSent !== true) {
+      const sent = await sendCartQuoteActionButtons({
+        to: phone,
+        from: evt.toNumber,
+        replyToWaId: evt.waMessageId,
+        body: cleanReply,
+      });
+      if (sent.ok) return true;
+    }
+    if (
+      collected.termsSent === true &&
+      collected.checkoutUrl &&
+      collected.paymentMode &&
+      collected.amountDueNowRm != null &&
+      collected.remainingBalanceRm != null
+    ) {
+      await sendCustomerReply({
+        to: phone,
+        from: evt.toNumber,
+        text: cleanReply,
+        replyToWaId: evt.waMessageId,
+      });
+      await sendCartPayCta({
+        to: phone,
+        from: evt.toNumber,
+        body: buildCartPayCtaBody({
+          paymentMode: collected.paymentMode,
+          amountDueNowRm: collected.amountDueNowRm,
+          remainingBalanceRm: collected.remainingBalanceRm,
+        }),
+        checkoutUrl: collected.checkoutUrl,
+        paymentMode: collected.paymentMode,
+        replyToWaId: evt.waMessageId,
+      });
+      return true;
+    }
+
     await sendCustomerReply({
       to: phone,
       from: evt.toNumber,
-      text: stripCartWhatsAppCopy(reply),
+      text: cleanReply,
       replyToWaId: evt.waMessageId,
     });
     return true;

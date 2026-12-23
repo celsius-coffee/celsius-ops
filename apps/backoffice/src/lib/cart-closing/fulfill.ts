@@ -4,17 +4,14 @@
  * Shared by the conversational agent, Flow nfm_reply handler, and location pin handler.
  */
 import {
-  cartInvoiceCaption,
-  cartQuotationPayLine,
   cartVenueForCheckout,
   missingCartBookingFields,
-  stripCartWhatsAppCopy,
   type CartBookingDetails,
   type CartCupSize,
   cartBrandingFromNotes,
 } from "@celsius/shared";
 import { createCartCheckoutLink, fetchCartInvoicePdf } from "./checkout";
-import { sendWhatsAppCloudPdf, describeWhatsAppSendError } from "@celsius/shared";
+import { sendWhatsAppCloudPdf, describeWhatsAppSendError, uploadWhatsAppCloudMedia } from "@celsius/shared";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
 
 export async function sendCartInvoicePdf(opts: {
@@ -29,7 +26,7 @@ export async function sendCartInvoicePdf(opts: {
       opts.to,
       invoice.bytes,
       invoice.filename,
-      stripCartWhatsAppCopy(opts.caption),
+      opts.caption,
     );
     await recordOutboundMessage({
       waMessageId: result.messageId,
@@ -51,6 +48,24 @@ export async function sendCartInvoicePdf(opts: {
   } catch (e) {
     console.error("[cart-closing] invoice PDF failed:", e instanceof Error ? e.message : e);
     return false;
+  }
+}
+
+export async function uploadCartQuotationPdf(bookingId: string): Promise<{
+  mediaId: string;
+  filename: string;
+} | null> {
+  try {
+    const invoice = await fetchCartInvoicePdf(bookingId);
+    const uploaded = await uploadWhatsAppCloudMedia(invoice.bytes, "application/pdf", invoice.filename);
+    if (!uploaded.ok || !uploaded.mediaId) {
+      console.error("[cart-closing] quotation PDF upload failed:", uploaded.error);
+      return null;
+    }
+    return { mediaId: uploaded.mediaId, filename: invoice.filename };
+  } catch (e) {
+    console.error("[cart-closing] quotation PDF upload failed:", e instanceof Error ? e.message : e);
+    return null;
   }
 }
 
@@ -101,34 +116,16 @@ export async function fulfillCartBookingCheckout(opts: {
       console.error("[cart-closing] checkout skipped:", error);
       return { ok: false, error };
     }
-    const pdfSent = await sendCartInvoicePdf({
-      to: opts.phone,
-      from: opts.fromNumber,
-      bookingId: checkout.bookingId,
-      caption: cartInvoiceCaption({
-        invoiceNumber: checkout.invoiceNumber,
-        paymentMode: checkout.paymentMode,
-        amountDueNowRm: checkout.amountDueNowRm,
-      }),
-    });
-    const payLine = cartQuotationPayLine({
-      paymentMode: checkout.paymentMode,
-      amountDueNowRm: checkout.amountDueNowRm,
-      remainingBalanceRm: checkout.remainingBalanceRm,
-    });
-    const reply = stripCartWhatsAppCopy(
-      `${payLine} Invoice ${checkout.invoiceNumber} PDF ${pdfSent ? "sent" : "could not be sent"}.`,
-    );
     return {
       ok: true,
-      reply,
+      reply: "",
       bookingId: checkout.bookingId,
       checkoutUrl: checkout.checkoutUrl,
       paymentMode: checkout.paymentMode,
       amountDueNowRm: checkout.amountDueNowRm,
       remainingBalanceRm: checkout.remainingBalanceRm,
       invoiceNumber: checkout.invoiceNumber,
-      pdfSent,
+      pdfSent: false,
     };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
