@@ -45,9 +45,22 @@ export function shouldHoldForScheduled(
   return Date.now() < brewWindowOpensAt;
 }
 
+/** What noticed the payment. Logged, so a late order shows which path settled it. */
+export type SettledVia =
+  | "webhook"
+  | "poll"
+  | "order-page"
+  | "retry-checkout"
+  | "reconcile-pending"
+  | "reconcile-failed"
+  | "expire-orders"
+  | "ipay88"
+  | "unknown";
+
 export async function markRmOrderPaid(
   orderNumberOrId: { orderNumber?: string; orderId?: string },
   transactionId: string | null,
+  via: SettledVia = "unknown",
 ): Promise<RmOrderPaidResult | null> {
   const supabase = getSupabaseAdmin();
   // First look up the row to read pickup_at + outlet prep_time so we
@@ -118,6 +131,12 @@ export async function markRmOrderPaid(
     }>();
 
   if (!order) return null;
+
+  console.log(
+    `[settled] order=${order.order_number} via=${via} placed_to_settled_s=${Math.round(
+      (Date.now() - new Date(order.created_at).getTime()) / 1000,
+    )}`,
+  );
 
   if (order.loyalty_id) {
     if (order.loyalty_points_earned > 0) {

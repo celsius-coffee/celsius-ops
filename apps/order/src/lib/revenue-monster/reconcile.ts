@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { queryCheckoutStatus, queryTransaction } from "./client";
-import { markRmOrderPaid, markRmOrderFailed } from "./order-status";
+import { markRmOrderPaid, markRmOrderFailed, type SettledVia } from "./order-status";
 import { notifyOrderPreparing } from "@/lib/push/templates";
 import { isIpay88Checkout } from "@/lib/payments/checkout-query";
 import { mayAlsoBePaidOnStripe, shouldAskHostedGateway } from "@/lib/payments/settle-route";
@@ -54,6 +54,8 @@ export async function reconcileRmOrder(
      *  transaction RM claims settled. NEVER trusted as-is — re-queried
      *  against RM and matched to this order before settling. */
     transactionId?: string;
+    /** What triggered this check; only used in the settle log line. */
+    via?: SettledVia;
   },
 ): Promise<ReconcileResult> {
   if (!target.orderId && !target.orderNumber) return { status: "pending", source: "not_found" };
@@ -106,7 +108,7 @@ export async function reconcileRmOrder(
     }
 
     const settle = async (transactionId: string | null): Promise<ReconcileResult> => {
-      const paid = await markRmOrderPaid({ orderId: row.id }, transactionId);
+      const paid = await markRmOrderPaid({ orderId: row.id }, transactionId, target.via);
       if (paid && !paid.scheduled) {
         // "Brewing now" push — suppressed for scheduled orders (the
         // promote-scheduled cron fires it at brew-window-open time).
