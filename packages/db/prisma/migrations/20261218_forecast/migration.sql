@@ -6,7 +6,9 @@
 --   forecast_score        the next morning's score against what happened and the baseline
 --   forecast_unusual_day  days the averages leave out, each with its reason and who decided
 --
--- NOT APPLIED yet: needs Ammar's go (CLAUDE.md hard rule 6).
+-- APPLIED to production (kqdcdhpnyuwrxqhbuyfl) 23 Dec 2026, 19:08 MYT, on Ammar's
+-- go, in one transaction. Verified after: all four tables exist with RLS on and 0 rows.
+-- Copy kept at supabase/migrations/113_forecast.sql (applied-history trail).
 -- Additive only: four new tables; nothing existing changed.
 --
 -- No Prisma model: read and written with $queryRaw / $executeRaw from

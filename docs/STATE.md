@@ -57,8 +57,8 @@ current month.
 - 2026-12-23 — **The agent stack goes live as one PR** (#1329, retargeted to main): it carries
   #1300 (runtime), #1301 (Agents Leader), #1302 (Forecaster) and #1328 (Buyer, Stock controller)
   with main merged in, so those four close as included. Ammar: "make it live". Every agent posts
-  L1 cards to /agents; nothing is sent outside Office. The Forecaster logs "tables not there yet"
-  until migration 20261218_forecast is applied from the Mac.
+  L1 cards to /agents; nothing is sent outside Office. Migration
+  20261218_forecast was applied from the Mac on 23 Dec 2026, 19:08 MYT.
 
 - 2026-12-23 — **Seven more agents born at L1** (branch `claude/agents-people-money`, stacked on
   #1328): Payables P1-P4, Roster R1-R4, Talent T1-T4, Reputation RP1-RP3, Analyst A1 (6 AM brief),
@@ -88,8 +88,8 @@ current month.
   Holidays from `hr_public_holidays` (name only, no states), rain from Open-Meteo.
   F1 runs at 5 AM MYT on /api/cron/agents (21:00 UTC). Shadow only: nothing reads
   it; the labour gate keeps `lib/hr/revenue-forecast.ts` until F1 beats it.
-  **Migration `20261218_forecast` (4 new tables) is NOT applied**; it needs Ammar's
-  typed go, run from the Mac. Until then F1 logs "tables not there yet".
+  Migration `20261218_forecast` APPLIED to prod 23 Dec 2026, 19:08 MYT, on Ammar's go
+  (from the Mac, DIRECT_URL): 4 tables, RLS on, 0 rows.
   Not built: F2 per product (no item lines in unified sales), F3, F5.
 
 - 2026-12-18 (b) — **Agents phase 2a: the Agents Leader is born** (branch
