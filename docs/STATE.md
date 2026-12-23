@@ -11,6 +11,12 @@ current month.
 
 ## Verified facts
 
+- 2026-12-18 — **Staff app "seamless like Gosamē", phase 1** (owner: "improve the crew app make
+  it seamless like the ones we have in gosame"; branch `claude/staff-app-seamless-signin`, draft PR).
+  Crew 30-day "This is my phone" sign-in (STAFF only; `@celsius/auth` `createSession(user, { maxAge })`,
+  capped at 30 days), PIN again for Personal info and Payslips on those sign-ins only, PIN pad as the
+  first login screen, one Back rule. Details: `docs/design/staff-app-structure.md` § 4b. Next: Today
+  by the moment + Shift done, notifications, manager Inbox.
 - 2026-12-23 — **Co-purchase suggestions after RPC lockdown (PR, not merged).**
   `get_co_purchased_products` is service-role/postgres only; anon RPC returns
   401/`42501`. Pickup product-page Pair With called that RPC with the anon key
