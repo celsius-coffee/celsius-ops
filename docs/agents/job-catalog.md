@@ -74,11 +74,10 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/payables/`, birth kit `docs/agents/
 - Later: the payment run, once suppliers have payment terms (L1 until the owner sets a payment limit).
 
 ## 7. Reputation (reviews and search)
-| Job | Today | Ceiling |
-|---|---|---|
-| RP1 Reply to good reviews | `reviews_auto_reply` | L2 (published) |
-| RP2 Draft replies to bad reviews | `reviews_negative_drafts` | L1 |
-| RP3 Rank and search position | `reviews_daily_snapshot`, geogrid scans | L3 |
+Born 23 Dec 2026 at L1 (`packages/agents/src/reputation/`, birth kit `docs/agents/reputation/birth-kit.md`). The 4-5 star auto-reply, the bad-review drafts and the daily snapshot stay as they are.
+- RP1 Bad reviews with no reply, daily 10 AM. Ceiling L2 (published).
+- RP2 The week on Google, Mondays 9 AM. Ceiling L3.
+- RP3 Google Maps rank, the 1st. Ceiling L3.
 
 ## 8. Growth (loyalty and marketing)
 | Job | Today | Ceiling |

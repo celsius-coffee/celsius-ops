@@ -150,10 +150,11 @@ export const ROLES: readonly RoleDef[] = [
   },
   {
     key: "reputation", name: "Reputation", area: "customers",
-    does: "Answers Google reviews, drafts replies to bad ones, and tracks rank and search position",
+    does: "Gets bad reviews answered, reads the week on Google (rating, new reviews, reviews removed) and the monthly Maps rank",
     measuredBy: "Rating and review velocity; replies a person changed; time to reply",
     takesOver: ["reviews_auto_reply", "reviews_negative_drafts", "reviews_daily_snapshot"],
     startsAt: "L2",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/reputation/birth-kit.md" },
     limits: [PUBLISHED_LIMIT, "Replies to bad reviews are posted by a person."],
   },
   {
