@@ -55,7 +55,7 @@ async function findOrder(by: { orderId?: string; orderNumber?: string }): Promis
 }
 
 async function settlePaid(row: OrderRow, transId: string | null): Promise<string> {
-  const paid = await markRmOrderPaid({ orderId: row.id }, transId);
+  const paid = await markRmOrderPaid({ orderId: row.id }, transId, "ipay88");
   if (paid && !paid.scheduled) {
     // "Brewing now" push — scheduled orders get it from promote-scheduled.
     after(async () => {

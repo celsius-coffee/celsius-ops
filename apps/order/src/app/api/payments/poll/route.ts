@@ -18,6 +18,6 @@ export async function POST(request: NextRequest) {
   if (!orderId) {
     return NextResponse.json({ error: "Missing orderId" }, { status: 400 });
   }
-  const result = await reconcileRmOrder({ orderId });
+  const result = await reconcileRmOrder({ orderId, via: "poll" });
   return NextResponse.json(result);
 }

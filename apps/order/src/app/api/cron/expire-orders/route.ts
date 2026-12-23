@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
         });
         const prefix = r.gateway === "ipay88" ? "ipay88" : "rm";
         if (r.status === "SUCCESS") {
-          await markRmOrderPaid({ orderId: o.id }, r.transactionId);
+          await markRmOrderPaid({ orderId: o.id }, r.transactionId, "expire-orders");
           return "settled";
         }
         // UNPAID = iPay88 holds no paid record for this RefNo past the
