@@ -11,6 +11,67 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **The agent stack goes live as one PR** (#1329, retargeted to main): it carries
+  #1300 (runtime), #1301 (Agents Leader), #1302 (Forecaster) and #1328 (Buyer, Stock controller)
+  with main merged in, so those four close as included. Ammar: "make it live". Every agent posts
+  L1 cards to /agents; nothing is sent outside Office. The Forecaster logs "tables not there yet"
+  until migration 20261218_forecast is applied from the Mac.
+
+- 2026-12-23 — **Seven more agents born at L1** (branch `claude/agents-people-money`, stacked on
+  #1328): Payables P1-P4, Roster R1-R4, Talent T1-T4, Reputation RP1-RP3, Analyst A1 (6 AM brief),
+  Kitchen planner K1 (prep list), Floor planner FP1 (serving times). Each birth kit is written from a
+  read-only production scan (Mac: ~/Desktop/Archive/celsius-agents/people-money-scan.md), not
+  Gosamē's. Scan facts worth keeping: 5 bills have two bank transfers linked (RM 1,426), 7 bill
+  numbers sit inside two paid bills; no Office warning on a bill was ever dismissed; 109 of 118
+  open bills have no due date; at most 12 of 66 rosters were out before their week; 0 of 15
+  joiners since Sep has an onboarding step; 24 bad-review drafts, 0 posted. hr_* tables are read
+  with plain SELECTs (optional columns via to_jsonb). The runner now passes agent names. No new tables.
+
+- 2026-12-23 — **Buyer and Stock controller born at L1** (branch `claude/agents-buyer-stock`,
+  stacked on the Forecaster). Ammar: "add all the agents in gosame to celsius", "including its
+  birthkit", "start fresh": each kit and job list is written from Celsius's own data (read-only
+  scan, Sep–Dec 2026), not Gosamē's. Buyer B1–B5 (deliveries not received, price watch from order
+  lines since PriceHistory is empty, short deliveries, scorecard, one-supplier items). Stock
+  controller S1–S5 (count check against a roll-forward from the last count, since StockBalance
+  never depletes; discipline; losses; transfers; use-first). Office hands prices and recipe use
+  to the runner as `ctx.stock` (`lib/agents/stock-reads.ts`). No new tables. Key scan facts are
+  in each birth kit § 1.
+
+- 2026-12-18 (c) — **Agents phase 2b: the Forecaster is born at L1** (branch
+  `claude/agents-forecaster`, stacked on phase 2a). Gosamē's forecast engine copied
+  unchanged to `packages/agents/src/forecaster/forecast.ts`; at Celsius demand =
+  orders (receipts, `left` = 0), revenue = net sales, both from unified sales, which
+  Office hands to the runner as `ctx.sales` (`lib/agents/forecast-sales.ts`).
+  Holidays from `hr_public_holidays` (name only, no states), rain from Open-Meteo.
+  F1 runs at 5 AM MYT on /api/cron/agents (21:00 UTC). Shadow only: nothing reads
+  it; the labour gate keeps `lib/hr/revenue-forecast.ts` until F1 beats it.
+  **Migration `20261218_forecast` (4 new tables) is NOT applied**; it needs Ammar's
+  typed go, run from the Mac. Until then F1 logs "tables not there yet".
+  Not built: F2 per product (no item lines in unified sales), F3, F5.
+
+- 2026-12-18 (b) — **Agents phase 2a: the Agents Leader is born** (branch
+  `claude/agents-phase2-leader`, stacked on #1300). Ammar wants full parity with
+  Gosamē ("i need the agents from gosame (all its functions)"). Ported from Gosamē
+  `packages/agents/src/agents-leader/`: AL2 scoreboard + AL3 demotions (5 AM), AL4
+  self-promotion with Undo + fortnightly review (6 AM; every other Monday), AL5
+  lessons (4 AM). Gosamē's group/roster asks left out until Buyer/Roster are ported.
+  Levels live in AppConfig `agents:levels`, lessons in `agents:lessons`, pause in
+  `agents:paused`. Cards are answered on /agents › Waiting on you
+  (`POST /api/agents/proposals`). Tests keep Gosamē's job specs as a fixture.
+  Next: Stock controller. Celsius has no StockLedger (Gosamē's S2 reads one), so its
+  gap reasons must be rebuilt on Receiving, StockAdjustment, StockTransfer and sales.
+
+- 2026-12-18 — **Gosamē-style agents, phase 1** (branch `claude/agents-runtime-phase1`,
+  draft PR). Ammar: "we need agents like gosame here". Adds the Celsius charter and
+  job catalog (`docs/agents/`, drafts for the owner), the role list
+  (`packages/agents/src/roles.ts`, 11 roles; every `agent_registry` automation
+  belongs to exactly one, tested), Gosamē's runtime in `packages/agents/src/core/`
+  (proposal, store, run, pause, time), an empty `JOBS` list, the runner
+  `/api/cron/agents` every 10 min, and an Inbox source for `agent_proposal`.
+  Migration `20261218_agent_runtime` APPLIED to prod 18 Dec 2026 on Ammar's go
+  (from his Mac mini via `apps/backoffice/.env.local` DIRECT_URL; the claude.ai
+  Supabase connector only reaches Gosamē): 3 tables, RLS on, 0 rows, 6 indexes. Plan doc: claude.ai artifact 2eZZopKa7Bys8ZErf4TLgd.
+  Next: phase 2 = birth the Stock controller (builds on PR #1297), then Analyst, Buyer.
 - 2026-12-23 — **Staff app phase 2: Today by the moment + Shift done** (owner chose "Put it live,
   then start phase 2" after #1298 merged). Branch `claude/staff-today-by-moment`. Today's clock card
   is now a shift card that changes with the moment (before / on / after / off; 5 AM day turn);
