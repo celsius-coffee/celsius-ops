@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkCronAuth } from "@celsius/shared";
 import { touchAgentRun } from "@celsius/agents/src/substrate";
 import { ensurePulseWebhook } from "@celsius/agents/src/pulse";
-import { GET as runOrders } from "../ops-nudge-orders/route";
 import { GET as runClockin } from "../ops-nudge-clockin/route";
 import { GET as runReview } from "../ops-nudge-review/route";
 import { GET as runChecklist } from "../ops-nudge-checklist/route";
@@ -22,7 +21,7 @@ export const maxDuration = 300;
 // dedupe, so cadence-vs-dedupe behaviour is unchanged.
 //
 // Schedule: */5 * * * * (the tightest cadence in the family). Dispatch:
-//   every tick            — unseen app orders, clock-in, review           (were */5)
+//   every tick            — clock-in, review           (were */5)
 //   :00/:15/:30/:45 ticks — checklist, store status    (were */15)
 //   01:00–01:04 UTC tick  — audit                      (was 0 1 * * *)
 //   10:00–10:04 UTC tick  — stock count                (was 0 10 * * *)
@@ -46,7 +45,6 @@ export async function GET(req: NextRequest) {
     }
   };
 
-  await step("orders", true, () => runOrders(req));
   await step("clockin", true, () => runClockin(req));
   await step("review", true, () => runReview(req));
   await step("checklist", minute % 15 < 5, () => runChecklist(req));
