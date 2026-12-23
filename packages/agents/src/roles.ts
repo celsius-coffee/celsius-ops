@@ -139,10 +139,11 @@ export const ROLES: readonly RoleDef[] = [
   },
   {
     key: "payables", name: "Payables", area: "money",
-    does: "Reads supplier invoices, matches them to orders and deliveries, and lines up what to pay",
-    measuredBy: "Invoices matched without a person; payments a person corrected; late payments",
+    does: "Watches every supplier payment: bills paid twice, bills paid over a warning, bills still open, payments with no bill",
+    measuredBy: "Ringgit paid twice and got back; warnings answered before paying; open bills older than 60 days",
     takesOver: ["finance_ap_agent", "finance_ap_match_apply"],
     startsAt: "L1",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/payables/birth-kit.md" },
     limits: [MONEY_LIMIT],
   },
   {

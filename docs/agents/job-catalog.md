@@ -67,11 +67,12 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/stock-controller/`, birth kit `docs
 | C4 Data freshness across every source | `finance_warehouse` | L3 |
 
 ## 6. Payables (supplier bills)
-| Job | Today | Ceiling |
-|---|---|---|
-| P1 Read invoices and match to orders and deliveries | `finance_ap_agent` | L2 |
-| P2 Clear matched invoices | `finance_ap_match_apply` | L2 |
-| P3 Line up what to pay | new | L1 until the owner sets a payment limit |
+Born 23 Dec 2026 at L1 (`packages/agents/src/payables/`, birth kit `docs/agents/payables/birth-kit.md`). Reading bills (`finance_ap_agent`) and bank matching (`finance_ap_match_apply`) stay as they are.
+- P1 Bills paid twice, daily 8 AM. Ceiling L2 to flag.
+- P2 Bills paid over a warning, daily 8 AM. Ceiling L2.
+- P3 Bills still open, Mondays 9 AM. Ceiling L3.
+- P4 Payments with no bill, Mondays 9 AM. Ceiling L3.
+- Later: the payment run, once suppliers have payment terms (L1 until the owner sets a payment limit).
 
 ## 7. Reputation (reviews and search)
 | Job | Today | Ceiling |
