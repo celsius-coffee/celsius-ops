@@ -44,13 +44,19 @@ export const CART_ADJUST_BUTTON_TITLE = "Adjust";
 export const CART_SHARE_LOCATION_BUTTON_ID = "cart_share_location";
 export const CART_SHARE_LOCATION_BUTTON_TITLE = "Share Location";
 export const CART_QUOTE_ACTIONS_BODY =
-  "Tap Adjust to change any detail, or Share Location to drop the venue pin.";
+  "Share the venue, or tap Adjust to change a detail.";
+export const CART_QUOTE_PIN_ACTIONS_BODY =
+  "Tap Adjust to change a detail, or Share Location to add a pin.";
+
+export function cartQuoteActionsBody(venueKnown: boolean): string {
+  return venueKnown ? CART_QUOTE_PIN_ACTIONS_BODY : CART_QUOTE_ACTIONS_BODY;
+}
+
+export const CART_PAY_DEPOSIT_CTA = "Pay deposit";
+export const CART_PAY_FULL_CTA = "Pay now";
 
 export const CART_CHECKOUT_UNAVAILABLE_REPLY =
   "The payment link could not be created yet. We will follow up shortly.";
-
-export const CART_OPENING_PRICE_LINE =
-  "7 oz is RM 7.90 / cup, RM 6.90 from 200 cups, and RM 5.90 from 300 cups. 13 oz is RM 11.80 / cup.";
 
 /** WhatsApp Cloud API interactive reply-button body limit. */
 export const WHATSAPP_REPLY_BUTTON_BODY_MAX = 1024;
@@ -68,9 +74,13 @@ export function cartQuotationPayLine(opts: {
   remainingBalanceRm: number;
 }): string {
   if (opts.paymentMode === "deposit") {
-    return `Pay the RM ${opts.amountDueNowRm.toFixed(2)} deposit with the link above. Remaining balance RM ${opts.remainingBalanceRm.toFixed(2)} is due 1 week (7 days) before the event.`;
+    return `RM ${opts.amountDueNowRm.toFixed(2)} deposit locks the date. Balance RM ${opts.remainingBalanceRm.toFixed(2)} is due 1 week before the event.`;
   }
-  return `Pay RM ${opts.amountDueNowRm.toFixed(2)} in full with the link above. This event is within 7 days, so full payment is required upfront.`;
+  return `Full payment of RM ${opts.amountDueNowRm.toFixed(2)} is due now.`;
+}
+
+export function cartPayCtaLabel(paymentMode: "deposit" | "full_payment"): string {
+  return paymentMode === "deposit" ? CART_PAY_DEPOSIT_CTA : CART_PAY_FULL_CTA;
 }
 
 export function buildCartQuotationWhatsAppBody(opts: {
@@ -82,27 +92,24 @@ export function buildCartQuotationWhatsAppBody(opts: {
   invoiceNumber?: string;
   pdfSent?: boolean;
   checkoutError?: string;
+  venueKnown?: boolean;
 }): string {
   const parts = [opts.summary.trim()];
-  if (opts.checkoutUrl) {
-    const payLine =
-      opts.paymentMode && opts.amountDueNowRm != null && opts.remainingBalanceRm != null
-        ? cartQuotationPayLine({
-            paymentMode: opts.paymentMode,
-            amountDueNowRm: opts.amountDueNowRm,
-            remainingBalanceRm: opts.remainingBalanceRm,
-          })
-        : "Pay using the link above to lock the date.";
-    const invoiceLine = opts.invoiceNumber
-      ? `Invoice ${opts.invoiceNumber} PDF ${opts.pdfSent ? "sent" : "could not be sent"}.`
-      : "";
-    parts.push("", CART_QUOTATION_PAYMENT_TERMS, opts.checkoutUrl, payLine);
-    if (invoiceLine) parts.push(invoiceLine);
-  } else if (opts.checkoutError) {
+  if (!opts.checkoutUrl && opts.checkoutError) {
     parts.push("", CART_CHECKOUT_UNAVAILABLE_REPLY);
   }
-  parts.push("", CART_QUOTE_ACTIONS_BODY);
+  parts.push("", cartQuoteActionsBody(opts.venueKnown === true));
   return stripCartWhatsAppCopy(parts.join("\n"));
+}
+
+export function buildCartPayCtaBody(opts: {
+  paymentMode: "deposit" | "full_payment";
+  amountDueNowRm: number;
+  remainingBalanceRm: number;
+}): string {
+  return stripCartWhatsAppCopy(
+    [CART_QUOTATION_PAYMENT_TERMS, "", cartQuotationPayLine(opts)].join("\n"),
+  );
 }
 
 export function cartQuotationBodyExceedsWhatsAppLimit(body: string): boolean {
@@ -115,17 +122,14 @@ export function cartVenueSavedReply(venueLabel: string): string {
 }
 
 export function cartFirstEnquiryReply(opts?: { bookingFormAvailable?: boolean }): string {
-  const lines = [
-    "Hi! Thank you for your interest in Celsius Coffee Cart.",
-    "",
-    "Live espresso bar for weddings, corporate, and private events in KL & Selangor.",
-    CART_OPENING_PRICE_LINE,
-    "RM 300 event setup. RM 100 deposit locks the date.",
-  ];
   if (opts?.bookingFormAvailable === false) {
-    lines.push("", "What is the event date, and roughly how many cups?", "", CART_BOOKING_PAGE_URL);
+    return stripCartWhatsAppCopy(
+      ["Hi! Thank you for your interest in Celsius Coffee Cart.", "", "What is the event date, and roughly how many cups?"].join(
+        "\n",
+      ),
+    );
   }
-  return stripCartWhatsAppCopy(lines.join("\n"));
+  return "Hi! Thank you for your interest in Celsius Coffee Cart.";
 }
 
 export function isSimpleCartOpener(text: string): boolean {
@@ -212,12 +216,10 @@ export function cartInvoiceCaption(opts: {
   amountDueNowRm: number;
 }): string {
   if (opts.paymentMode === "deposit") {
-    return stripCartWhatsAppCopy(
-      `Invoice ${opts.invoiceNumber}. RM 100 deposit locks the date today. Balance is due 1 week before the event.`,
-    );
+    return stripCartWhatsAppCopy(`Quotation ${opts.invoiceNumber}. RM 100 deposit locks the date.`);
   }
   return stripCartWhatsAppCopy(
-    `Invoice ${opts.invoiceNumber}. Full payment of RM ${opts.amountDueNowRm.toFixed(2)} locks the slot today.`,
+    `Quotation ${opts.invoiceNumber}. Full payment RM ${opts.amountDueNowRm.toFixed(2)}.`,
   );
 }
 

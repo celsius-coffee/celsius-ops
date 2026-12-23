@@ -3,10 +3,11 @@
 Static Meta WhatsApp Flow (JSON v7.3). No encrypted data endpoint is required.
 Customers tap native pickers for name, date, start time, event type, cup size,
 and cup count. On submit, the server recalculates the quotation, creates the
-Stripe Checkout Session immediately, and sends one quotation message with the
-payment terms, the Stripe Checkout link in the text, and the **Adjust** and
-**Share Location** reply buttons. WhatsApp cannot put a URL button and reply
-buttons on the same message, so the payment link is in the quotation text.
+Stripe Checkout Session immediately, and sends the quotation PDF, a short
+quotation with **Adjust** and **Share Location**, then a **Pay deposit** or
+**Pay now** button. WhatsApp cannot put a URL button and reply buttons on the
+same message, so checkout is a separate CTA button and the long Stripe URL is
+not written into the chat.
 WhatsApp Flows do not include a map pin widget, so venue location is collected
 with **Share Location**, which sends Meta's native `location_request_message`,
 or by typing the address. If the customer pays before sharing a pin, payment
@@ -21,11 +22,9 @@ and can pass `flow_action_payload.data` so Adjust reopens the form pre-filled.
 This Flow is static JSON. It does **not** use a data-exchange endpoint.
 Meta `open_url` / `EmbeddedLink` can only carry a static URL, or a dynamic URL
 returned by a Flow endpoint. A per-customer Stripe Checkout URL cannot be
-embedded in this static Flow without adding an endpoint. The tappable Stripe
-link is written into the quotation text, directly below the payment terms.
-When the WhatsApp form is available, the first reply invites the customer to
-tap **Get quotation**. The website `https://celsiuscoffee.com/events` is only
-included when the Flow is not configured.
+embedded in this static Flow without adding an endpoint. Checkout opens from the **Pay deposit** or **Pay now** button. The first reply
+is one message: a short greeting and the **Get quotation** button. Prices are
+not listed until the quotation PDF.
 
 ## What the Flow collects
 
@@ -36,6 +35,7 @@ Screen 1 (`DETAILS`):
 | Customer name | `TextInput` | Yes |
 | Event date | `DatePicker` | Yes |
 | Start time | `Dropdown` (30-minute slots) | Yes |
+| Venue | `TextInput` | Yes |
 
 Screen 2 (`CUPS`):
 
@@ -45,8 +45,14 @@ Screen 2 (`CUPS`):
 | Cup size (`7 oz` / `13 oz`) | `RadioButtonsGroup` | Yes |
 | How many cups | `Dropdown` | Yes |
 
-Native Back works between `CUPS` and `DETAILS`. Venue is collected after the
-quotation. No database migration.
+Native Back works between `CUPS` and `DETAILS`. The venue is collected on
+the Get quotation form and saved as the booking location. **Share Location**
+after the quotation is only for adding or correcting a pin. No database
+migration.
+
+The live Meta Flow does not pick up this JSON until someone pastes it into
+WhatsApp Manager and publishes that Flow again. Until then, customers still
+see the previously published form.
 
 The server ignores any client-submitted totals. Pricing is recalculated from
 the locked table plus the RM 300 event charge. Event date 7 or more days away
@@ -74,10 +80,11 @@ require full payment upfront.
    `WHATSAPP_VERIFY_TOKEN`.
 9. From an OWNER/ADMIN phone, send `/test` to +60 11-5459 5369, then send a
    short greeting such as `Hi`. The first reply is the hero photo, the welcome,
-   then the **Get quotation** button. Submit the Flow and confirm one
-   quotation message arrives with the terms, the payment link, **Adjust**,
-   and **Share Location**. After a pin or typed venue, confirm the reply is
-   only **Venue saved** plus the venue name or address.
+   greeting and the **Get quotation** button. Submit the Flow and confirm the
+   quotation PDF arrives, then a short quotation with **Adjust** and **Share
+   Location**, then a **Pay deposit** or **Pay now** button. After a pin or
+   typed venue, confirm the reply is only **Venue saved** plus the venue name
+   or address.
 
 If `WHATSAPP_CART_BOOKING_FLOW_ID` is unset, the closing agent stays on the
 existing consultative chat. The native **Send location** button is still used

@@ -17,6 +17,7 @@ import {
   rmToSen,
   recommendCartPackageCups,
   sevenOzRate,
+  thirteenOzRate,
 } from "../cart-booking-pricing";
 
 /** 2026-12-20 10:00 MYT = 2026-12-20 02:00 UTC */
@@ -35,6 +36,18 @@ describe("cart booking locked pricing", () => {
     expect(sevenOzRate(500)).toBe(5.9);
   });
 
+  it("uses the 13 oz cup tiers", () => {
+    expect(thirteenOzRate(100)).toBe(10.9);
+    expect(thirteenOzRate(150)).toBe(10.9);
+    expect(thirteenOzRate(199)).toBe(10.9);
+    expect(thirteenOzRate(200)).toBe(9.9);
+    expect(thirteenOzRate(250)).toBe(9.9);
+    expect(thirteenOzRate(299)).toBe(9.9);
+    expect(thirteenOzRate(300)).toBe(8.9);
+    expect(thirteenOzRate(400)).toBe(8.9);
+    expect(thirteenOzRate(500)).toBe(8.9);
+  });
+
   it("keeps the staffing band at 100, 200, or 300 without setting the billed quantity", () => {
     expect(recommendCartPackageCups(80)).toBe(100);
     expect(recommendCartPackageCups(100)).toBe(100);
@@ -50,10 +63,10 @@ describe("cart booking locked pricing", () => {
     const q = quoteCartBooking("13oz", 150);
     expect(q.cups).toBe(150);
     expect(q.minimumPackageApplied).toBe(false);
-    expect(q.perCupRm).toBe(11.8);
-    expect(q.drinksRm).toBe(1770);
+    expect(q.perCupRm).toBe(10.9);
+    expect(q.drinksRm).toBe(1635);
     expect(q.eventChargeRm).toBe(300);
-    expect(q.totalRm).toBe(2070);
+    expect(q.totalRm).toBe(1935);
   });
 
   it("quotes counts under 100 cups as the 100-cup minimum package", () => {
@@ -61,8 +74,9 @@ describe("cart booking locked pricing", () => {
     expect(q.requestedCups).toBe(80);
     expect(q.cups).toBe(100);
     expect(q.minimumPackageApplied).toBe(true);
-    expect(q.drinksRm).toBe(1180);
-    expect(q.totalRm).toBe(1480);
+    expect(q.perCupRm).toBe(10.9);
+    expect(q.drinksRm).toBe(1090);
+    expect(q.totalRm).toBe(1390);
     expect(formatCartQuote(q)).toContain("Minimum package is 100 cups.");
   });
 
@@ -88,6 +102,27 @@ describe("cart booking locked pricing", () => {
     expect(five.perCupRm).toBe(5.9);
     expect(five.totalRm).toBe(3250);
     expect(formatCartQuote(five)).not.toContain("300 cups");
+
+    const thirteenMid = quoteCartBooking("13oz", 150);
+    expect(thirteenMid.perCupRm).toBe(10.9);
+    expect(thirteenMid.totalRm).toBe(1935);
+
+    const thirteenQuarter = quoteCartBooking("13oz", 250);
+    expect(thirteenQuarter.cups).toBe(250);
+    expect(thirteenQuarter.perCupRm).toBe(9.9);
+    expect(thirteenQuarter.drinksRm).toBe(2475);
+    expect(thirteenQuarter.totalRm).toBe(2775);
+
+    const thirteenFour = quoteCartBooking("13oz", 400);
+    expect(thirteenFour.cups).toBe(400);
+    expect(thirteenFour.perCupRm).toBe(8.9);
+    expect(thirteenFour.drinksRm).toBe(3560);
+    expect(thirteenFour.totalRm).toBe(3860);
+
+    const thirteenFive = quoteCartBooking("13oz", 500);
+    expect(thirteenFive.cups).toBe(500);
+    expect(thirteenFive.perCupRm).toBe(8.9);
+    expect(thirteenFive.totalRm).toBe(4750);
   });
 
   it("adds the optional RM 300 custom branding add-on to the listed total", () => {
@@ -177,8 +212,9 @@ describe("cart payment mode by event date in MYT", () => {
     expect(plan.mode).toBe("full_payment");
     expect(plan.quote.cups).toBe(100);
     expect(plan.quote.minimumPackageApplied).toBe(true);
-    expect(plan.totalRm).toBe(1480);
-    expect(plan.unitAmountSen).toBe(148000);
+    expect(plan.quote.perCupRm).toBe(10.9);
+    expect(plan.totalRm).toBe(1390);
+    expect(plan.unitAmountSen).toBe(139000);
     expect(formatCartQuote(plan.quote, plan)).toContain("Minimum package is 100 cups.");
   });
 });
@@ -261,6 +297,56 @@ describe("checkout amount verification", () => {
         now: NOW_MYT_DEC20,
       }),
     ).toThrow(/10000 sen/);
+  });
+
+  it("charges 13 oz checkout from the locked cup tiers", () => {
+    const under = expectedCartCheckout({
+      cupSize: "13oz",
+      cups: 150,
+      eventDate: "2026-12-22",
+      paymentMode: "full_payment",
+      unitAmountSen: 193500,
+      now: NOW_MYT_DEC20,
+    });
+    expect(under.plan.quote.perCupRm).toBe(10.9);
+    expect(under.plan.totalRm).toBe(1935);
+    expect(under.unitAmountSen).toBe(193500);
+
+    const mid = expectedCartCheckout({
+      cupSize: "13oz",
+      cups: 250,
+      eventDate: "2026-12-22",
+      paymentMode: "full_payment",
+      unitAmountSen: 277500,
+      now: NOW_MYT_DEC20,
+    });
+    expect(mid.plan.quote.perCupRm).toBe(9.9);
+    expect(mid.plan.totalRm).toBe(2775);
+    expect(mid.unitAmountSen).toBe(277500);
+
+    const top = expectedCartCheckout({
+      cupSize: "13oz",
+      cups: 300,
+      eventDate: "2026-12-27",
+      paymentMode: "deposit",
+      unitAmountSen: 10000,
+      now: NOW_MYT_DEC20,
+    });
+    expect(top.plan.quote.perCupRm).toBe(8.9);
+    expect(top.plan.totalRm).toBe(2970);
+    expect(top.plan.remainingBalanceRm).toBe(2870);
+    expect(top.unitAmountSen).toBe(10000);
+
+    expect(() =>
+      expectedCartCheckout({
+        cupSize: "13oz",
+        cups: 250,
+        eventDate: "2026-12-22",
+        paymentMode: "full_payment",
+        unitAmountSen: 295000,
+        now: NOW_MYT_DEC20,
+      }),
+    ).toThrow(/277500 sen/);
   });
 
   it("rejects deposit mode when the event is within 7 days", () => {

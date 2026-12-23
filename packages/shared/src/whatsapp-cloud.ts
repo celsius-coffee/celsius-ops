@@ -228,6 +228,7 @@ export function buildWhatsAppCloudFlowPayload(opts: {
   flowToken?: string;
   replyToWaId?: string;
   data?: Record<string, string>;
+  headerImageUrl?: string;
 }): Record<string, unknown> {
   return {
     messaging_product: "whatsapp",
@@ -237,6 +238,9 @@ export function buildWhatsAppCloudFlowPayload(opts: {
     ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
     interactive: {
       type: "flow",
+      ...(opts.headerImageUrl
+        ? { header: { type: "image", image: { link: opts.headerImageUrl } } }
+        : {}),
       body: { text: opts.body },
       action: {
         name: "flow",
@@ -286,6 +290,7 @@ export async function sendWhatsAppCloudFlow(
     flowToken?: string;
     replyToWaId?: string;
     data?: Record<string, string>;
+    headerImageUrl?: string;
   },
 ): Promise<WhatsAppCloudSendResult> {
   return sendWhatsAppCloudPayload(buildWhatsAppCloudFlowPayload({ to, ...opts }));

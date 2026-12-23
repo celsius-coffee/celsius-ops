@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { buildCartInvoicePdf, cartInvoiceFilename } from "../cart-booking-invoice";
-import { CART_PAYMENT_TERMS } from "../cart-booking-pricing";
+import { CART_PAYMENT_TERMS, quoteCartBooking } from "../cart-booking-pricing";
 
 const base = {
   invoiceNumber: "CART-20261220-ABC123",
@@ -30,7 +30,7 @@ describe("cart invoice PDF", () => {
     expect(Buffer.from(bytes.slice(0, 4)).toString()).toBe("%PDF");
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(1);
-    expect(cartInvoiceFilename(base.invoiceNumber, "quotation")).toBe("CART-20261220-ABC123.pdf");
+    expect(cartInvoiceFilename(base.invoiceNumber, "quotation")).toBe("CART-20261220-ABC123-quotation.pdf");
     expect(CART_PAYMENT_TERMS).toMatch(/1 week before event/);
   });
 
@@ -56,6 +56,25 @@ describe("cart invoice PDF", () => {
       remainingBalanceRm: 0,
       eventDate: "2026-12-22",
     });
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(bytes.byteLength).toBeGreaterThan(500);
+  });
+
+  it("prints the locked 13 oz tier on the quotation PDF", async () => {
+    const quote = quoteCartBooking("13oz", 250);
+    expect(quote.perCupRm).toBe(9.9);
+    const bytes = await buildCartInvoicePdf({
+      ...base,
+      kind: "quotation",
+      cupSize: "13oz",
+      cups: quote.cups,
+      perCupRm: quote.perCupRm,
+      drinksRm: quote.drinksRm,
+      totalRm: quote.totalRm,
+      remainingBalanceRm: quote.totalRm - 100,
+    });
+    expect(Buffer.from(bytes.slice(0, 4)).toString()).toBe("%PDF");
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(1);
     expect(bytes.byteLength).toBeGreaterThan(500);

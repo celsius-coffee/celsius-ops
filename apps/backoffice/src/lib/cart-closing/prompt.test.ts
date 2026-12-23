@@ -40,7 +40,11 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).toContain("RM 7.90");
     expect(CART_CLOSING_SYSTEM).toContain("RM 6.90");
     expect(CART_CLOSING_SYSTEM).toContain("RM 5.90");
-    expect(CART_CLOSING_SYSTEM).toContain("RM 11.80");
+    expect(CART_CLOSING_SYSTEM).toContain("RM 10.90");
+    expect(CART_CLOSING_SYSTEM).toContain("RM 9.90");
+    expect(CART_CLOSING_SYSTEM).toContain("RM 8.90");
+    expect(CART_CLOSING_SYSTEM).not.toContain("RM 11.80");
+    expect(CART_CLOSING_SYSTEM).not.toContain("RM 11.90");
     expect(CART_CLOSING_SYSTEM).toContain("Black, Latte");
     expect(CART_CLOSING_SYSTEM).toContain("Caramel Latte, Hazelnut Latte");
     expect(CART_CLOSING_SYSTEM).toContain("Matcha, Chocolate");
