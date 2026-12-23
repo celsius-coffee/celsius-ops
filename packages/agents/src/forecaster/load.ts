@@ -1,6 +1,5 @@
 // The Forecaster's reads at Celsius (docs/agents/forecaster/birth-kit.md
-// § Data contract). Gosamē reads its own floor tables; Celsius sales come
-// from several tills and apps (StoreHub archive, the native POS, pickup and
+// § Data contract). Celsius sales come from several tills and apps (StoreHub archive, the native POS, pickup and
 // QR orders, Grab), which Office already joins in one place
 // (apps/backoffice/src/app/api/sales/_lib/unified-sales.ts). So the sales are
 // handed in by the caller as a ForecastSales, and this file only turns them

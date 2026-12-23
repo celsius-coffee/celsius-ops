@@ -11,6 +11,16 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **Buyer and Stock controller born at L1** (branch `claude/agents-buyer-stock`,
+  stacked on the Forecaster). Ammar: "add all the agents in gosame to celsius", "including its
+  birthkit", "start fresh": each kit and job list is written from Celsius's own data (read-only
+  scan, Sep–Dec 2026), not Gosamē's. Buyer B1–B5 (deliveries not received, price watch from order
+  lines since PriceHistory is empty, short deliveries, scorecard, one-supplier items). Stock
+  controller S1–S5 (count check against a roll-forward from the last count, since StockBalance
+  never depletes; discipline; losses; transfers; use-first). Office hands prices and recipe use
+  to the runner as `ctx.stock` (`lib/agents/stock-reads.ts`). No new tables. Key scan facts are
+  in each birth kit § 1.
+
 - 2026-12-18 (c) — **Agents phase 2b: the Forecaster is born at L1** (branch
   `claude/agents-forecaster`, stacked on phase 2a). Gosamē's forecast engine copied
   unchanged to `packages/agents/src/forecaster/forecast.ts`; at Celsius demand =

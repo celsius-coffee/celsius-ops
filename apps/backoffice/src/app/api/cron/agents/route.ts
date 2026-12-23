@@ -3,6 +3,7 @@ import { checkCronAuth } from "@celsius/shared";
 import { prisma } from "@/lib/prisma";
 import { JOBS, bornLevels, dueJobs, expireProposals, runJob } from "@celsius/agents";
 import { forecastSales } from "@/lib/agents/forecast-sales";
+import { stockReads } from "@/lib/agents/stock-reads";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -15,13 +16,14 @@ export const maxDuration = 300;
 // it. It then closes cards nobody answered (expireProposals).
 //
 // The runtime's tables are migration 20261218_agent_runtime. The Forecaster
-// reads sales through ctx.sales, which only Office can join (unified sales).
+// reads sales through ctx.sales, which only Office can join (unified sales);
+// the Stock controller reads prices and recipe use through ctx.stock.
 // With the cron secret, one job can be run by hand: ?job=<role>/<job id>.
 export async function GET(req: NextRequest) {
   const cron = checkCronAuth(req.headers);
   if (!cron.ok) return NextResponse.json({ error: cron.error }, { status: cron.status });
   const pick = req.nextUrl.searchParams.get("job");
-  const ctx = { db: prisma, born: bornLevels(), sales: forecastSales() };
+  const ctx = { db: prisma, born: bornLevels(), sales: forecastSales(), stock: stockReads() };
   const jobs = pick ? JOBS.filter((j) => `${j.agent}/${j.id}` === pick) : await dueJobs(ctx);
   if (pick && !jobs.length) return NextResponse.json({ error: `No job ${pick}` }, { status: 404 });
   const runs = [];

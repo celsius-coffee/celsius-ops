@@ -29,3 +29,5 @@ export * from "./jobs";
 export * from "./roles";
 export * as agentsLeader from "./agents-leader";
 export * as forecaster from "./forecaster";
+export * as buyer from "./buyer";
+export * as stockController from "./stock-controller";

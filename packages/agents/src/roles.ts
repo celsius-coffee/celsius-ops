@@ -90,10 +90,11 @@ export const ROLES: readonly RoleDef[] = [
   },
   {
     key: "buyer", name: "Buyer", area: "buying",
-    does: "Drafts each outlet's supplier orders, talks to suppliers on WhatsApp, checks deliveries and proof of payment against orders",
+    does: "Watches every supplier order: deliveries not received, price rises and typing slips, short deliveries, a monthly supplier scorecard, items with one supplier",
     measuredBy: "Lines a person changed or added; items that still ran out",
     takesOver: ["procurement_supplier_chat", "procurement_verifier", "procurement_pop_verifier"],
     startsAt: "L1",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/buyer/birth-kit.md" },
     limits: [
       "Never receives goods or approves a payment: no one orders, receives and pays alone.",
       "A draft that fails a check is held for a person; the Buyer cannot override a check.",
@@ -102,10 +103,11 @@ export const ROLES: readonly RoleDef[] = [
   },
   {
     key: "stock-controller", name: "Stock controller", area: "buying",
-    does: "Keeps the stock numbers true: count lists, why a count differs from the books, par levels, consumption and waste",
+    does: "Keeps the stock numbers true: checks every count against the records, keeps counts on time and reviewed, reviews losses and transfers",
     measuredBy: "Count gaps in RM; gap reasons a person changed; food cost against target",
     takesOver: ["par_levels_recalc", "consumption_engine", "stock_count_auto_approve"],
     startsAt: "L2",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/stock-controller/birth-kit.md" },
     limits: [
       "Never changes stock itself: a count or a waste entry is always the record.",
       "Never names a person as the cause of a gap.",

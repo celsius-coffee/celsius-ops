@@ -2,21 +2,26 @@
 // (backoffice /api/cron/agents). A role's jobs join this list as the role is
 // born from its birth kit (docs/agents/job-catalog.md). The Agents Leader
 // came first (phase 2, 18 Dec 2026): scoreboard, promotions, lessons. The
-// Forecaster followed the same day (F1, 5:00 AM).
+// Forecaster followed the same day (F1, 5:00 AM), then the Buyer and the
+// Stock controller (23 Dec 2026).
 import type { PrismaClient } from "@prisma/client";
 import type { JobDef } from "./core/run";
 import type { AgentLevel } from "./core/proposal";
 import { AL2_JOB, AL4_JOB, AL5_JOB } from "./agents-leader/jobs-al";
 import { F1_JOB } from "./forecaster/jobs";
 import type { ForecastSales } from "./forecaster/load";
+import { BUYER_JOBS } from "./buyer/jobs";
+import { STOCK_JOBS } from "./stock-controller/jobs";
+import type { StockReads } from "./stock-controller/load";
 
 /**
  * born: from the role list (./roles.ts) when the caller leaves it out.
  * sales: the outlets' sales, which only Office can join (unified sales); the Forecaster reads them.
+ * stock: prices and recipe use, which Office works out (P&L costing, consumption engine); the Stock controller reads them.
  */
-export type AgentsCtx = { db: PrismaClient; born?: Record<string, AgentLevel>; names?: Record<string, string>; sales?: ForecastSales };
+export type AgentsCtx = { db: PrismaClient; born?: Record<string, AgentLevel>; names?: Record<string, string>; sales?: ForecastSales; stock?: StockReads };
 
-export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB];
+export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB, ...BUYER_JOBS, ...STOCK_JOBS];
 
 /**
  * The jobs due now (Malaysian time). The runner wakes every 10 minutes: an

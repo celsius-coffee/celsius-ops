@@ -1,9 +1,7 @@
-# Forecaster — birth kit (Celsius, 18 Dec 2026)
+# Forecaster: birth kit (Celsius, 18 Dec 2026, rewritten 23 Dec 2026)
 
-Ported from Gosamē's Forecaster (makan-minum/gosame `docs/agents/forecaster/birth-kit.md`,
-approved there 25 Oct 2026) on Ammar's ask: "i need the agents from gosame (all
-its functions) also in celsius". The arithmetic is the same file
-(`packages/agents/src/forecaster/forecast.ts`); what changes is what it reads.
+Written for Celsius from Celsius's own sales (Ammar, 23 Dec 2026: "start fresh").
+The method is in `packages/agents/src/forecaster/forecast.ts`.
 
 ## 1 · Role charter
 

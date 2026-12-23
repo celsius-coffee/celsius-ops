@@ -28,22 +28,20 @@ One forecast of each outlet's orders and net sales, by day and hour, with a rang
 - F2 per product, F3 13-week outlook, F5 data health: not built yet.
 
 ## 1. Buyer (procurement)
-| Job | Today | Ceiling |
-|---|---|---|
-| B1 Draft supplier orders from stock, use and delivery days | procurement loop (`/api/cron/procurement-loop`, not in the registry) | L1 (money) |
-| B2 Supplier chat on WhatsApp | `procurement_supplier_chat` | L2 |
-| B3 Check each decision before it goes out | `procurement_verifier` | L3 (it is a checker) |
-| B4 Match proof of payment to orders | `procurement_pop_verifier` | L2 |
-| B5 Chase missing invoices and receivings | request-invoices, request-receivings crons | L2 |
+Born 23 Dec 2026 at L1 (`packages/agents/src/buyer/`, birth kit `docs/agents/buyer/birth-kit.md`). Order drafting, supplier chat and the verifiers stay as they are (off) until orders and receivings are reliable.
+- B1 Deliveries not received, daily 10 AM. Ceiling L3.
+- B2 Price watch from order lines, typing slips, second rises, Mondays 9 AM. Ceiling L3 to flag.
+- B3 Short deliveries, daily 7 PM. Ceiling L3 to flag.
+- B4 Supplier scorecard, the 1st. Ceiling L3.
+- B5 Items with one supplier, the 1st. Ceiling L3 to flag.
 
 ## 2. Stock controller (inventory and food cost)
-| Job | Today | Ceiling |
-|---|---|---|
-| SC1 Count gaps: why a count differs from the books, with RM | stock count review (see PR #1297, Conezion controls) | L2 |
-| SC2 Par levels | `par_levels_recalc` | L3 |
-| SC3 Consumption from sales and recipes | `consumption_engine` | L3 |
-| SC4 Approve clean counts | `stock_count_auto_approve` | L2 |
-| SC5 Weekly food cost and waste | new | L2 |
+Born 23 Dec 2026 at L1 (`packages/agents/src/stock-controller/`, birth kit `docs/agents/stock-controller/birth-kit.md`). Par recalculation, the consumption engine and count auto-approve stay as they are.
+- S1 Count check against the records, in RM, with reasons, 4 times a day. Ceiling L3 under RM 50 a gap, L2 above.
+- S2 Count discipline, daily 10 AM. Ceiling L3.
+- S3 Losses review, Mondays 8 AM. Ceiling L3.
+- S4 Transfers not received, daily 10 AM. Ceiling L3.
+- S5 Use first, daily 8 AM. Ceiling L3.
 
 ## 3. Roster (scheduling and time)
 | Job | Today | Ceiling |

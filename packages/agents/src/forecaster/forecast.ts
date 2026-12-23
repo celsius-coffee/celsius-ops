@@ -1,6 +1,5 @@
-// The Forecaster's arithmetic (pure; docs/agents/forecaster/birth-kit.md),
-// ported unchanged from Gosamē on 18 Dec 2026 so both companies forecast the
-// same way. The reads live in ./load.ts.
+// The Forecaster's arithmetic (pure; docs/agents/forecaster/birth-kit.md).
+// The reads live in ./load.ts.
 //
 // At Celsius a "customer" here is an order (a receipt), since a coffee bar
 // has no queue: seated = orders, left = 0, so demand = orders, and the hour

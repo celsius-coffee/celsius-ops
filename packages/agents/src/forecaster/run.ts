@@ -1,5 +1,5 @@
-// The Forecaster's daily run (F1, 5:00 AM MYT, on the agents' runner), ported
-// from Gosamē on 18 Dec 2026. For every outlet that traded in the last 60 days,
+// The Forecaster's daily run (F1, 5:00 AM MYT, on the agents' runner). For
+// every outlet that traded in the last 60 days,
 //   1. score the days it forecast that have now happened (forecast_score),
 //   2. forecast today and the next 6 days, each checked by the verifier's hard
 //      checks before it is kept (forecast_run + forecast_line; a run that fails
