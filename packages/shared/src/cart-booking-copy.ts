@@ -45,6 +45,12 @@ export const CART_SHARE_LOCATION_BUTTON_ID = "cart_share_location";
 export const CART_SHARE_LOCATION_BUTTON_TITLE = "Share Location";
 export const CART_QUOTE_ACTIONS_BODY =
   "Share the venue, or tap Adjust to change a detail.";
+export const CART_QUOTE_PIN_ACTIONS_BODY =
+  "Tap Adjust to change a detail, or Share Location to add a pin.";
+
+export function cartQuoteActionsBody(venueKnown: boolean): string {
+  return venueKnown ? CART_QUOTE_PIN_ACTIONS_BODY : CART_QUOTE_ACTIONS_BODY;
+}
 
 export const CART_PAY_DEPOSIT_CTA = "Pay deposit";
 export const CART_PAY_FULL_CTA = "Pay now";
@@ -86,12 +92,13 @@ export function buildCartQuotationWhatsAppBody(opts: {
   invoiceNumber?: string;
   pdfSent?: boolean;
   checkoutError?: string;
+  venueKnown?: boolean;
 }): string {
   const parts = [opts.summary.trim()];
   if (!opts.checkoutUrl && opts.checkoutError) {
     parts.push("", CART_CHECKOUT_UNAVAILABLE_REPLY);
   }
-  parts.push("", CART_QUOTE_ACTIONS_BODY);
+  parts.push("", cartQuoteActionsBody(opts.venueKnown === true));
   return stripCartWhatsAppCopy(parts.join("\n"));
 }
 

@@ -12,6 +12,10 @@
         "customer_name": {
           "type": "string",
           "__example__": ""
+        },
+        "venue_address": {
+          "type": "string",
+          "__example__": ""
         }
       },
       "layout": {
@@ -23,7 +27,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Name, event date, and start time."
+            "text": "Name, event date, start time, and venue."
           },
           {
             "type": "TextInput",
@@ -72,6 +76,17 @@
               { "id": "19:30", "title": "7:30 PM" },
               { "id": "20:00", "title": "8:00 PM" }
             ]
+          },
+          {
+            "type": "TextInput",
+            "name": "venue_address",
+            "label": "Venue",
+            "required": true,
+            "input-type": "text",
+            "helper-text": "Venue name and full address",
+            "min-chars": 8,
+            "max-chars": 80,
+            "init-value": "${data.venue_address}"
           },
           {
             "type": "Footer",
@@ -127,13 +142,11 @@
             "data-source": [
               {
                 "id": "7oz",
-                "title": "7 oz",
-                "description": "RM 7.90 / 6.90 / 5.90 per cup"
+                "title": "7 oz"
               },
               {
                 "id": "13oz",
-                "title": "13 oz",
-                "description": "RM 11.80 per cup"
+                "title": "13 oz"
               }
             ]
           },
@@ -163,6 +176,7 @@
                 "customer_name": "${screen.DETAILS.form.customer_name}",
                 "event_date": "${screen.DETAILS.form.event_date}",
                 "start_time": "${screen.DETAILS.form.start_time}",
+                "venue_address": "${screen.DETAILS.form.venue_address}",
                 "event_types": "${form.event_types}",
                 "cup_size": "${form.cup_size}",
                 "estimated_cups": "${form.estimated_cups}"

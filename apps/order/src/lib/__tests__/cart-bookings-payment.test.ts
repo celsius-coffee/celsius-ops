@@ -25,6 +25,19 @@ describe("cart booking Stripe deposit", () => {
     expect(checkout.unitAmountSen).toBe(10000);
   });
 
+  it("charges 13 oz from the locked cup tiers", () => {
+    const checkout = expectedCartCheckout({
+      cupSize: "13oz",
+      cups: 250,
+      eventDate: "2026-12-22",
+      paymentMode: "full_payment",
+      unitAmountSen: rmToSen(2775),
+      now: NOW,
+    });
+    expect(checkout.plan.quote.perCupRm).toBe(9.9);
+    expect(checkout.unitAmountSen).toBe(277500);
+  });
+
   it("charges the full package total in sen when the event is within 7 days", () => {
     const checkout = expectedCartCheckout({
       cupSize: "7oz",

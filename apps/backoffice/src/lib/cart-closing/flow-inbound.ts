@@ -174,6 +174,7 @@ export async function sendCartQuotationWithCheckout(opts: {
     const body = buildCartQuotationWhatsAppBody({
       summary,
       checkoutError: fulfilled.error,
+      venueKnown: !cartVenueIsPending(checkoutDetails.location),
     });
     const sent = await sendCartQuoteActionButtons({
       to: opts.phone,
@@ -212,6 +213,7 @@ export async function sendCartQuotationWithCheckout(opts: {
     remainingBalanceRm: fulfilled.remainingBalanceRm,
     invoiceNumber: fulfilled.invoiceNumber,
     pdfSent: fulfilled.pdfSent,
+    venueKnown: !cartVenueIsPending(checkoutDetails.location),
   });
   const sent = await sendCartQuoteActionButtons({
     to: opts.phone,

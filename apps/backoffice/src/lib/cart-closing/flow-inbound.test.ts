@@ -99,6 +99,7 @@ const FLOW_SUBMIT = {
   event_types: "wedding",
   cup_size: "7oz",
   estimated_cups: "200",
+  venue_address: "Dewan Serbaguna, Shah Alam, Selangor",
   totalRm: 12,
 };
 
@@ -146,7 +147,7 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     expect(checkout).toHaveBeenCalledTimes(1);
     expect(checkout.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
-        location: "Venue to be confirmed",
+        location: "Dewan Serbaguna, Shah Alam, Selangor",
         cups: 200,
         cupSize: "7oz",
       }),
@@ -163,7 +164,9 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     );
     const quoteBody = String(buttonSend.mock.calls[0]?.[1]?.body ?? "");
     expect(quoteBody).toContain("Wedding");
-    expect(quoteBody).toContain("Share the venue");
+    expect(quoteBody).toContain("Dewan Serbaguna, Shah Alam, Selangor");
+    expect(quoteBody).toContain("Share Location");
+    expect(quoteBody).not.toContain("Share the venue");
     expect(buttonSend.mock.calls[0]?.[1]?.buttons).toEqual([
       { id: "cart_adjust", title: "Adjust" },
       { id: "cart_share_location", title: "Share Location" },
@@ -301,6 +304,22 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
     expect(String(buttonSend.mock.calls[0]?.[1]?.body ?? "")).toContain("Minimum package is 100 cups.");
   });
 
+  it("still quotes when an older published Flow omits the venue field", async () => {
+    const { venue_address: _venue, ...withoutVenue } = FLOW_SUBMIT;
+    await handleCartBookingFlowReply({
+      threadId: "thread-1",
+      phone: "60123456789",
+      fromNumber: "601154595369",
+      previousCollected: {},
+      now: new Date("2026-12-20T02:00:00.000Z"),
+      responseJson: JSON.stringify(withoutVenue),
+    });
+    expect(checkout).toHaveBeenCalledWith(
+      expect.objectContaining({ location: "Venue to be confirmed" }),
+    );
+    expect(String(buttonSend.mock.calls[0]?.[1]?.body ?? "")).toContain("Share the venue");
+  });
+
   it("still creates checkout when an older Flow payload already includes a venue", async () => {
     const result = await handleCartBookingFlowReply({
       threadId: "thread-1",
@@ -359,6 +378,7 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       eventTypeId: "wedding",
       cupSize: "7oz",
       cups: 200,
+      location: "Dewan Serbaguna, Shah Alam, Selangor",
       packageNotes: "Event: Wedding.",
       quoteSent: true,
     };
@@ -375,7 +395,10 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       "60123456789",
       expect.objectContaining({
         screen: "DETAILS",
-        data: { customer_name: "Aina Rahman" },
+        data: {
+          customer_name: "Aina Rahman",
+          venue_address: "Dewan Serbaguna, Shah Alam, Selangor",
+        },
       }),
     );
     const firstCall = flowSend.mock.calls[0]?.[1] as { data?: Record<string, string> };

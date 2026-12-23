@@ -132,6 +132,7 @@ describe("cart WhatsApp copy", () => {
       paymentMode: "deposit",
       amountDueNowRm: 100,
       remainingBalanceRm: 1580,
+      venueKnown: true,
     });
     const depositPay = buildCartPayCtaBody({
       paymentMode: "deposit",
@@ -144,8 +145,9 @@ describe("cart WhatsApp copy", () => {
       remainingBalanceRm: 0,
     });
     expect(depositQuote).not.toContain("https://checkout.stripe.com/");
-    expect(depositQuote).toContain("Share the venue");
+    expect(depositQuote).toContain("Share Location");
     expect(depositQuote).toContain("Adjust");
+    expect(depositQuote).not.toContain("Share the venue");
     expect(depositPay).toContain(CART_QUOTATION_PAYMENT_TERMS);
     expect(depositPay).not.toContain("https://checkout.stripe.com/");
     expect(fullPay).toContain(CART_QUOTATION_PAYMENT_TERMS);

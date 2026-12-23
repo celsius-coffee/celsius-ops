@@ -72,6 +72,7 @@ export async function sendCartBookingFlowMessage(opts: {
     eventDate: typeof opts.collected?.eventDate === "string" ? opts.collected.eventDate : "",
     eventTime: typeof opts.collected?.eventTime === "string" ? opts.collected.eventTime : "",
     startTime: typeof opts.collected?.startTime === "string" ? opts.collected.startTime : "",
+    location: typeof opts.collected?.location === "string" ? opts.collected.location : "",
     eventTypeId: typeof opts.collected?.eventTypeId === "string" ? opts.collected.eventTypeId : "",
     packageNotes: typeof opts.collected?.packageNotes === "string" ? opts.collected.packageNotes : "",
     cupSize: typeof opts.collected?.cupSize === "string" ? opts.collected.cupSize : "",

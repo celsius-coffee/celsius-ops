@@ -43,6 +43,7 @@ export interface CartFlowPrefillData {
   customer_name: string;
   event_date: string;
   start_time: string;
+  venue_address: string;
   event_types: string;
   cup_size: string;
   estimated_cups: string;
@@ -64,6 +65,10 @@ export const CART_BOOKING_FLOW_JSON = {
         customer_name: {
           type: "string",
           __example__: ""
+        },
+        venue_address: {
+          type: "string",
+          __example__: ""
         }
       },
       layout: {
@@ -75,7 +80,7 @@ export const CART_BOOKING_FLOW_JSON = {
           },
           {
             type: "TextBody",
-            text: "Name, event date, and start time."
+            text: "Name, event date, start time, and venue."
           },
           {
             type: "TextInput",
@@ -201,6 +206,17 @@ export const CART_BOOKING_FLOW_JSON = {
             ]
           },
           {
+            type: "TextInput",
+            name: "venue_address",
+            label: "Venue",
+            required: true,
+            "input-type": "text",
+            "helper-text": "Venue name and full address",
+            "min-chars": 8,
+            "max-chars": 80,
+            "init-value": "${data.venue_address}"
+          },
+          {
             type: "Footer",
             label: "Continue",
             "on-click-action": {
@@ -272,13 +288,11 @@ export const CART_BOOKING_FLOW_JSON = {
             "data-source": [
               {
                 id: "7oz",
-                title: "7 oz",
-                description: "RM 7.90 / 6.90 / 5.90 per cup"
+                title: "7 oz"
               },
               {
                 id: "13oz",
-                title: "13 oz",
-                description: "RM 11.80 per cup"
+                title: "13 oz"
               }
             ]
           },
@@ -335,6 +349,7 @@ export const CART_BOOKING_FLOW_JSON = {
                 customer_name: "${screen.DETAILS.form.customer_name}",
                 event_date: "${screen.DETAILS.form.event_date}",
                 start_time: "${screen.DETAILS.form.start_time}",
+                venue_address: "${screen.DETAILS.form.venue_address}",
                 event_types: "${form.event_types}",
                 cup_size: "${form.cup_size}",
                 estimated_cups: "${form.estimated_cups}"
@@ -653,16 +668,24 @@ export function buildCartFlowPrefillData(collected: {
   eventDate?: string | null;
   eventTime?: string | null;
   startTime?: string | null;
+  location?: string | null;
   eventTypeId?: string | null;
   packageNotes?: string | null;
   cupSize?: string | null;
   cups?: number | null;
 }): CartFlowPrefillData {
   const eventTypeFromNotes = collected.packageNotes?.match(/Event:\s*([^.]+)/i)?.[1] ?? "";
+  const venueLine = cartVenueIsPending(collected.location)
+    ? ""
+    : String(collected.location ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .find((line) => line && !/^Pin:/i.test(line) && !/^https?:\/\//i.test(line)) || "";
   return {
     customer_name: collected.customerName?.trim() || "",
     event_date: collected.eventDate?.trim() || "",
     start_time: collected.startTime?.trim() || cartStartTimeIdFromEventTime(collected.eventTime),
+    venue_address: venueLine.slice(0, 80),
     event_types: collected.eventTypeId?.trim() || cartFlowEventTypeId(eventTypeFromNotes),
     cup_size: collected.cupSize === "13oz" || collected.cupSize === "7oz" ? collected.cupSize : "",
     estimated_cups: cartFlowCupsId(collected.cups),

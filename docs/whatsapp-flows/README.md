@@ -35,6 +35,7 @@ Screen 1 (`DETAILS`):
 | Customer name | `TextInput` | Yes |
 | Event date | `DatePicker` | Yes |
 | Start time | `Dropdown` (30-minute slots) | Yes |
+| Venue | `TextInput` | Yes |
 
 Screen 2 (`CUPS`):
 
@@ -44,8 +45,14 @@ Screen 2 (`CUPS`):
 | Cup size (`7 oz` / `13 oz`) | `RadioButtonsGroup` | Yes |
 | How many cups | `Dropdown` | Yes |
 
-Native Back works between `CUPS` and `DETAILS`. Venue is collected after the
-quotation. No database migration.
+Native Back works between `CUPS` and `DETAILS`. The venue is collected on
+the Get quotation form and saved as the booking location. **Share Location**
+after the quotation is only for adding or correcting a pin. No database
+migration.
+
+The live Meta Flow does not pick up this JSON until someone pastes it into
+WhatsApp Manager and publishes that Flow again. Until then, customers still
+see the previously published form.
 
 The server ignores any client-submitted totals. Pricing is recalculated from
 the locked table plus the RM 300 event charge. Event date 7 or more days away

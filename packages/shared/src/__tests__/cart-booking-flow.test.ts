@@ -38,6 +38,7 @@ describe("cart booking WhatsApp Flow JSON", () => {
       "customer_name",
       "event_date",
       "start_time",
+      "venue_address",
     ]);
     expect(details.layout.children.map((c: { type: string }) => c.type)).toEqual(
       expect.arrayContaining(["TextInput", "DatePicker", "Dropdown"]),
@@ -46,6 +47,16 @@ describe("cart booking WhatsApp Flow JSON", () => {
       "${data.customer_name}",
     );
     expect(details.data.customer_name.__example__).toBe("");
+    expect(details.data.venue_address.__example__).toBe("");
+    expect(details.layout.children.find((c: { name?: string }) => c.name === "venue_address")).toMatchObject({
+      type: "TextInput",
+      required: true,
+      "init-value": "${data.venue_address}",
+    });
+    expect(cupsScreen.layout.children.find((c: { type: string }) => c.type === "Footer")["on-click-action"].payload).toMatchObject({
+      venue_address: "${screen.DETAILS.form.venue_address}",
+    });
+    expect(JSON.stringify(docsJson)).not.toMatch(/RM \d/);
     expect(details.layout.children.find((c: { name?: string }) => c.name === "start_time")["init-value"]).toBeUndefined();
     expect(details.layout.children.find((c: { type: string }) => c.type === "Footer")["on-click-action"].payload).toEqual({});
     expect(JSON.stringify(docsJson)).not.toMatch(/open_url|EmbeddedLink|data_channel_uri|data_api_version/);
@@ -85,7 +96,7 @@ describe("cart booking WhatsApp Flow JSON", () => {
     expect(CART_BOOKING_FLOW_JSON.screens[0].id).toBe("DETAILS");
     expect(CART_BOOKING_FLOW_JSON.screens[0].layout.children[1]).toMatchObject({
       type: "TextBody",
-      text: "Name, event date, and start time.",
+      text: "Name, event date, start time, and venue.",
     });
     expect(containsCartEmoji(CART_LOCATION_REQUEST_BODY)).toBe(false);
     expect(CART_LOCATION_REQUEST_BODY).not.toContain("—");
@@ -169,7 +180,8 @@ describe("nfm_reply parsing and server-side pricing", () => {
     expect(parsed.venueKnown).toBe(false);
     expect(parsed.details.packageNotes).toBe("none");
     expect(parsed.plan?.mode).toBe("full_payment");
-    expect(parsed.plan?.amountDueNowRm).toBe(1480);
+    expect(parsed.plan?.quote.perCupRm).toBe(10.9);
+    expect(parsed.plan?.amountDueNowRm).toBe(1390);
     expect(parsed.ignoredClientTotals.total).toBe(50);
   });
 
@@ -278,6 +290,7 @@ describe("venue pin formatting", () => {
         customerName: "Aina Rahman",
         eventDate: "2026-12-27",
         eventTime: "2:00 PM, 3 hours",
+        location: "Setia Eco Glades, Cyberjaya",
         cupSize: "7oz",
         cups: 200,
         packageNotes: "Event: Wedding.",
@@ -286,6 +299,7 @@ describe("venue pin formatting", () => {
       customer_name: "Aina Rahman",
       event_date: "2026-12-27",
       start_time: "14:00",
+      venue_address: "Setia Eco Glades, Cyberjaya",
       event_types: "wedding",
       cup_size: "7oz",
       estimated_cups: "200",
@@ -315,6 +329,7 @@ describe("venue pin formatting", () => {
     expect((parameters.flow_action_payload as { screen: string; data: Record<string, string> }).screen).toBe("DETAILS");
     expect((parameters.flow_action_payload as { data: Record<string, string> }).data).toEqual({
       customer_name: "",
+      venue_address: "",
     });
     const invalid = buildWhatsAppCloudFlowPayload({
       to: "60176683816",
