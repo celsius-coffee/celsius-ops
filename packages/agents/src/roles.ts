@@ -160,16 +160,17 @@ export const ROLES: readonly RoleDef[] = [
     limits: [PUBLISHED_LIMIT, "Replies to bad reviews are posted by a person."],
   },
   {
-    key: "growth", name: "Growth", area: "customers",
-    does: "Runs loyalty, SMS and push loops, campaigns, ads, Grab promotions, POS posters and upsell pairings",
-    measuredBy: "Return visits and revenue per campaign against cost; opt-outs",
+    key: "growth", name: "Marketing", area: "customers",
+    does: "Watches the texts (did they go out, did they bring customers back, at what cost), the Google Maps rank and Google Ads (spend, outages, budget changes, bills)",
+    measuredBy: "Extra customers brought back per ringgit: texts against their holdout, ads per conversion; Maps rank held or better",
     takesOver: [
       "sms_lifecycle_loops", "round_gap_loop", "campaigns_auto", "order_loyalty_pushes",
       "friday_marketing_loop", "loyalty_pool_tuner", "pos_poster_autopilot", "pos_pairing_tuner",
       "marketing_strategist",
     ],
     startsAt: "L1",
-    limits: [PUBLISHED_LIMIT, "Ad spend above the set budget waits for a person."],
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/marketing/birth-kit.md" },
+    limits: [PUBLISHED_LIMIT, "Ad spend above the set budget waits for a person.", "It never sends a text, pauses a loop or changes a budget itself; it tells a person."],
   },
   {
     key: "ops-coach", name: "Ops coach", area: "operations",

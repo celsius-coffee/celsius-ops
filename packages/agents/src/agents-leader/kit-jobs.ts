@@ -66,7 +66,13 @@ export const KIT_JOBS: Record<string, Record<string, KitJob>> = {
   "reputation": {
     RP1: { name: "Bad reviews with no reply", ceiling: "L2", when: "daily 10 AM", accept: "Every bad review answered within 2 days" },
     RP2: { name: "The week on Google", ceiling: "L3", when: "Mondays 9 AM", accept: "Each count drop and rating fall looked into" },
-    RP3: { name: "Google Maps rank", ceiling: "L3", when: "the 1st, 9 AM", accept: "Rank held or better at each outlet" },
+  },
+  "growth": {
+    M1: { name: "Today's texts", ceiling: "L3", when: "daily 11 AM", accept: "A refusing provider is named the same day it starts" },
+    M2: { name: "What the texts brought back", ceiling: "L3", when: "Mondays 9 AM", accept: "Every loop shows its lift against its holdout and its cost; a loop with no lift is named" },
+    M3: { name: "Google Maps rank", ceiling: "L3", when: "the 1st, 9 AM", accept: "Rank held or better at each outlet" },
+    M4: { name: "Yesterday's ads", ceiling: "L3", when: "daily 9 AM", accept: "A campaign that stops showing is named the next morning; every budget change is seen by a person" },
+    M5: { name: "The week on Google Ads", ceiling: "L3", when: "Mondays 9 AM", accept: "Cost per conversion by campaign; every Google bill marked paid within its month" },
   },
   "analyst": {
     A1: { name: "Morning brief", ceiling: "L3", when: "daily 6 AM", accept: "Every number matches Office's sales page; no outlet missing" },

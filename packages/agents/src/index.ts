@@ -38,3 +38,4 @@ export * as reputation from "./reputation";
 export * as analyst from "./analyst";
 export * as kitchenPlanner from "./kitchen-planner";
 export * as floorPlanner from "./floor-planner";
+export * as marketing from "./marketing";

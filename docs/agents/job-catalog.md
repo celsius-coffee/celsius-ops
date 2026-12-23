@@ -77,17 +77,17 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/payables/`, birth kit `docs/agents/
 Born 23 Dec 2026 at L1 (`packages/agents/src/reputation/`, birth kit `docs/agents/reputation/birth-kit.md`). The 4-5 star auto-reply, the bad-review drafts and the daily snapshot stay as they are.
 - RP1 Bad reviews with no reply, daily 10 AM. Ceiling L2 (published).
 - RP2 The week on Google, Mondays 9 AM. Ceiling L3.
-- RP3 Google Maps rank, the 1st. Ceiling L3.
+- (RP3, the Google Maps rank, moved to Marketing as M3 on 23 Dec 2026.)
 
-## 8. Growth (loyalty and marketing)
-| Job | Today | Ceiling |
-|---|---|---|
-| G1 Lifecycle SMS loops | `sms_lifecycle_loops`, `round_gap_loop`, `campaigns_auto` | L2 (sent to customers) |
-| G2 Order-app loyalty pushes | `order_loyalty_pushes` | L2 |
-| G3 Weekly marketing brief | `friday_marketing_loop`, `marketing_strategist` | L1 |
-| G4 Loyalty pool tuning | `loyalty_pool_tuner` | L2 |
-| G5 POS posters and upsell pairings | `pos_poster_autopilot`, `pos_pairing_tuner` | L2 |
-| G6 Ads and Grab campaigns | ads optimizer, Grab campaigns sync | L1 (spend) |
+## 8. Marketing (texts, local rank, Google Ads; key `growth`)
+Born 23 Dec 2026 at L1 (Ammar: "add also the marketing agent for 1. sms 2. local
+ranking 3. google ads"). Kit: `marketing/birth-kit.md`.
+- M1 Today's texts, daily 11 AM. M2 What the texts brought back, Mondays 9 AM.
+- M3 Google Maps rank, the 1st 9 AM (was Reputation's RP3, moved so one agent owns the rank).
+- M4 Yesterday's ads, daily 9 AM. M5 The week on Google Ads and its bills, Mondays 9 AM.
+- Still running as automations it will take over: `sms_lifecycle_loops`, `round_gap_loop`,
+  `campaigns_auto`, `order_loyalty_pushes`, `friday_marketing_loop`, `marketing_strategist`,
+  `loyalty_pool_tuner`, `pos_poster_autopilot`, `pos_pairing_tuner`, the ads optimizer.
 
 ## 9. Ops coach (the area manager)
 | Job | Today | Ceiling |

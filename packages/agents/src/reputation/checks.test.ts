@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badReviewsProposal, rankProposal, weekProposal } from "./checks";
+import { badReviewsProposal, weekProposal } from "./checks";
 
 describe("Reputation", () => {
   it("RP1 lists bad reviews with no reply, worst first", () => {
@@ -22,12 +22,5 @@ describe("Reputation", () => {
     expect(p.facts[0]).toBe("CC001: 4.6★ (4.7 a week before), 3 new reviews, 1,380 in all, 86% of recent reviews answered");
     expect(p.facts[1]).toContain("fell by 23 on 15 Dec");
     expect(p.summary).toBe("Rating down at CC001; 1 day the review count fell");
-  });
-  it("RP3 compares rank month on month", () => {
-    const p = rankProposal("2026-11", "November",
-      [{ outlet: "CC003", keyword: "cafe", avgRank: 13, found: 30, total: 100 }],
-      [{ outlet: "CC003", keyword: "cafe", avgRank: 10, found: 45, total: 100 }])!;
-    expect(p.summary).toBe("Rank slipped at CC003");
-    expect(p.facts[0]).toBe("CC003: average rank 13 where found, seen on 30% of the map (last month 10, 45%)");
   });
 });
