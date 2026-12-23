@@ -11,6 +11,18 @@ current month.
 
 ## Verified facts
 
+- 2026-12-23 — **#1329 merged (473ea4c, ~5:33 PM MYT): every agent is on main.** #1300, #1301,
+  #1302 and #1328 closed as included. Follow-up branch `claude/agents-office`: (1) Office like
+  Gosamē: /agents opens on Team (agents by area, level, waiting, last run) and each agent has its
+  own page /agents/<key> (Overview: its cards decided in place + its week; Jobs: when, level,
+  ceiling, measure, last run; About: limits, birth kit). API: GET /api/agents/team; proposals GET
+  takes ?agent=. (2) `agents-leader/kit-jobs.ts` was still Gosamē's (central kitchen, guests, W
+  jobs); it is now read from Celsius's own kits. (3) **Marketing born at L1** (key `growth`, shown
+  as Marketing): M1 today's texts, M2 lift vs holdout + cost, M3 Maps rank (moved from RP3), M4
+  yesterday's ads (dark campaign, spend jump, late sync, budget changes and who), M5 the week +
+  bills not marked paid. Kit: docs/agents/marketing/birth-kit.md. Not built in Gosamē's agent room
+  (chat with an agent): Celsius has no chat room component yet.
+
 - 2026-12-23 — **The agent stack goes live as one PR** (#1329, retargeted to main): it carries
   #1300 (runtime), #1301 (Agents Leader), #1302 (Forecaster) and #1328 (Buyer, Stock controller)
   with main merged in, so those four close as included. Ammar: "make it live". Every agent posts
