@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { useFetch } from "@/lib/use-fetch";
 import { useGoBack } from "@/components/page-header";
 import { Clock, MapPin, LogIn, LogOut, Loader2, CheckCircle2, AlertTriangle, Camera, RefreshCw, ArrowLeft } from "lucide-react";
@@ -26,6 +27,7 @@ type ClockStatus = {
 
 export default function ClockPage() {
   const goBack = useGoBack("/hr");
+  const router = useRouter();
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   // Pass GPS to the status call so a multi-outlet staffer sees the geofence for
   // the outlet they're ACTUALLY at (GET picks nearest by coords), not a fallback.
@@ -235,6 +237,8 @@ export default function ClockPage() {
         setResult({ success: false, message: data.error || "Failed" });
         setCapturedPhoto(null);
       } else {
+        // Clocking out ends the shift: say thank you on its own screen.
+        if (action === "clock_out") { router.replace("/shift-done"); return; }
         const hours = data.totalHours ? ` (${data.totalHours}h)` : "";
         setResult({
           success: true,
@@ -249,7 +253,7 @@ export default function ClockPage() {
     } finally {
       setLoading(false);
     }
-  }, [isClockedIn, gps, mutate, capturePhoto]);
+  }, [isClockedIn, gps, mutate, capturePhoto, router]);
 
   const retakePhoto = () => setCapturedPhoto(null);
 

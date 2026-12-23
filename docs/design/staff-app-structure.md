@@ -122,8 +122,23 @@ Phase 1 (branch `claude/staff-app-seamless-signin`), behaviour ported from Gosam
 - **Back goes to where you came from** (`lib/back-target.ts`, `PageHeader`, clock, checklist and
   audit screens); a screen opened cold goes to its own parent.
 
-Next phases (proposed): Today by the moment (before / on shift / break / after / day off) with a
-Shift done screen; phone notifications (swap asks, memos, late checklists); one Inbox for managers.
+Phase 2 (23 Dec 2026, owner chose "Put it live, then start phase 2"; branch
+`claude/staff-today-by-moment`):
+
+- **Today by the moment.** The clock card on Today became the shift card
+  (`components/today-shift-card.tsx`, logic in `lib/today-moment.ts`, data from `/api/hr/today`):
+  *before* (rostered, not in: "Starts in 50 min", times, outlet, Clock in), *on* (time left with
+  a bar, "In at 2:56 PM · ends 11:00 PM", Clock out), *after* (clocked out, no later shift today:
+  "Thank you" and the next shift) and *off* (no shift: "Rest well", the next shift, a small Clock in
+  for a shift not on the roster). The day turns at 5 AM, so a closer still sees Thank you after
+  midnight; a shift ending before it starts runs past midnight. Gosamē's *break* is left out:
+  Celsius has no break the lead sends.
+- **Shift done.** Clocking out lands on `/shift-done`: "Shift done, <name>. Thank you. Get home
+  safe.", in and out times, what counted (on time against the roster start, checklist steps the
+  person ticked during the shift) and the next shift. No hours or ringgit.
+
+Next phases (proposed): phone notifications (swap asks, memos, late checklists); one Inbox for
+managers.
 
 ## 5. Open for the owner
 
