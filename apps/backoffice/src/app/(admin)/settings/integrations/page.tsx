@@ -1155,6 +1155,9 @@ export default function IntegrationsPage() {
         </div>
       </SectionCard>
 
+      {/* ── Stripe Connect (per outlet) ─────────────────────────────────── */}
+      <StripeConnectCard />
+
       {/* ── StoreHub POS ─────────────────────────────────────────────────── */}
       <section className="rounded-xl border border-line bg-surface shadow-sm overflow-hidden px-5 py-4">
         <div className="flex items-center gap-3">
@@ -1174,6 +1177,172 @@ export default function IntegrationsPage() {
       {/* ── GrabFood (delivery partner) ──────────────────────────────────── */}
       <GrabFoodCard />
     </div>
+  );
+}
+
+/* ─── Stripe Connect card ───────────────────────────────────────────────── */
+
+type StripeConnectOutlet = {
+  store_id: string;
+  display_name: string;
+  legal_name: string | null;
+  registration_no: string | null;
+  maybank_account: string | null;
+  stripe_account_id: string | null;
+  stripe_onboarded: boolean;
+  status: "platform" | "not_connected" | "onboarding_incomplete" | "connected";
+  status_label: string;
+};
+
+function StripeConnectCard() {
+  const [open, setOpen] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [outlets, setOutlets] = useState<StripeConnectOutlet[]>([]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/pickup/integrations/stripe-connect");
+      const data = await res.json();
+      setOutlets(Array.isArray(data.outlets) ? data.outlets : []);
+    } catch {
+      setMsg("Could not load Stripe Connect status");
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const flag = params.get("stripe_connect");
+    const store = params.get("store");
+    if (!flag) return;
+    if (flag === "connected") setMsg(`${store ?? "Outlet"} is connected and payouts are enabled.`);
+    else if (flag === "incomplete") setMsg(`${store ?? "Outlet"} onboarding is incomplete — refresh status or resume onboarding.`);
+    else if (flag === "error") setMsg("Stripe Connect return could not be processed. Try Refresh Status.");
+    else if (flag === "auth") setMsg("Sign in as OWNER or ADMIN, then refresh Stripe status.");
+  }, []);
+
+  async function startOnboarding(storeId: string) {
+    setBusy(storeId);
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/pickup/integrations/stripe-connect/${storeId}/onboard`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) throw new Error(data.error ?? "Could not start onboarding");
+      window.location.href = data.url;
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Could not start onboarding");
+      setBusy(null);
+    }
+  }
+
+  async function refreshStatus(storeId: string) {
+    setBusy(`${storeId}_refresh`);
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/pickup/integrations/stripe-connect/${storeId}/refresh-status`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Refresh failed");
+      await load();
+      setMsg(
+        data.stripeOnboarded
+          ? `${storeId} is connected and payouts are enabled.`
+          : `${storeId} is not fully onboarded yet.`,
+      );
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Refresh failed");
+    }
+    setBusy(null);
+  }
+
+  const connectedCount = outlets.filter((o) => o.status === "connected" || o.status === "platform").length;
+
+  return (
+    <SectionCard
+      icon={<CreditCard className="h-5 w-5 text-[#635BFF]" />}
+      iconBg="bg-[#635BFF]/10"
+      title="Stripe Connect"
+      subtitle="Per-outlet Direct Charges so each Sdn Bhd settles to its own Maybank account"
+      badge={<StatusPill ok={connectedCount === outlets.length && outlets.length > 0} label={`${connectedCount}/${outlets.length || 3} ready`} />}
+      open={open}
+      onToggle={() => setOpen(!open)}
+    >
+      <div className="mt-4 space-y-3">
+        <InfoBanner>
+          Shah Alam stays on the platform Stripe account. Tamarind and Conezion onboard as
+          connected accounts with Stripe billing each company directly — no extra Connect
+          platform fee. Until onboarding is complete, those outlets keep charging the HQ account.
+        </InfoBanner>
+        {loading ? (
+          <div className="flex items-center gap-2 text-xs text-text-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading Connect status…
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {outlets.map((outlet) => {
+              const ready = outlet.status === "connected" || outlet.status === "platform";
+              return (
+                <div key={outlet.store_id} className="rounded-lg border border-line px-4 py-3 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Store className="h-4 w-4 text-text-3 shrink-0" />
+                        <span className="text-sm font-medium text-text">{outlet.display_name}</span>
+                        <StatusPill ok={ready} label={outlet.status_label} />
+                      </div>
+                      <p className="text-xs text-text-2 mt-1">
+                        {outlet.legal_name ?? "Legal entity not set"}
+                        {outlet.registration_no ? ` · ${outlet.registration_no}` : ""}
+                      </p>
+                      {outlet.maybank_account && (
+                        <p className="text-xs text-text-2">Maybank {outlet.maybank_account}</p>
+                      )}
+                      {outlet.stripe_account_id && (
+                        <p className="text-[11px] font-mono text-text-3 mt-0.5">{outlet.stripe_account_id}</p>
+                      )}
+                    </div>
+                  </div>
+                  {outlet.status !== "platform" && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {outlet.status !== "connected" && (
+                        <button
+                          onClick={() => startOnboarding(outlet.store_id)}
+                          disabled={busy === outlet.store_id}
+                          className="flex items-center gap-1.5 rounded-lg bg-[#635BFF] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#5147e5] disabled:opacity-50"
+                        >
+                          {busy === outlet.store_id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}
+                          {outlet.status === "not_connected" ? "Connect Stripe Account" : "Resume onboarding"}
+                        </button>
+                      )}
+                      {outlet.stripe_account_id && (
+                        <button
+                          onClick={() => refreshStatus(outlet.store_id)}
+                          disabled={busy === `${outlet.store_id}_refresh`}
+                          className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-text hover:bg-sunken disabled:opacity-50"
+                        >
+                          {busy === `${outlet.store_id}_refresh` ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                          Refresh Status
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {msg && <p className="text-xs text-text-2">{msg}</p>}
+      </div>
+    </SectionCard>
   );
 }
 

@@ -20,7 +20,7 @@ export const maxDuration = 300;
 // invoice/receiving chases and consumption were all dead for ~10 days and
 // nothing noticed. One dispatcher = one slot, and the watchdog below is the
 // "nothing notices" fix. (vercel-crons.test.ts fails CI if the file ever
-// exceeds the cap again.)
+// exceeds the cap again.) The watchdog computes and logs findings.
 //
 // Schedule: 0 1,7,13,19 * * * (UTC) → 09:00 / 15:00 / 21:00 / 03:00 MYT.
 // Dispatch by run hour, preserving each job's old cadence:
@@ -34,7 +34,7 @@ export const maxDuration = 300;
 // headers passed through) so an OWNER can still trigger any one of them
 // manually; this route just owns the schedule. Every job is try/caught — one
 // failing job never takes down the rest, and failures surface as watchdog
-// alert lines instead of buried console output.
+// findings in the cron JSON and logs.
 export async function GET(req: NextRequest) {
   const cronAuth = checkCronAuth(req.headers);
   if (!cronAuth.ok) {

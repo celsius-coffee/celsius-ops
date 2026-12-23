@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
-import { formatTime } from "@/lib/format-time";
+import { TodayShiftCard } from "@/components/today-shift-card";
 import {
   ClipboardCheck,
   ClipboardList,
@@ -128,22 +128,11 @@ export function HomeClient({
   type AwayItem = { user_id: string; name: string; leave_type: string; start_date: string; end_date: string; outlet: string | null };
   const [whosAway, setWhosAway] = useState<{ today: AwayItem[]; tomorrow: AwayItem[] } | null>(null);
 
-  // Clock-in status + live elapsed time. The whole point of putting this at the
-  // top of home is so staff can clock in with one tap from the moment they
-  // open the app — that's how Brio behaves and that's why their adoption is
-  // 100% while ours was 2.4% pre-launch.
-  const [clockStatus, setClockStatus] = useState<{ activeLog: { id: string; clock_in: string } | null } | null>(null);
-  const [clockElapsed, setClockElapsed] = useState("");
-
-  const refreshClockStatus = useCallback(() => {
-    fetch("/api/hr/clock").then((r) => r.ok ? r.json() : null).then((d) => { if (d) setClockStatus(d); }).catch(() => {});
-  }, []);
-
   useEffect(() => {
     fetch("/api/settings/stock-count").then((r) => r.ok ? r.json() : null).then((s) => { if (s) setStockSchedule(s); }).catch(() => {});
 
     // Profile reminder: show only if not complete and not dismissed today.
-    fetch("/api/hr/profile")
+    fetch("/api/hr/profile?summary=1")
       .then((r) => r.ok ? r.json() : null)
       .then((d) => {
         if (!d?.completeness) return;
@@ -163,26 +152,7 @@ export function HomeClient({
       .then((d) => { if (d) setWhosAway(d); })
       .catch(() => {});
 
-    refreshClockStatus();
-  }, [refreshClockStatus]);
-
-  // Tick the elapsed counter every second while clocked in. The clock face
-  // doesn't need pixel-precise updates, but a moving counter makes the card
-  // feel alive and answers "how long have I been working?" without math.
-  useEffect(() => {
-    if (!clockStatus?.activeLog) { setClockElapsed(""); return; }
-    const startMs = new Date(clockStatus.activeLog.clock_in).getTime();
-    const tick = () => {
-      const diffMs = Date.now() - startMs;
-      const h = Math.floor(diffMs / 3_600_000);
-      const m = Math.floor((diffMs % 3_600_000) / 60_000);
-      const s = Math.floor((diffMs % 60_000) / 1000);
-      setClockElapsed(`${h}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`);
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [clockStatus?.activeLog]);
+  }, []);
 
   const dismissProfileReminder = useCallback(() => {
     if (typeof window !== "undefined") {
@@ -417,40 +387,9 @@ export function HomeClient({
             </Link>
           </div>
 
-          {/* Clock in: the first thing on every shift. Ink while not clocked
-              in (the one main action), a quiet ok card with the running time
-              once in. No outlet (HQ-only staff): no clock. */}
-          {user.outletId && (
-            <Link
-              href="/hr/clock"
-              className={
-                "block rounded-card border px-4 py-4 transition active:opacity-90 " +
-                (clockStatus?.activeLog ? "border-ok/30 bg-ok-soft" : "border-ink bg-ink text-on-ink")
-              }
-            >
-              <div className="flex items-center gap-3">
-                <Clock className={"h-7 w-7 shrink-0 " + (clockStatus?.activeLog ? "text-ok-text" : "text-on-ink")} />
-                <div className="min-w-0 flex-1">
-                  {clockStatus?.activeLog ? (
-                    <>
-                      <p className="text-[13px] font-medium text-ok-text">
-                        Clocked in at {formatTime(clockStatus.activeLog.clock_in)}
-                      </p>
-                      <p className="text-[22px] font-semibold leading-7 text-text">{clockElapsed || "—"}</p>
-                      <p className="text-[12px] text-text-2">Tap to clock out</p>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-[13px] text-on-ink/75">Not clocked in</p>
-                      <p className="text-[22px] font-semibold leading-7">Clock in</p>
-                      <p className="text-[12px] text-on-ink/75">Selfie and location, about 5 seconds</p>
-                    </>
-                  )}
-                </div>
-                <ArrowRight className={"h-5 w-5 shrink-0 " + (clockStatus?.activeLog ? "text-ok-text" : "text-on-ink")} />
-              </div>
-            </Link>
-          )}
+          {/* The shift card: changes with the moment (before, on shift, after,
+              day off). No outlet (HQ-only staff): no clock. */}
+          {user.outletId && <TodayShiftCard />}
 
           {/* Profile reminder: until the profile is complete or dismissed for the day. */}
           {profileReminder?.show && (

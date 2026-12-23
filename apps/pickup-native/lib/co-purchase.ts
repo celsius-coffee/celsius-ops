@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+const API_BASE = "https://order.celsiuscoffee.com";
 
 /**
  * "What do customers actually buy together?" — backed by the
@@ -11,6 +11,9 @@ import { supabase } from "./supabase";
  * it's a real money-saving deal; co-purchase next because it's the
  * historically-validated next-best suggestion; category fallback
  * last for products that have no co-purchase history yet.
+ *
+ * The RPC is service-role only, so this reads through the order app
+ * instead of calling Supabase with the public anon key.
  */
 
 export type CoPurchaseScore = {
@@ -19,20 +22,27 @@ export type CoPurchaseScore = {
 };
 
 /** Top-N products historically bought together with the given product.
- *  Returns empty array on RPC failure or for products with no signal —
+ *  Returns empty array on API failure or for products with no signal —
  *  caller should fall back to category-based selection in that case. */
 export async function fetchCoPurchasedProducts(
   productId: string,
   limit = 20,
 ): Promise<CoPurchaseScore[]> {
   if (!productId) return [];
-  const { data, error } = await supabase.rpc("get_co_purchased_products", {
-    for_product_id: productId,
-    limit_count: limit,
-  });
-  if (error) {
-    console.warn("[co-purchase] rpc failed", error);
+  try {
+    const params = new URLSearchParams({
+      product_id: productId,
+      limit: String(limit),
+    });
+    const res = await fetch(`${API_BASE}/api/co-purchased-products?${params}`);
+    if (!res.ok) {
+      console.warn("[co-purchase] api failed", res.status);
+      return [];
+    }
+    const json = (await res.json()) as { scores?: CoPurchaseScore[] };
+    return Array.isArray(json.scores) ? json.scores : [];
+  } catch (err) {
+    console.warn("[co-purchase] api failed", err);
     return [];
   }
-  return (data ?? []) as CoPurchaseScore[];
 }

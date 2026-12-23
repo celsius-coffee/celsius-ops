@@ -6,8 +6,13 @@ import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { checkCronAuth } from "@celsius/shared";
-import { isIpay88Checkout, queryOrderCheckout } from "@/lib/payments/checkout-query";
+import { queryOrderCheckout } from "@/lib/payments/checkout-query";
+import { mayAlsoBePaidOnStripe, shouldAskHostedGateway } from "@/lib/payments/settle-route";
 import { markRmOrderPaid, markRmOrderFailed } from "@/lib/revenue-monster/order-status";
+import {
+  lookupConnectedAccountId,
+  stripeAccountRequestOptions,
+} from "@/lib/payments/stripe-connect";
 
 // Finds "pending" orders between 45s and 55 minutes old and reconciles them
 // against Stripe (and Revenue Monster) — covers wallet/card confirms where the
@@ -35,8 +40,6 @@ type OrderLite = {
   payment_checkout_id: string | null;
   total: number | null;
 };
-
-const RM_METHODS = new Set(["fpx", "tng", "boost", "shopeepay", "grabpay", "duitnow", "card"]);
 
 export async function GET(request: NextRequest) {
   const cronAuth = checkCronAuth(request.headers);
@@ -70,7 +73,65 @@ export async function GET(request: NextRequest) {
   }
 }
 
+// Vercel cron can't fire more than once a minute, so a run repeats while an
+// order is still waiting to be paid: checks land about every 20s instead of
+// every 60s. With nothing pending it does one pass and returns, as before.
+export const maxDuration = 120;
+const PASS_EVERY_MS = 20_000;
+const MAX_PASSES = 3;
+/** No new order is started after this, so runs barely overlap the next one. */
+const DEADLINE_MS = 55_000;
+
+type PassResult = { checked: number; advanced: number; failed: number; unresolved: number };
+
 async function runReconcile(): Promise<NextResponse> {
+  const startedAt = Date.now();
+  const deadline = startedAt + DEADLINE_MS;
+
+  const result = await runPass({ statuses: ["pending", "failed"], maxAgeMs: 55 * 60 * 1000 });
+  let passes = 1;
+
+  while (passes < MAX_PASSES && (await hasRecentPendingOrder())) {
+    const nextAt = startedAt + passes * PASS_EVERY_MS;
+    if (nextAt >= deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, nextAt - Date.now())));
+    // A slow gateway can push us past the deadline; the next run takes over.
+    if (Date.now() >= deadline) break;
+    // Repeats cover live checkouts only. Failed and older rows stay once a minute.
+    const again = await runPass({ statuses: ["pending"], maxAgeMs: REPEAT_MAX_AGE_MS, deadline });
+    result.checked += again.checked;
+    result.advanced += again.advanced;
+    result.failed += again.failed;
+    result.unresolved = again.unresolved;
+    passes += 1;
+  }
+
+  return NextResponse.json({ ...result, passes });
+}
+
+/** Repeat passes watch orders this young; most customers pay within minutes. */
+const REPEAT_MAX_AGE_MS = 15 * 60 * 1000;
+
+async function hasRecentPendingOrder(): Promise<boolean> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("orders")
+    .select("id")
+    .eq("status", "pending")
+    .gt("created_at", new Date(Date.now() - REPEAT_MAX_AGE_MS).toISOString())
+    .limit(1);
+  // The first pass already succeeded; don't fail the run over the extra ones.
+  if (error) {
+    console.warn("[reconcile-pending] repeat check failed:", error.message);
+    return false;
+  }
+  return (data ?? []).length > 0;
+}
+
+async function runPass(opts: {
+  statuses: string[];
+  maxAgeMs: number;
+  deadline?: number;
+}): Promise<PassResult> {
   // Stripe is optional: with it unconfigured (retired in favour of iPay88 /
   // RM), Stripe-routed rows are counted unresolved instead of failing the
   // whole sweep — which would also stop hosted-checkout orders settling.
@@ -79,7 +140,7 @@ async function runReconcile(): Promise<NextResponse> {
   const supabase = getSupabaseAdmin();
   const now      = Date.now();
   const olderThan  = new Date(now - 45 * 1000).toISOString();
-  const youngerThan = new Date(now - 55 * 60 * 1000).toISOString();
+  const youngerThan = new Date(now - opts.maxAgeMs).toISOString();
 
   // "failed" rows are swept too: a customer can retry payment on the same
   // order after a failed attempt, so money can land on an order already
@@ -90,7 +151,7 @@ async function runReconcile(): Promise<NextResponse> {
   const { data: pending, error } = await supabase
     .from("orders")
     .select("id, order_number, status, store_id, loyalty_id, loyalty_points_earned, reward_id, payment_method, payment_checkout_id, total")
-    .in("status", ["pending", "failed"])
+    .in("status", opts.statuses)
     .lt("created_at", olderThan)
     .gt("created_at", youngerThan);
 
@@ -99,9 +160,10 @@ async function runReconcile(): Promise<NextResponse> {
   }
 
   const orders = (pending ?? []) as OrderLite[];
-  const result = { checked: orders.length, advanced: 0, failed: 0, unresolved: 0 };
+  const result: PassResult = { checked: orders.length, advanced: 0, failed: 0, unresolved: 0 };
 
   for (const order of orders) {
+    if (opts.deadline && Date.now() >= opts.deadline) break;
     try {
       // RM-routed orders are reconciled against Revenue Monster's
       // Query Payment Checkout endpoint via the same code path the
@@ -113,10 +175,11 @@ async function runReconcile(): Promise<NextResponse> {
       // method incl. Apple/Google Pay) take the same branch — the query
       // dispatches to iPay88's Requery. UNPAID (no paid record yet) is left
       // alone here; the customer may still be on iPay88's page.
-      if (
-        isIpay88Checkout(order.payment_checkout_id) ||
-        (order.payment_method && RM_METHODS.has(order.payment_method))
-      ) {
+      //
+      // Routed on the checkout id, not the method: an order placed with Apple
+      // Pay and switched to FPX is paid at RM (see settle-route.ts).
+      if (shouldAskHostedGateway(order)) {
+        const askStripeToo = mayAlsoBePaidOnStripe(order);
         if (!order.payment_checkout_id) {
           result.unresolved += 1;
           continue;
@@ -125,25 +188,35 @@ async function runReconcile(): Promise<NextResponse> {
           payment_checkout_id: order.payment_checkout_id,
           store_id: order.store_id,
           total: order.total,
+        }).catch((err) => {
+          // A gateway timeout must not stop us asking Stripe below.
+          if (askStripeToo) return null;
+          throw err;
         });
-        if (rm.status === "SUCCESS") {
-          const paid = await markRmOrderPaid({ orderId: order.id }, rm.transactionId);
+        if (rm?.status === "SUCCESS") {
+          const paid = await markRmOrderPaid({ orderId: order.id }, rm.transactionId, "reconcile-pending");
           if (paid) result.advanced += 1;
           else      result.unresolved += 1;
-        } else if (rm.status === "FAILED" || rm.status === "CANCELLED" || rm.status === "EXPIRED") {
-          // No-op for rows already failed (markRmOrderFailed is gated on
-          // status='pending'); only counts a fresh pending → failed flip.
-          if (order.status === "pending") {
-            await markRmOrderFailed(
-              { orderId: order.id },
-              `${rm.gateway === "ipay88" ? "ipay88" : "rm"}_${rm.status.toLowerCase()}`,
-            );
-            result.failed += 1;
-          }
-        } else {
-          result.unresolved += 1;
+          continue;
         }
-        continue;
+        // Latest pick is a Stripe wallet: fall through to the Stripe check
+        // instead of failing the order on its abandoned hosted checkout.
+        if (!askStripeToo) {
+          if (rm?.status === "FAILED" || rm?.status === "CANCELLED" || rm?.status === "EXPIRED") {
+            // No-op for rows already failed (markRmOrderFailed is gated on
+            // status='pending'); only counts a fresh pending → failed flip.
+            if (order.status === "pending") {
+              await markRmOrderFailed(
+                { orderId: order.id },
+                `${rm.gateway === "ipay88" ? "ipay88" : "rm"}_${rm.status.toLowerCase()}`,
+              );
+              result.failed += 1;
+            }
+          } else {
+            result.unresolved += 1;
+          }
+          continue;
+        }
       }
 
       // Failed Stripe orders are swept too: payment_failed fires on a
@@ -157,10 +230,14 @@ async function runReconcile(): Promise<NextResponse> {
       }
 
       // Stripe indexes metadata for search within a few seconds of intent creation.
-      const search = await stripe.paymentIntents.search({
-        query: `metadata['orderId']:'${order.id}'`,
-        limit: 1,
-      });
+      const stripeAccountId = await lookupConnectedAccountId(supabase, order.store_id);
+      const search = await stripe.paymentIntents.search(
+        {
+          query: `metadata['orderId']:'${order.id}'`,
+          limit: 1,
+        },
+        stripeAccountRequestOptions(stripeAccountId),
+      );
       const intent = search.data[0];
 
       if (!intent) {
@@ -195,6 +272,9 @@ async function runReconcile(): Promise<NextResponse> {
               await deductLoyaltyPoints(order.loyalty_id, order.reward_id, order.store_id);
             }
           }
+          console.log(
+            `[settled] order=${order.order_number} via=reconcile-pending-stripe`,
+          );
           result.advanced += 1;
         }
       } else if (
@@ -230,5 +310,5 @@ async function runReconcile(): Promise<NextResponse> {
     }
   }
 
-  return NextResponse.json(result);
+  return result;
 }

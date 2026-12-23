@@ -2390,3 +2390,133 @@ model WhatsAppMessage {
   @@index([supplierId])
   @@index([timestamp])
 }
+
+/// WhatsApp coffee-cart / catering conversation. One row per customer phone.
+/// aiPaused is set when a human replies from the cart inbox; resume is a toggle.
+model CartBookingThread {
+  id            String   @id @default(uuid())
+  phone         String   @unique
+  customerName  String?
+  aiPaused      Boolean  @default(false)
+  lastInboundAt DateTime?
+  collected     Json     @default("{}")
+  status        String   @default("open") // open | quoted | awaiting_deposit | booked | closed
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  bookings      CartBooking[]
+
+  @@index([updatedAt])
+  @@index([aiPaused])
+}
+
+/// Coffee-cart booking. Deposit (RM 100) when the event is >= 7 days away in MYT;
+/// full payment upfront when the event is < 7 days away.
+model CartBooking {
+  id                     String    @id @default(uuid())
+  threadId               String
+  thread                 CartBookingThread @relation(fields: [threadId], references: [id])
+  phone                  String
+  customerName           String?
+  eventDate              String?
+  eventTime              String?
+  location               String?
+  cupSize                String?
+  cups                   Int?
+  packageNotes           String?
+  perCupRm               Decimal?  @db.Decimal(10, 2)
+  drinksRm               Decimal?  @db.Decimal(10, 2)
+  eventChargeRm          Decimal   @default(300) @db.Decimal(10, 2)
+  totalRm                Decimal?  @db.Decimal(10, 2)
+  depositRm              Decimal   @default(100) @db.Decimal(10, 2)
+  stripeCheckoutSessionId String?  @unique
+  stripePaymentIntentId  String?
+  checkoutUrl            String?
+  status                 String    @default("quoted") // quoted | awaiting_deposit | awaiting_full_payment | paid | awaiting_balance | PAID_IN_FULL | cancelled
+  paidAt                 DateTime?
+  syafiqNotifiedAt       DateTime?
+  customerNotifiedAt     DateTime?
+  paymentType            String?   // deposit | full_payment
+  amountDueNowRm         Decimal?  @db.Decimal(10, 2)
+  amountPaidRm           Decimal   @default(0) @db.Decimal(10, 2)
+  invoiceNumber          String?   @unique
+  invoiceIssuedAt        DateTime?
+  balanceReminderSentAt  DateTime?
+  balancePaidAt          DateTime?
+  balanceCheckoutUrl     String?
+  stripeBalanceCheckoutSessionId String? @unique
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([phone])
+  @@index([status])
+  @@index([threadId])
+  @@index([eventDate])
+}
+
+// ─── STRIPE OUTLET SETTLEMENTS ─────────────────────────────
+// Pickup-app Stripe charges all land in Celsius Coffee Sdn. Bhd. (Shah Alam /
+// Maybank 4384). Tamarind and Conezion are separate Sdn. Bhd. entities, so HQ
+// records intercompany transfers of each outlet's Stripe net. Fee/refund
+// figures are cached from Stripe so the Office page does not hit the API on
+// every load. Manual SQL only — never `prisma db push`.
+
+enum StripeOutletSettlementStatus {
+  PENDING
+  PAID
+  VOID
+}
+
+/// Legal entity + Maybank operating account that receives (or retains) Stripe net.
+model StripeOutletEntity {
+  storeId           String   @id // shah-alam | tamarind | conezion
+  outletCode        String
+  displayName       String
+  legalName         String
+  registrationNo    String
+  maybankAccount    String
+  isHqPayoutAccount Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+  updatedBy         String?
+}
+
+/// Exact Stripe fee / refund snapshot for one pickup order PaymentIntent.
+model StripeOrderFeeCache {
+  orderId           String   @id
+  paymentIntentId   String   @unique
+  storeId           String
+  stripeFeeRm       Decimal  @db.Decimal(10, 2)
+  stripeNetRm       Decimal  @db.Decimal(10, 2)
+  refundedRm        Decimal  @default(0) @db.Decimal(10, 2)
+  paymentMethodType String?
+  payoutId          String?
+  exchangeRate      Decimal? @db.Decimal(12, 6)
+  syncedAt          DateTime @default(now())
+
+  @@index([storeId])
+  @@index([syncedAt])
+}
+
+/// Recorded HQ → outlet (or HQ-retained) Stripe settlement for a MYT period.
+model StripeOutletSettlement {
+  id            String                        @id @default(uuid())
+  storeId       String
+  periodStart   DateTime
+  periodEnd     DateTime
+  orderCount    Int
+  grossAmountRm Decimal                       @db.Decimal(10, 2)
+  stripeFeesRm  Decimal                       @db.Decimal(10, 2)
+  refundsRm     Decimal                       @db.Decimal(10, 2)
+  netAmountRm   Decimal                       @db.Decimal(10, 2)
+  status        StripeOutletSettlementStatus  @default(PAID)
+  paidAt        DateTime?
+  bankReference String?
+  paidToAccount String?
+  notes         String?
+  createdBy     String
+  paidBy        String?
+  createdAt     DateTime                      @default(now())
+  updatedAt     DateTime                      @updatedAt
+
+  @@index([storeId, periodStart])
+  @@index([status])
+}

@@ -407,6 +407,8 @@ export const NAV_SECTIONS: NavSection[] = [
         items: [
           // Bank ↔ books.
           { label: "Bank inbox", href: "/finance/recon", icon: <Scale className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Payouts", href: "/finance/payouts", icon: <Banknote className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Stripe settlements", href: "/finance/stripe-settlements", icon: <CreditCard className={ICON_SIZE} />, moduleKey: "finance:reports" },
         ],
       },
       {
@@ -458,6 +460,7 @@ export const NAV_SECTIONS: NavSection[] = [
         items: [
           // Incidents, messages and reminders.
           { label: "What happened", href: "/ops/chat-inbox", icon: <MessageSquare className={ICON_SIZE} />, moduleKey: "ops:chat-inbox" },
+          { label: "Cart WhatsApp", href: "/ops/cart-inbox", icon: <MessageCircle className={ICON_SIZE} />, moduleKey: "ops:cart-inbox" },
         ],
       },
       {

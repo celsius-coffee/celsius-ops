@@ -164,7 +164,7 @@ export function CheckoutView() {
   const [method, setMethod] = useState("card");
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [stripeContext, setStripeContext] = useState<{ orderId: string; clientSecret: string } | null>(null);
+  const [stripeContext, setStripeContext] = useState<{ orderId: string; clientSecret: string; stripeAccountId?: string | null } | null>(null);
   const [confirmFn, setConfirmFn] = useState<(() => Promise<{ error?: { message?: string } }>) | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [tier, setTier] = useState<Tier | null>(null);
@@ -473,7 +473,11 @@ export function CheckoutView() {
         // order page (where the cart is cleared). Reset `placing` so the UI
         // isn't stuck on "Placing order…" behind the payment sheet.
         setPlacing(false);
-        setStripeContext({ orderId: data.orderId, clientSecret: data.clientSecret });
+        setStripeContext({
+          orderId: data.orderId,
+          clientSecret: data.clientSecret,
+          stripeAccountId: data.stripeAccountId ?? null,
+        });
         return;
       }
       if (data.freeOrder) {
@@ -796,6 +800,7 @@ export function CheckoutView() {
             clientSecret={stripeContext.clientSecret}
             paymentMethod={method}
             orderId={stripeContext.orderId}
+            stripeAccountId={stripeContext.stripeAccountId}
             onReady={(fn) => setConfirmFn(() => fn)}
           />
         </section>

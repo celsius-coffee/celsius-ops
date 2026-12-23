@@ -72,7 +72,7 @@ export default function SupportPage() {
             Account → tap your profile to edit name, email, birthday. To change phone, email barista@celsiuscoffee.com from your registered email — phone changes need extra verification.
           </Faq>
           <Faq q="Stop promotional SMS">
-            Reply STOP to any promotional message. Transactional messages like OTP codes will continue. You can also opt out by emailing us.
+            Send STOP to us on WhatsApp, in the chat that sends your login code. Transactional messages like OTP codes will continue. You can also opt out by emailing us.
           </Faq>
           <FaqLink q="How do I delete my account?" href="/account-delete">
             Tap to see deletion options.

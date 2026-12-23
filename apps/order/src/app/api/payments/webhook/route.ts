@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateWebhookSignature } from "@/lib/revenue-monster/client";
 import { reconcileRmOrder } from "@/lib/revenue-monster/reconcile";
+import { parseRmCallback, secondsSincePaid } from "@/lib/revenue-monster/callback";
 
 /**
  * Revenue Monster webhook (FPX, ewallet, card-via-RM).
@@ -22,28 +23,8 @@ import { reconcileRmOrder } from "@/lib/revenue-monster/reconcile";
  * Signature verification is kept for observability/anti-abuse only; it no
  * longer gates settlement.
  */
-/** Map an RM callback's referenceId/additionalData to a markRm* target.
- *  additionalData is the order UUID we set in createPayment — unambiguous, so
- *  prefer it. Otherwise strip the trailing "-<base36 timestamp>" createPayment
- *  appends to order_number. The base36 suffix is lowercase and >=6 chars, which
- *  never collides with an order_number's own digits-only or UPPERCASE trailing
- *  segment (C-0937 / C-LVU802), so suffix-less legacy ids pass through intact.
- *  The old /^(C-\d+)/ matched only numeric order numbers, silently dropping
- *  every alphanumeric checkout/initiate order's payment. */
-function resolveOrderTarget(
-  referenceId: string,
-  additionalData?: string,
-): { orderId?: string; orderNumber?: string } {
-  if (
-    additionalData &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(additionalData)
-  ) {
-    return { orderId: additionalData };
-  }
-  return { orderNumber: referenceId.replace(/-[0-9a-z]{6,}$/, "") };
-}
-
 export async function POST(request: NextRequest) {
+  const receivedAt = Date.now();
   try {
     const body      = await request.json();
     const nonce     = request.headers.get("x-nonce-str")  || "";
@@ -60,23 +41,8 @@ export async function POST(request: NextRequest) {
       console.warn("[rm webhook] signature did not verify — treating callback as a re-query trigger only");
     }
 
-    const { data } = body as {
-      code: string;
-      data?: {
-        referenceId: string;
-        additionalData?: string;
-        transactionId?: string;
-      };
-    };
-
-    if (!data?.referenceId && !data?.additionalData) {
-      return NextResponse.json({ code: "OK" });
-    }
-
-    // Prefer the order UUID (additionalData) RM echoes back; fall back to a
-    // suffix-safe order_number strip. Handles numeric AND alphanumeric order
-    // numbers — see resolveOrderTarget.
-    const target = resolveOrderTarget(data.referenceId ?? "", data.additionalData);
+    // Our order sits under data.order; data.referenceId is RM's own number.
+    const callback = parseRmCallback(body);
 
     // Authoritative settle: ignore the payload's claimed status and ask RM
     // directly. Awaited so the order flips (and the kitchen docket fires via
@@ -88,7 +54,23 @@ export async function POST(request: NextRequest) {
     // had overwritten payment_checkout_id). Reconcile re-verifies the
     // transaction against RM and matches it to the order before settling,
     // so a spoofed transactionId can't mark an unpaid order paid.
-    await reconcileRmOrder({ ...target, transactionId: data.transactionId });
+    const result = callback.target
+      ? await reconcileRmOrder({
+          ...callback.target,
+          transactionId: callback.transactionId,
+          via: "webhook",
+        })
+      : null;
+
+    // One line per callback, so a late order can be traced to RM (large
+    // paid_to_callback_s) or to us. Order ids and timing only: never the
+    // payee, order detail or raw body.
+    console.log(
+      `[rm webhook] order=${callback.target?.orderId ?? callback.target?.orderNumber ?? "unknown"}` +
+        ` matched_by=${callback.matchedBy} rm_status=${callback.status} method=${callback.method}` +
+        ` paid_to_callback_s=${secondsSincePaid(callback.transactionAt, receivedAt)}` +
+        ` signature_ok=${isValid} result=${result?.status ?? "none"} source=${result?.source ?? "none"}`,
+    );
 
     return NextResponse.json({ code: "SUCCESS" });
   } catch (err) {

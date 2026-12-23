@@ -66,6 +66,285 @@ current month.
   (from his Mac mini via `apps/backoffice/.env.local` DIRECT_URL; the claude.ai
   Supabase connector only reaches Gosamē): 3 tables, RLS on, 0 rows, 6 indexes. Plan doc: claude.ai artifact 2eZZopKa7Bys8ZErf4TLgd.
   Next: phase 2 = birth the Stock controller (builds on PR #1297), then Analyst, Buyer.
+- 2026-12-23 — **Staff app phase 2: Today by the moment + Shift done** (owner chose "Put it live,
+  then start phase 2" after #1298 merged). Branch `claude/staff-today-by-moment`. Today's clock card
+  is now a shift card that changes with the moment (before / on / after / off; 5 AM day turn);
+  clock-out lands on `/shift-done`. New `/api/hr/today` (own rows only, no pay). Details in
+  `docs/design/staff-app-structure.md` §4b. The "staff" Vercel project still does not auto-deploy
+  from main since the repo move: deploy by hand or reconnect its Git. Not yet tried on a phone.
+- 2026-12-23 — **Revenue Monster callbacks never matched an order (PR, not merged).**
+  RM's documented notify payload puts our order under `data.order.{id,additionalData}`;
+  `data.referenceId` is RM's own number. The webhook read the un-nested fields, so per
+  the docs every callback was looked up as a non-existent order and acknowledged silently,
+  leaving confirmation to the order-page poll and the 1-min cron. Fix:
+  `lib/revenue-monster/callback.ts`. Not yet seen against a real callback: after deploy
+  check `[rm webhook]` log lines (`matched_by`, `paid_to_callback_s`) and `[settled] via=`
+  (Vercel keeps about a day). `reconcile-pending` now repeats every ~20s while an order is pending.
+  **Lesson: "no webhook errors in the logs" is not webhook health; log what it matched.**
+- 2026-12-18 — **Staff app "seamless like Gosamē", phase 1** (owner: "improve the crew app make
+  it seamless like the ones we have in gosame"; branch `claude/staff-app-seamless-signin`, draft PR).
+  Crew 30-day "This is my phone" sign-in (STAFF only; `@celsius/auth` `createSession(user, { maxAge })`,
+  capped at 30 days), PIN again for Personal info and Payslips on those sign-ins only, PIN pad as the
+  first login screen, one Back rule. Details: `docs/design/staff-app-structure.md` § 4b. Next: Today
+  by the moment + Shift done, notifications, manager Inbox.
+- 2026-12-23 — **Co-purchase suggestions after RPC lockdown (PR, not merged).**
+  `get_co_purchased_products` is service-role/postgres only; anon RPC returns
+  401/`42501`. Pickup product-page Pair With called that RPC with the anon key
+  and fell back to category suggestions. Cart `/api/suggest-pairs` and till
+  `/api/pos/loyalty/suggest-pairs` already used the service role and still
+  returned "Often paired together" on 23 Dec. Fix: public
+  `GET /api/co-purchased-products` on the order app (service role, scores
+  only, no login) and pickup-native now calls that route. Tills already call
+  `/api/pos/loyalty/suggest-pairs`; that route no longer falls back to the
+  anon key. No pos-native JS change. No DB grants changed. Resume: deploy
+  `celsius-pickup-app`, then pickup-native OTA; deploy backoffice for the
+  POS route hardening. Do not merge or deploy from this session.
+
+- 2026-12-23 — **Cart Flow venue field, 13 oz tiers (PR #1322, not merged).**
+  Get quotation form now collects **Venue** on the DETAILS screen and sends
+  `venue_address` in the submit payload. Quote, PDF, and checkout use that
+  location. Share Location stays for a pin correction. Cup-size options no
+  longer show prices. 13 oz is RM 10.90 under 200 cups, RM 9.90 for 200-299,
+  RM 8.90 from 300. 7 oz unchanged. Live Meta Flow still needs a separate
+  paste-and-publish of `docs/whatsapp-flows/cart-booking-flow.json`.
+  Do not merge or deploy. Resume: owner publishes the Flow JSON, then `/test`.
+
+- 2026-12-23 — **Cart WhatsApp closing trim, Pay button, PDF quote (PR, not merged).**
+  Live 23 Dec `/test` opening sent two messages: hero image caption with prices,
+  then a Flow message "Tap Get quotation to share the date, cup count, and
+  event type." Opening is now one Flow message: short greeting, optional hero
+  image header, **Get quotation** button, no prices. After submit the customer
+  gets a Gosame-layout Celsius quotation PDF, a short text quote with
+  **Adjust** and **Share Location**, then a **Pay deposit** / **Pay now** CTA.
+  Standard WhatsApp Cloud API cannot mix a URL button and reply buttons on one
+  message. Do not merge or deploy. Resume: owner reviews the PR.
+
+- 2026-12-22 — **SMS loops tuned (PR, not merged).** Win-back and deep win-back text only
+  members with 2+ visits and no longer offer RM40+ bars; every running offer text says
+  "Valid till <date>" (`{valid}` token, last full MYT day); champion picks and auto-pause
+  read all measured rounds (was cut at 1,000) and, via `evidenceTag`, only rounds sent to
+  the current audience. A WhatsApp "STOP" now sets `members.sms_opt_out`
+  (`lib/loyalty/promo-opt-out.ts`). Marketing SMS can't carry links (MCMC, Sep 2024) and
+  no SMS reply feed is wired. LESSON: `voucher_templates.min_order_value` is SEN; the two
+  gated freebies were seeded as 25 and 30 and were corrected live to 2500 and 3000.
+
+- 2026-12-22 — **Cart WhatsApp closing journey polish (PR, not merged).**
+  Flow CTA is **Get quotation**. Opening caption no longer says to fill a
+  website form or quote a misleading "From RM 5.90 / cup"; 7 oz rates are
+  RM 7.90 / RM 6.90 from 200 / RM 5.90 from 300. Quotation is one message:
+  details including event type, terms, payment link in the text, then
+  **Adjust** and **Share Location**. Checkout uses `ORDER_APP_CRON_SECRET`
+  when set, else `CRON_SECRET`. Customer checkout errors are friendly;
+  the real error is logged. After a pin or typed venue, reply is only
+  **Venue saved** plus the name or address. Do not merge or deploy.
+  Resume: set `ORDER_APP_CRON_SECRET` on celsius-backoffice production to
+  the order app `CRON_SECRET`, redeploy backoffice, then `/test` the journey.
+
+- 2026-12-22 — **pickup-native store upload + compulsory update (PR, not merged).**
+  App Store / Play still serve **1.0.3** (iOS 6 Jun, Play 5 Jun). `app.json` was
+  already 1.0.4/13/11 but `.github/workflows/pickup-native-build.yml` has never
+  been run. #1316 merged and OTA run 50976028756 confirmed runtime **1.0.3**.
+  Production `min_app_version` is `{ios:1.0.1, android:1.0.1, forceUpdate:true}`
+  but the client never read it on launch. This PR bumps to **1.0.5 / 14 / 12**,
+  adds a launch gate on the native binary version, and stops a failed home
+  history fetch from hiding a live order. Do not merge until Ammar wants the
+  customer OTA. Do not raise the production minimum until the 1.0.5 store
+  builds are approved and live. Resume: owner reviews the PR; after merge,
+  run the store-build workflow on main, submit from EAS, add the build
+  runtimes, then raise min to 1.0.5.
+
+- 2026-12-22 — **Cart closing QA after #1314 (PR, not merged).** Cup counts are no longer
+  clamped to 100/200/300. 50 and 80 quote as the 100-cup minimum and the
+  quotation says so. 150, 250, 400, and 500 are priced at that exact count
+  using the per-cup tier (7 oz: 7.90 below 200, 6.90 from 200, 5.90 from 300).
+  Re-quote expires the previous Stripe Checkout session before saving the new
+  id. `payment_intent.succeeded` matches the session for that PaymentIntent.
+  A booking already `paid` or `PAID_IN_FULL` does not get another quote or
+  Checkout link. A venue pin after payment is saved without the unpaid
+  Proceed Booking line. Thread status is `awaiting_full_payment` when
+  `paymentMode` is `full_payment`. `/bookings/paid` follows Checkout
+  `payment_status`, so unpaid FPX stays pending. `discountRm` stays 0.
+  Cart copy only uses `barista@celsiuscoffee.com`. Resume: merge, redeploy
+  backoffice and order, then `/test` 400 cups, Adjust, and a paid pin.
+
+- 2026-12-22 — **"No orders yet" after paid orders (PR, not merged).** Production
+  `GET /api/loyalty/orders` without a Bearer returns **401 Unauthorized**
+  (`STRICT_CUSTOMER_AUTH` is on). Customer JWTs last 30 days; the app persists
+  the token and never refreshes it, and the Orders tab treats a failed fetch
+  (`data` undefined) as an empty list. Incident 21 Dec 2026, Conezion:
+  `C-4937` and `C-9318` for `+601123093828` / `member-1784727096681-3etb` are
+  stored with that canonical phone, so the Oct phone-variant fix would have
+  returned them. Reinstall clears AsyncStorage and the next OTP mints a fresh
+  token. Fix: history reads accept a signature-valid token for 2 years from
+  `iat`, look up by session phone variants **or** loyalty id, and return a
+  replacement token. Clients persist it and show a retry/sign-in state instead
+  of "No orders yet". Pending orders stay in progress past 10 minutes.
+  Resume: merge, redeploy `celsius-pickup-app`, then the next pickup-native OTA.
+  No migration. Existing installs with a stored token recover on the server
+  deploy alone; installs with a phone and no token need one OTP sign-in.
+
+- 2026-12-22 — **App orders came out ~20 min late: settle paths routed on the
+  method, not the checkout (PR #1319).** C-7242 (Google Pay, 20 Dec),
+  C-4937 (Apple Pay, 21 Dec) and C-6736 (Google Pay, 10 Dec) carried an RM
+  checkout id while `payment_method` still named the Stripe wallet, which is what
+  "Change payment method" on the native order screen leaves behind. The RM
+  webhook, the poll and `reconcile-pending` all returned early for non-RM
+  methods, so only the 15-min `expire-orders` sweep settled them. Stripe Connect
+  (#1311) is NOT the cause: two of the three predate it. Fix: a stored checkout
+  id always means "ask the hosted gateway" (`lib/payments/settle-route.ts`),
+  and `payments/create` records the method actually used. A staff
+  WhatsApp alert for unprinted or unconfirmed orders was written and left out at
+  the owner's request (23 Dec). **Lesson: never decide where the money is from `payment_method`.**
+  Open: C-9532 / C-J7SF75 / C-5W8C01 (Conezion) completed with no docket stamp,
+  cause unknown.
+
+- 2026-12-22 — **Cart Flow 131009 and Stripe paid check (on the closing-loop PR).**
+  Production main at 21 Dec 13:14 and 13:21 UTC sent `flow_action_payload.screen`
+  `DETAILS` to the still-published Flow whose first screen is `BOOKING`
+  (the 20 Dec nfm_reply still returned venue/drinks). Meta answered
+  `(#131009) Parameter value is not valid`. Empty dropdown `data` values
+  would fail the same way after republish, so the send now only includes
+  declared TextInput data and retries `BOOKING` with no data on 131009.
+  Cart `checkout.session.completed` marks paid only when
+  `payment_status === "paid"`. `checkout.session.async_payment_succeeded`
+  and `payment_intent.succeeded` still confirm after FPX settles.
+  `discountRm` was not changed.
+
+- 2026-12-20 — **WhatsApp cart closing loop (PR, not merged).** First reply
+  sends the events hero photo, the approved greeting, `https://celsiuscoffee.com/events`,
+  and the Book Coffee Cart Flow. Flow submit now creates Stripe Checkout
+  immediately and sends a `cta_url` **Proceed Booking** button plus **Adjust**
+  and **Share Location**. Root cause of the missing payment link: after a Flow
+  submit that already included a venue (live test 2026-12-20 16:55 UTC from
+  +60 10-933 5369, venue Setia Eco Glades), `handleCartBookingFlowReply`
+  returned only the quotation and never called checkout. Checkout also
+  required a venue the new two-screen Flow does not collect. Venue pending
+  is stored as `Venue to be confirmed`; payment confirmation sends
+  `location_request_message` if the pin is still missing. No discount path.
+  Resume: republish `docs/whatsapp-flows/cart-booking-flow.json`, keep
+  `WHATSAPP_CART_BOOKING_FLOW_ID`, merge and redeploy backoffice and order,
+  then `/test` + `Hi`.
+
+- 2026-12-20 — **Stripe Connect per-outlet Direct Charges (PR, not merged).**
+  Schema already had `Outlet.stripeAccountId` / `stripeOnboarded` and the
+  `outlet_settings` view columns. Shah Alam stays on the platform account.
+  Tamarind and Conezion can onboard from Settings → Integrations → Stripe
+  Connect (Accounts v2: full dashboard, fees_collector=stripe,
+  losses_collector=stripe). Order payment routes Direct-Charge when
+  `stripe_onboarded` and `stripe_account_id` are set, otherwise fall back to
+  HQ. Webhook accepts platform + Connect secrets and syncs `account.updated`.
+  Pickup-native changes are JS-only OTA. Rebased onto #1310, which already
+  writes `storeId` on `/api/checkout/create-payment-intent` metadata.
+  Resume: owner enables Connect in Stripe Dashboard, adds the Connect webhook,
+  sets `STRIPE_SECRET_KEY` on backoffice and `STRIPE_CONNECT_WEBHOOK_SECRET`
+  on the order app, then onboard Tamarind/Conezion and link Maybank 9345 / 2644.
+
+- 2026-12-20 — **WhatsApp cart Flow restructure + no photo (follow-up PR, not merged).**
+  #1312 merged the short welcome only. This follow-up stops the hero photo,
+  restructures the Flow to `DETAILS` then `CUPS`, quotes on submit, and claims
+  inbound `waMessageId` so retries cannot send twice. Resume: republish
+  `docs/whatsapp-flows/cart-booking-flow.json`, keep
+  `WHATSAPP_CART_BOOKING_FLOW_ID`, merge and redeploy backoffice, then
+  `/test` + `Hi`.
+
+- 2026-12-20 — **Stripe outlet settlement tracker (PR, not merged).** Office
+  `/finance/stripe-settlements` splits pickup-app Stripe orders by `store_id`
+  (MYT periods), caches exact Stripe fees/refunds, and records HQ → Tamarind /
+  Conezion Maybank transfers. `/api/checkout/create-payment-intent` now writes
+  `storeId` on PaymentIntent metadata. Migration
+  `20261220_150000_stripe_outlet_settlements` is **not applied** (listed in
+  `KNOWN_UNAPPLIED.json`). Celsius Office Vercel currently has **no**
+  `STRIPE_SECRET_KEY` — fee sync will 503 until that key is copied from the
+  order project. Resume: owner reviews the PR, apply the SQL, add
+  `STRIPE_SECRET_KEY` to `celsius-backoffice`, then Sync Stripe Fees.
+
+- 2026-12-20 — **WhatsApp cart closer follow-up on PR #1309 (not merged).**
+  First enquiry sends `https://celsiuscoffee.com/img/events-hero.jpg`. Event
+  menu is exactly Black, Latte, Caramel Latte, Hazelnut Latte, Matcha,
+  Chocolate, plus oat milk. Month+day without a year resolves to the next
+  upcoming MYT date. Closer asks estimated cups/guests, then recommends the
+  100/200/300 tier. Standard price is quoted first. A closing discount is
+  allowed only after the customer negotiates, hard-capped at RM 100
+  server-side, and the discounted total flows into booking `totalRm`, Stripe,
+  and the PDF. Optional custom cart and cup branding is +RM 300, stored in
+  booking notes, and added to quote, checkout, and invoice. Resume: owner
+  republishes the updated Flow JSON, then `/test` photo, date, cups, branding,
+  and a negotiated RM 100 discount.
+
+- 2026-12-20 — **WhatsApp cart booking Flow + native location pin (PR, not merged).**
+  Static Flow JSON v7.3 lives at `docs/whatsapp-flows/cart-booking-flow.json`
+  (DatePicker, cup-size radios, quantity/time dropdowns, name, optional venue
+  and notes). No encrypted endpoint. After publish, set
+  `WHATSAPP_CART_BOOKING_FLOW_ID` on celsius-backoffice. Closing agent sends
+  interactive `type: flow` (`mode: published`, `flow_action: navigate`, CTA
+  `Book Coffee Cart`) when the Flow ID is set; otherwise the consultative chat
+  continues. Webhook handles `nfm_reply` and inbound `location`. Pricing is
+  recalculated server-side from the locked table + RM 300 + the #1308 date
+  rule. Venue pin is stored on existing `CartBooking.location` plus thread
+  `collected` (`venueLat`/`venueLng`); no schema change. Native
+  `location_request_message` is sent after a Flow with no venue, and when the
+  conversational closer asks for the address. Customer copy stays emoji-free.
+  `20261220_140000_cart_booking_payment_invoice` is applied on prod
+  `celsius-ops` (columns read back) and removed from `KNOWN_UNAPPLIED.json`.
+  Resume: owner publishes the Flow in Meta WhatsApp Manager, sets the env var,
+  redeploys backoffice, then `/test` a Flow submit plus Send location.
+
+- 2026-12-20 — **Cart booking payment rule, PDF invoice, balance reminder (#1308 merged).**
+  Event date >= 7 days away in MYT: RM 100 deposit, balance due 7 days before the event.
+  Event date < 7 days: full payment upfront. Checkout recalculates from the locked
+  pricing table and requires `paymentMode` + `unit_amount` in sen. Closing agent
+  collects name, date, time/duration, full venue address, cup size, cups, and notes
+  before invoicing. PDF invoice is sent on WhatsApp with the Checkout link; paid
+  receipt/invoice after Stripe confirms. Cron `/api/cron/cart-booking-balance-reminders`
+  (order `vercel.json`, 01:00 UTC) reminds unpaid deposit balances. `/test` and `/ops`
+  from #1307 are unchanged. Migration `20261220_140000_cart_booking_payment_invoice`
+  is applied on production (payment/invoice columns read back 2026-12-20) and
+  removed from `KNOWN_UNAPPLIED.json`. Optional `CART_BOOKING_BALANCE_TEMPLATE`
+  for reminders outside the 24h window. Zero emojis in closing copy; 4-stage
+  consultative sales prompt. Customer WhatsApp replies are stripped of emojis
+  before send.
+
+- 2026-12-20 — **Cart closing agent internal test mode (#1307 merged).**
+  ACTIVE OWNER/ADMIN WhatsApp numbers can send `/test` or `/test-closing` on
+  +60 11-5459 5369 to open a marked `CartBookingThread` (`collected.testMode`,
+  `customerName=TEST`). Later messages, including `Hi`, go through the customer
+  closing agent instead of ops-intake. `/ops` or `/exit` closes the test thread
+  and restores internal routing. No schema change. External customer routing is
+  unchanged. Resume: Ammar tests from +60 10-933 5369. After the payment/invoice
+  PR, `/test` should cover both >= 7 days (RM 100 deposit + PDF) and < 7 days
+  (full payment + PDF).
+
+- 2026-12-20 — **Procurement-loop watchdog owner WhatsApp cut.** `runLoopWatchdog`
+  still runs on `/api/cron/procurement-loop` (invoice/receiving chases, cold-prompt
+  reprompts, consumption, weekly pars unchanged) and still computes/logs findings
+  (`alerted=false`). The scheduled `ops_list` "Celsius ops update / Procurement loop
+  check" send to the owner is removed. No other backoffice path sent that scheduled
+  owner digest (`sendList` remains for staff/manager ops nudges). Resume: merge the
+  cut PR; no env flag, no cron change.
+
+- 2026-12-20 — **`20261220_120000_cart_bookings` is applied** on production
+  Supabase `celsius-ops` as migration `20261220104610`. Read back:
+  `CartBookingThread` and `CartBooking` exist with the expected columns and
+  indexes; RLS is on; both tables have 0 rows. Removed from
+  `KNOWN_UNAPPLIED.json`. `npm run check:migrations` reports the migration
+  applied (7 objects) and exits 0. Resume: confirm Stripe
+  `checkout.session.completed` on the order webhook, then a live RM 100 test
+  booking.
+
+- 2026-12-20 — **WhatsApp coffee-cart closing agent (#1303 merged).** Customer
+  chats on +60 11-5459 5369 go through the existing backoffice webhook
+  `/api/whatsapp/webhook`. Claude quotes locked cart prices, collects event
+  details, and sends a Stripe Checkout link. Deposit is a **flat RM 100**.
+  There was **no existing Stripe bookings API** in this repo. Checkout reuses
+  the order app's `STRIPE_SECRET_KEY`; payment confirmation hooks the existing
+  order webhook `POST /api/payments/stripe/webhook`. New checkout route:
+  `POST /api/bookings/checkout` (CRON_SECRET). Syafiq (`+60 11-3750 6488`) is
+  WhatsApp-notified **only after Stripe payment is confirmed**. Human inbox:
+  Office › Cart WhatsApp (`/ops/cart-inbox`); a manual reply pauses AI, with a
+  Resume AI toggle. Migration `20261220_120000_cart_bookings` is applied
+  (`20261220104610`). Stripe dashboard must also send `checkout.session.completed`
+  to the existing order webhook. Resume: confirm Stripe event subscription,
+  then a live RM 100 test booking.
 
 - 2026-12-04 (b) — **#1269 MERGED (squash `f0f18f2`) and live** on
   order.celsiuscoffee.com (Vercel prod READY, no runtime errors). The owner then
@@ -3360,6 +3639,23 @@ _Format: `YYYY-MM-DD — <symptom> — <evidence> — <hypothesis/fix> — <bloc
   windows is the error bar on the conclusion.
 
 ## Resume pointer
+
+- 2026-12-22 — **Store upload + compulsory update for remaining "No orders yet" paths is on a PR, not merged.** After review: merge only when the customer OTA is wanted; then cut 1.0.5 store builds from main, submit, record runtimes, and only then set min_app_version to 1.0.5. Raising the minimum before the stores approve 1.0.5 locks customers out.
+
+- 2026-12-22 — **"No orders yet" session fix is on a PR, not merged.** After the
+  order app deploys, a signed-in phone whose stored JWT has expired should see
+  C-4937 / C-9318-style history again without reinstalling. Then merge the
+  pickup-native OTA so failed loads stop rendering as an empty list, and so
+  pending bank payments stay in "In progress". No migration.
+
+- 2026-12-20 — **Watchdog owner WhatsApp cut is on a PR, not merged.** After merge,
+  confirm the next procurement-loop cron JSON still includes `watchdog.findings` and
+  that Ammar's phone no longer gets the 09:00/15:00/21:00/03:00 MYT `ops_list`
+  "Procurement loop check" messages. The cron itself stays in `vercel.json`.
+
+- 2026-12-20 — **Cart bookings schema is live.** After the KNOWN_UNAPPLIED
+  cleanup PR merges: confirm Stripe sends `checkout.session.completed` to the
+  order webhook, then run a live RM 100 test booking.
 
 - 2026-12-04 — **iPay88 TNG: waiting on NTT DATA** (whitelist of the 3 callback/webhook
   paths on all 3 merchants + risk approval; the owner sends the onboarding PDF). Before

@@ -10,13 +10,19 @@ import {
 import { loadStripe } from "@stripe/stripe-js";
 import { Loader2 } from "lucide-react";
 
-// Singleton — created once, outside of renders
-let stripePromise: ReturnType<typeof loadStripe> | null = null;
-function getStripePromise() {
+// Cache one Stripe.js instance per connected account (or the platform).
+const stripePromises = new Map<string, ReturnType<typeof loadStripe>>();
+function getStripePromise(stripeAccountId?: string | null) {
   const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
   if (!key) return null;
-  if (!stripePromise) stripePromise = loadStripe(key);
-  return stripePromise;
+  const cacheKey = stripeAccountId?.trim() || "platform";
+  const existing = stripePromises.get(cacheKey);
+  if (existing) return existing;
+  const promise = stripeAccountId
+    ? loadStripe(key, { stripeAccount: stripeAccountId })
+    : loadStripe(key);
+  stripePromises.set(cacheKey, promise);
+  return promise;
 }
 
 // ─── Inner form (must be inside <Elements>) ──────────────────────────────────
@@ -91,11 +97,12 @@ interface StripePaymentFormProps {
   clientSecret:  string;
   paymentMethod: string;
   orderId:       string;
+  stripeAccountId?: string | null;
   onReady: (confirmFn: () => Promise<{ error?: { message?: string } }>) => void;
 }
 
-export function StripePaymentForm({ clientSecret, paymentMethod, orderId, onReady }: StripePaymentFormProps) {
-  const stripe = getStripePromise();
+export function StripePaymentForm({ clientSecret, paymentMethod, orderId, stripeAccountId, onReady }: StripePaymentFormProps) {
+  const stripe = getStripePromise(stripeAccountId);
 
   const [confirmFn, setConfirmFn]       = useState<(() => Promise<{ error?: { message?: string } }>) | null>(null);
   const [elementReady, setElementReady] = useState(false);

@@ -1,9 +1,5 @@
-import { createHash } from "crypto";
 import { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
-import { resolveOwner } from "@/lib/ops-pulse/router";
-import { sendList } from "@/lib/ops-pulse/sender";
-import { TEMPLATES } from "@/lib/ops-pulse/config";
 
 // ─── Procurement-loop watchdog ─────────────────────────────────────────────
 //
@@ -11,8 +7,9 @@ import { TEMPLATES } from "@/lib/ops-pulse/config";
 // itself?". Every component fails politely into console.log, which nobody
 // reads: the Vercel cron cap silently killed the exec for 10 days, the PDF
 // template failed 16×/16 and two cold-prompted POs sat undelivered for 4 days
-// before a manual QA sweep noticed any of it. This turns those classes of
-// silent failure into ONE WhatsApp digest to the owner within a run cycle.
+// before a manual QA sweep noticed any of it. Findings are computed and logged
+// on every procurement-loop run and returned in the cron JSON (`alerted` stays
+// false). The owner WhatsApp ops_list digest was cut on 2026-12-20.
 //
 // Checks are DB-only (observable outcomes, not logs) and deliberately cheap:
 //   1. stale pars           — an outlet's engine pars older than 8 days
@@ -22,16 +19,14 @@ import { TEMPLATES } from "@/lib/ops-pulse/config";
 //   5. stale draft invoices — AI captures unapproved >48h
 //   6. run failures         — jobs that threw in this dispatcher run
 //
-// Deduped by findings-fingerprint: the same set of problems is re-sent at most
-// once every 24h (a NEW problem re-alerts immediately). Sends via the ops-pulse
-// owner channel (approved templates, window-safe, push-mirrored). Never throws.
+// Never throws.
 
 const OPEN_PO_STATUSES = ["APPROVED", "SENT", "CONFIRMED", "AWAITING_DELIVERY", "PARTIALLY_RECEIVED"] as const;
 
 export interface WatchdogResult {
   findings: string[];
   alerted: boolean;
-  skipped?: "no-findings" | "deduped" | "no-owner";
+  skipped?: "no-findings";
 }
 
 export async function runLoopWatchdog(opts: { runFailures?: string[] } = {}): Promise<WatchdogResult> {
@@ -183,48 +178,6 @@ export async function runLoopWatchdog(opts: { runFailures?: string[] } = {}): Pr
 
   if (findings.length === 0) return { findings, alerted: false, skipped: "no-findings" };
 
-  // Dedupe: identical findings-set → at most one alert per 24h. A changed set
-  // (new problem, or one fixed) alerts immediately.
-  const key = createHash("sha1").update(findings.slice().sort().join("|")).digest("hex").slice(0, 16);
-  try {
-    const recent = await prisma.whatsAppMessage.findFirst({
-      where: {
-        direction: "outbound",
-        timestamp: { gte: new Date(now - DAY) },
-        AND: [{ raw: { path: ["watchdog"], equals: true } }, { raw: { path: ["findingsKey"], equals: key } }],
-      },
-      select: { id: true },
-    });
-    if (recent) return { findings, alerted: false, skipped: "deduped" };
-  } catch {
-    /* dedupe is best-effort */
-  }
-
-  const owner = await resolveOwner();
-  if (!owner?.phone) {
-    console.warn("[loop-watchdog] findings but no ACTIVE OWNER with a phone:", findings);
-    return { findings, alerted: false, skipped: "no-owner" };
-  }
-
-  const res = await sendList(owner.phone, `Procurement loop check — ${findings.length} issue(s)`, findings, TEMPLATES.ownerEscalation);
-  // Stamp the fingerprint on our own outbound record for the dedupe window.
-  // sendList already recorded the message; add a marker row only if the send
-  // path didn't record (fallback template path records inside sendProactive).
-  try {
-    const last = await prisma.whatsAppMessage.findFirst({
-      where: { direction: "outbound", toNumber: owner.phone.replace(/\D/g, "") },
-      orderBy: { timestamp: "desc" },
-      select: { id: true, raw: true },
-    });
-    if (last) {
-      await prisma.whatsAppMessage.update({
-        where: { id: last.id },
-        data: { raw: { ...((last.raw as Record<string, unknown>) ?? {}), watchdog: true, findingsKey: key } },
-      });
-    }
-  } catch {
-    /* marker is best-effort; worst case we re-alert in 24h */
-  }
-  console.log(`[loop-watchdog] ${findings.length} finding(s), alerted=${res.ok}`);
-  return { findings, alerted: res.ok };
+  console.log(`[loop-watchdog] ${findings.length} finding(s), alerted=false`, findings);
+  return { findings, alerted: false };
 }

@@ -209,6 +209,16 @@ the sections above._
   `+60…` — a server fix that needed no OTA at all. Delivery bugs and display
   bugs can produce the same screenshot; prove which one you have first.
 
+- 2026-12-22 — **`min_app_version` was not a launch gate.** Production already
+  had `forceUpdate: true` with min `1.0.1`, and Office › Pickup › Settings
+  claimed the app reads it on launch. The pickup-native client never called
+  `getSetting("min_app_version")`. The server only 426s `/api/orders` and
+  `/api/checkout/initiate`. `X-App-Version` was `Constants.expoConfig.version`,
+  which follows the OTA JS, so a 1.0.3 binary that received a newer bundle
+  would report the OTA version and skip a store floor. Compulsory store
+  updates must compare `expo-application`'s `nativeApplicationVersion`. Raise
+  the minimum only after the new store build is live.
+
 - 2026-12-04 — **Stale embedded bundles must be unreachable, not just rare.**
   Even with a current OTA, a phone shows the binary's EMBEDDED bundle on a
   fresh install, a store update to the same binary, a crash rollback, or a lost

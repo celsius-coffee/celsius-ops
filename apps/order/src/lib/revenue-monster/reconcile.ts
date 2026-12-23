@@ -1,9 +1,10 @@
 import { after } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { queryCheckoutStatus, queryTransaction } from "./client";
-import { markRmOrderPaid, markRmOrderFailed } from "./order-status";
+import { markRmOrderPaid, markRmOrderFailed, type SettledVia } from "./order-status";
 import { notifyOrderPreparing } from "@/lib/push/templates";
 import { isIpay88Checkout } from "@/lib/payments/checkout-query";
+import { mayAlsoBePaidOnStripe, shouldAskHostedGateway } from "@/lib/payments/settle-route";
 import { reconcileIpay88Order } from "@/lib/ipay88/settle";
 
 /**
@@ -41,10 +42,6 @@ export interface ReconcileResult {
   rmStatus?: string;
 }
 
-// RM Direct-mode methods whose confirmation rides on a best-effort webhook.
-// Kept in sync with the same set in the cron + the order tracking views.
-const RM_METHODS = new Set(["fpx", "tng", "boost", "shopeepay", "grabpay", "duitnow", "card"]);
-
 export async function reconcileRmOrder(
   target: {
     orderId?: string;
@@ -57,6 +54,8 @@ export async function reconcileRmOrder(
      *  transaction RM claims settled. NEVER trusted as-is — re-queried
      *  against RM and matched to this order before settling. */
     transactionId?: string;
+    /** What triggered this check; only used in the settle log line. */
+    via?: SettledVia;
   },
 ): Promise<ReconcileResult> {
   if (!target.orderId && !target.orderNumber) return { status: "pending", source: "not_found" };
@@ -101,12 +100,15 @@ export async function reconcileRmOrder(
       const r = await reconcileIpay88Order({ orderId: row.id });
       return { status: r.status, source: r.source === "error" ? "error" : "ipay88" };
     }
-    if (!ipay88Routed && row.payment_method && !RM_METHODS.has(row.payment_method)) {
+    // Route on the checkout id, never on the method alone: an Apple Pay order
+    // switched to FPX is paid at RM. A webhook naming a transaction is also
+    // always worth verifying (matched to this order below).
+    if (row.payment_method && !target.transactionId && !shouldAskHostedGateway(row)) {
       return { status: row.status, source: "not_rm" };
     }
 
     const settle = async (transactionId: string | null): Promise<ReconcileResult> => {
-      const paid = await markRmOrderPaid({ orderId: row.id }, transactionId);
+      const paid = await markRmOrderPaid({ orderId: row.id }, transactionId, target.via);
       if (paid && !paid.scheduled) {
         // "Brewing now" push — suppressed for scheduled orders (the
         // promote-scheduled cron fires it at brew-window-open time).
@@ -162,6 +164,12 @@ export async function reconcileRmOrder(
     }
     if (!rm) {
       return { status: row.status === "failed" ? "failed" : "pending", source: "no_checkout_id" };
+    }
+
+    // The customer has since moved to Apple/Google Pay: the dead hosted
+    // checkout must not fail an order they are paying on Stripe right now.
+    if (mayAlsoBePaidOnStripe(row)) {
+      return { status: row.status, source: "rm", rmStatus: rm.status };
     }
 
     if (rm.status === "FAILED" || rm.status === "CANCELLED" || rm.status === "EXPIRED") {

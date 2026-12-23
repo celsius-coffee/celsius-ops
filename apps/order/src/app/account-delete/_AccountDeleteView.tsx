@@ -120,8 +120,8 @@ export function AccountDeleteView() {
         <Section title="Important note">
           <p className="text-[14px]" style={{ color: "#1A0200", lineHeight: "22px" }}>
             Deletion is permanent and cannot be reversed. Unredeemed points will be forfeited at the
-            time of deletion. If you simply want to stop promotional SMS, reply STOP to any
-            promotional message instead.
+            time of deletion. If you simply want to stop promotional SMS, send STOP to us
+            on WhatsApp instead, in the chat that sends your login code.
           </p>
         </Section>
 
