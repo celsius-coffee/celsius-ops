@@ -1,6 +1,9 @@
+import { after } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { applyOrderV2Hooks } from "@/lib/loyalty/v2";
+import { rmTimesLogPart, settleLogLine, type SettledVia } from "@/lib/payments/settle-log";
+import { queryTransaction } from "./client";
 
 // Shared between the RM webhook and the poll endpoint. Idempotent — both
 // callers gate the update on `status = 'pending'` so a duplicate delivery
@@ -45,9 +48,36 @@ export function shouldHoldForScheduled(
   return Date.now() < brewWindowOpensAt;
 }
 
+/** Record what confirmed the order and how long it took, then (after the
+ *  response, so nothing waits on it) RM's own times for the transaction. */
+function logSettled(
+  order: { order_number: string; store_id: string; created_at: string },
+  transactionId: string | null,
+  via: SettledVia,
+): void {
+  console.log(settleLogLine({
+    orderNumber: order.order_number,
+    storeId: order.store_id,
+    via,
+    transactionId,
+    createdAt: order.created_at,
+    settledAt: new Date(),
+  }));
+  if (!transactionId || via === "ipay88") return;
+  after(async () => {
+    try {
+      const tx = await queryTransaction(transactionId);
+      console.log(`[settle-rm] order=${order.order_number} ${rmTimesLogPart(tx.raw)}`);
+    } catch (err) {
+      console.warn(`[settle-rm] order=${order.order_number} lookup failed:`, err instanceof Error ? err.message : err);
+    }
+  });
+}
+
 export async function markRmOrderPaid(
   orderNumberOrId: { orderNumber?: string; orderId?: string },
   transactionId: string | null,
+  via: SettledVia,
 ): Promise<RmOrderPaidResult | null> {
   const supabase = getSupabaseAdmin();
   // First look up the row to read pickup_at + outlet prep_time so we
@@ -118,6 +148,7 @@ export async function markRmOrderPaid(
     }>();
 
   if (!order) return null;
+  logSettled(order, transactionId, via);
 
   if (order.loyalty_id) {
     if (order.loyalty_points_earned > 0) {

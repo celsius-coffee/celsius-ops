@@ -133,7 +133,7 @@ export async function GET(request: NextRequest) {
       if (rm.status === "SUCCESS") {
         let applied = false;
         if (apply) {
-          applied = (await markRmOrderPaid({ orderId: order.id }, rm.transactionId)) != null;
+          applied = (await markRmOrderPaid({ orderId: order.id }, rm.transactionId, "cron_failed")) != null;
         }
         paidButFailed.push({
           orderNumber: order.order_number,

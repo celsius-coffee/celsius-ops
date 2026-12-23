@@ -113,6 +113,18 @@ current month.
   No migration. Existing installs with a stored token recover on the server
   deploy alone; installs with a phone and no token need one OTP sign-in.
 
+- 2026-12-23 — **RM payments confirmed about every 15 s, and every settle logged (PR, not merged).**
+  Of 559 RM orders since 9 Dec, a third settled in the two seconds when
+  `reconcile-pending` runs, so neither RM's callback nor the order page got
+  there first; 24 took over 2 min from payment start. A callback that worked
+  logged nothing, so missing, late and failing callbacks looked the same. Now
+  each cron run re-checks recent hosted orders at ~15/30/45 s (settle-only,
+  `lib/payments/fast-settle.ts`) and Vercel logs carry `[rm webhook]`,
+  `[settle] ... via=` and `[settle-rm]` (RM's own times). **An RM transaction id
+  opens with the UTC time the payment was STARTED, not paid.** Resume: after
+  deploy, read a day of those lines to see whether RM's callbacks arrive. Open:
+  Conezion till printed ~4 min after confirmation (C-O1UH44 23 Dec, C-3223 20 Dec).
+
 - 2026-12-22 — **App orders came out ~20 min late: settle paths routed on the
   method, not the checkout (PR #1319).** C-7242 (Google Pay, 20 Dec),
   C-4937 (Apple Pay, 21 Dec) and C-6736 (Google Pay, 10 Dec) carried an RM

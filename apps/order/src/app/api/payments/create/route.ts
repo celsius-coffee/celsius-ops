@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
           total: order.total,
         });
         if (prev.status === "SUCCESS") {
-          const settled = await markRmOrderPaid({ orderId: order.id }, prev.transactionId);
+          const settled = await markRmOrderPaid({ orderId: order.id }, prev.transactionId, "create_guard");
           return NextResponse.json(
             {
               error: "This order has already been paid.",

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateWebhookSignature } from "@/lib/revenue-monster/client";
 import { reconcileRmOrder } from "@/lib/revenue-monster/reconcile";
+import { logSafe } from "@/lib/payments/settle-log";
 
 /**
  * Revenue Monster webhook (FPX, ewallet, card-via-RM).
@@ -70,6 +71,7 @@ export async function POST(request: NextRequest) {
     };
 
     if (!data?.referenceId && !data?.additionalData) {
+      console.log(`[rm webhook] received without an order reference sig=${isValid ? "ok" : "bad"}`);
       return NextResponse.json({ code: "OK" });
     }
 
@@ -88,7 +90,15 @@ export async function POST(request: NextRequest) {
     // had overwritten payment_checkout_id). Reconcile re-verifies the
     // transaction against RM and matches it to the order before settling,
     // so a spoofed transactionId can't mark an unpaid order paid.
-    await reconcileRmOrder({ ...target, transactionId: data.transactionId });
+    const result = await reconcileRmOrder({ ...target, transactionId: data.transactionId }, "webhook");
+
+    // One line per callback, success included. Without it nobody could tell
+    // whether RM's callbacks were missing, late or failing (Dec 2026).
+    // source=db means something else had already settled the order.
+    console.log(
+      `[rm webhook] received ref=${logSafe(data.referenceId)} tx=${logSafe(data.transactionId)} ` +
+      `sig=${isValid ? "ok" : "bad"} status=${result.status} source=${result.source} rm=${result.rmStatus ?? "-"}`,
+    );
 
     return NextResponse.json({ code: "SUCCESS" });
   } catch (err) {

@@ -19,7 +19,7 @@ export default async function OrderDetailPage({
   // a non-RM/already-settled order is a cheap no-op and a gateway blip can't
   // break the render (the on-screen poll + cron remain as backstops).
   if (payment === "done") {
-    await reconcileRmOrder({ orderId: id });
+    await reconcileRmOrder({ orderId: id }, "return_page");
   }
 
   return (

@@ -1,4 +1,7 @@
 export const dynamic = "force-dynamic";
+// The extra checks run after the response, up to ~45s into the minute, and a
+// slow gateway can add to that. Stated so a lower project default can't cut in.
+export const maxDuration = 300;
 
 import { NextRequest, NextResponse, after } from "next/server";
 import * as Sentry from "@sentry/nextjs";
@@ -9,6 +12,7 @@ import { checkCronAuth } from "@celsius/shared";
 import { queryOrderCheckout } from "@/lib/payments/checkout-query";
 import { mayAlsoBePaidOnStripe, shouldAskHostedGateway } from "@/lib/payments/settle-route";
 import { markRmOrderPaid, markRmOrderFailed } from "@/lib/revenue-monster/order-status";
+import { FAST_PASS_MAX_AGE_MS, FAST_PASS_MIN_AGE_MS, runFastPasses } from "@/lib/payments/fast-settle";
 import {
   lookupConnectedAccountId,
   stripeAccountRequestOptions,
@@ -58,6 +62,15 @@ export async function GET(request: NextRequest) {
   // alive past the response so the check-in envelope actually leaves.
   after(() => Sentry.flush(2000));
 
+  // Check again at about 15, 30 and 45 seconds, after this response, so the
+  // monitor above still times only the full sweep. See fast-settle.ts.
+  const startedAt = Date.now();
+  after(() => runFastPasses({
+    startedAt,
+    pass: settleRecentHostedOrders,
+    onError: (err) => console.error("[reconcile-pending] fast pass failed", err),
+  }));
+
   try {
     return await Sentry.withMonitor("reconcile-pending", () => runReconcile(), {
       schedule: { type: "crontab", value: "* * * * *" },
@@ -70,6 +83,48 @@ export async function GET(request: NextRequest) {
       { error: err instanceof Error ? err.message : "reconcile-pending failed" },
       { status: 500 },
     );
+  }
+}
+
+/**
+ * Settle recent hosted-checkout orders the gateway now reports as paid.
+ * Settle-only: failing an order stays with the full sweep, so checking more
+ * often can never cut off a customer who is still paying. Safe to overlap with
+ * the webhook, the poll or the next run: markRmOrderPaid only moves a row that
+ * is still pending or failed.
+ */
+async function settleRecentHostedOrders(): Promise<void> {
+  const now = Date.now();
+  const { data, error } = await getSupabaseAdmin()
+    .from("orders")
+    .select("id, order_number, store_id, payment_checkout_id, total")
+    // "failed" too: a retry after a failed attempt pays on a failed row.
+    .in("status", ["pending", "failed"])
+    .not("payment_checkout_id", "is", null)
+    .lt("created_at", new Date(now - FAST_PASS_MIN_AGE_MS).toISOString())
+    .gt("created_at", new Date(now - FAST_PASS_MAX_AGE_MS).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(30);
+  if (error) throw new Error(error.message);
+
+  const orders = (data ?? []) as Pick<OrderLite, "id" | "order_number" | "store_id" | "payment_checkout_id" | "total">[];
+  const CONCURRENCY = 6;
+  for (let i = 0; i < orders.length; i += CONCURRENCY) {
+    await Promise.all(orders.slice(i, i + CONCURRENCY).map(async (order) => {
+      if (!order.payment_checkout_id) return;
+      try {
+        const r = await queryOrderCheckout({
+          payment_checkout_id: order.payment_checkout_id,
+          store_id: order.store_id,
+          total: order.total,
+        });
+        if (r.status === "SUCCESS") {
+          await markRmOrderPaid({ orderId: order.id }, r.transactionId, "cron_fast");
+        }
+      } catch (err) {
+        console.warn(`[reconcile-pending] fast pass: ${order.order_number}`, err instanceof Error ? err.message : err);
+      }
+    }));
   }
 }
 
@@ -135,7 +190,7 @@ async function runReconcile(): Promise<NextResponse> {
           throw err;
         });
         if (rm?.status === "SUCCESS") {
-          const paid = await markRmOrderPaid({ orderId: order.id }, rm.transactionId);
+          const paid = await markRmOrderPaid({ orderId: order.id }, rm.transactionId, "cron");
           if (paid) result.advanced += 1;
           else      result.unresolved += 1;
           continue;
