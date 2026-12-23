@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { Alert } from "@/lib/alert";
 import { Stack, router, useLocalSearchParams } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ClipboardList,
   RefreshCw,
@@ -27,11 +27,15 @@ import { fetchMenu } from "../lib/menu";
 import { fetchOrderHistory, type OrderHistoryEntry } from "../lib/rewards";
 import { formatPrice } from "../lib/api";
 import { showToast } from "../lib/toast";
+import { orderTab } from "../lib/order-tabs";
 
 type OrdersTabKey = "active" | "past";
 
 export default function OrdersTab() {
   const phone = useApp((s) => s.phone);
+  const sessionToken = useApp((s) => s.sessionToken);
+  const signOutReset = useApp((s) => s.signOutReset);
+  const queryClient = useQueryClient();
   const cart = useApp((s) => s.cart);
   const outletId = useApp((s) => s.outletId);
   const addToCart = useApp((s) => s.addToCart);
@@ -59,10 +63,10 @@ export default function OrdersTab() {
   // wants the latest. refetchInterval keeps the list live while the
   // tab is foregrounded — without it a status flip on KDS only
   // surfaces when the customer leaves and re-enters the tab.
-  const { data, isLoading, refetch, isRefetching } = useQuery({
+  const { data, isLoading, isError, error, isFetching, refetch, isRefetching } = useQuery({
     queryKey: ["order-history", phone],
     queryFn: () => (phone ? fetchOrderHistory(phone, 20) : Promise.resolve([])),
-    enabled: !!phone,
+    enabled: !!phone && !!sessionToken,
     // Always refetch on tab focus — customers expect a just-placed order
     // to appear in In progress immediately. The 5-min staleTime that
     // used to live here masked the new order until pull-to-refresh.
@@ -142,7 +146,7 @@ export default function OrdersTab() {
       <Stack.Screen options={{ headerShown: false }} />
       <EspressoHeader title="Orders" showCart={false} />
 
-      {!phone ? (
+      {!phone || !sessionToken ? (
         <View className="flex-1 items-center justify-center px-6">
           <ClipboardList size={48} color="#8E8E93" strokeWidth={1.25} />
           <Text
@@ -155,7 +159,9 @@ export default function OrdersTab() {
             className="text-muted-fg text-sm text-center mt-1"
             style={{ fontFamily: "SpaceGrotesk_400Regular" }}
           >
-            Your past orders will live here once you sign in.
+            {phone && !sessionToken
+              ? "Your session is missing. Sign in again and your orders will show up."
+              : "Your past orders will live here once you sign in."}
           </Text>
           <Pressable
             onPress={() => router.push("/account")}
@@ -170,10 +176,20 @@ export default function OrdersTab() {
             </Text>
           </Pressable>
         </View>
-      ) : isLoading ? (
+      ) : isLoading || (isFetching && !data) ? (
         <View className="flex-1 items-center justify-center">
           <CelsiusLoader size="md" />
         </View>
+      ) : isError && !data ? (
+        <HistoryError
+          error={error}
+          onRetry={() => refetch()}
+          onSignInAgain={() => {
+            signOutReset();
+            queryClient.clear();
+            router.push("/account");
+          }}
+        />
       ) : (data?.length ?? 0) === 0 ? (
         <View className="flex-1 items-center justify-center px-6">
           <ClipboardList size={48} color="#8E8E93" strokeWidth={1.25} />
@@ -217,32 +233,65 @@ export default function OrdersTab() {
   );
 }
 
-// Pending orders older than this with no payment confirmation are treated as
-// abandoned and grouped with past orders. Server-side cron eventually marks
-// them "failed", but the customer view shouldn't wait for that round-trip.
-const STALE_PENDING_MS = 10 * 60 * 1000;
-
 function effectiveStatus(order: OrderHistoryEntry): string {
-  const raw = (order.status ?? "pending").toLowerCase();
-  if (raw === "pending") {
-    const ageMs = Date.now() - new Date(order.created_at).getTime();
-    if (ageMs > STALE_PENDING_MS) return "failed";
-  }
-  return raw;
+  // Keep the server status. Relabelling a pending order as failed after
+  // 10 minutes hid bank debits that were still confirming (C-4937 took
+  // 19 minutes) and pushed the customer into placing a second order.
+  return (order.status ?? "pending").toLowerCase();
 }
 
 function splitOrders(orders: OrderHistoryEntry[]) {
   const active: OrderHistoryEntry[] = [];
   const past: OrderHistoryEntry[] = [];
   for (const order of orders) {
-    const status = effectiveStatus(order);
-    if (status === "pending" || status === "paid" || status === "preparing" || status === "ready") {
-      active.push(order);
-    } else {
-      past.push(order);
-    }
+    if (orderTab(order.status) === "active") active.push(order);
+    else past.push(order);
   }
   return { active, past };
+}
+
+function HistoryError({
+  error,
+  onRetry,
+  onSignInAgain,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  onSignInAgain: () => void;
+}) {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const sessionExpired = message.startsWith("401") || message.startsWith("403");
+  return (
+    <View className="flex-1 items-center justify-center px-6">
+      <ClipboardList size={48} color="#8E8E93" strokeWidth={1.25} />
+      <Text
+        className="text-espresso text-base mt-4"
+        style={{ fontFamily: "Peachi-Bold" }}
+      >
+        {sessionExpired ? "Sign in to see your orders" : "Couldn't load orders"}
+      </Text>
+      <Text
+        className="text-muted-fg text-sm text-center mt-1"
+        style={{ fontFamily: "SpaceGrotesk_400Regular" }}
+      >
+        {sessionExpired
+          ? "Your session expired. Sign in again and your orders will show up."
+          : "Check your connection and try again. Your orders are still there."}
+      </Text>
+      <Pressable
+        onPress={sessionExpired ? onSignInAgain : onRetry}
+        className="mt-6 bg-espresso rounded-full active:opacity-80"
+        style={{ paddingHorizontal: 20, paddingVertical: 12 }}
+      >
+        <Text
+          className="text-white text-[14px]"
+          style={{ fontFamily: "Peachi-Bold" }}
+        >
+          {sessionExpired ? "Sign in" : "Try again"}
+        </Text>
+      </Pressable>
+    </View>
+  );
 }
 
 function OrdersTabView({

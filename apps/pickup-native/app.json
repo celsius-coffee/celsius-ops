@@ -3,7 +3,7 @@
     "name": "Celsius Coffee",
     "slug": "celsius-pickup-native",
     "scheme": "celsiuscoffee",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -16,7 +16,7 @@
     "ios": {
       "bundleIdentifier": "com.celsiuscoffee.pickup.next",
       "supportsTablet": false,
-      "buildNumber": "13",
+      "buildNumber": "14",
       "entitlements": {
         "aps-environment": "production"
       },
@@ -34,7 +34,7 @@
     },
     "android": {
       "package": "com.celsiuscoffee.pickup.next",
-      "versionCode": 11,
+      "versionCode": 12,
       "googleServicesFile": "./google-services.json",
       "intentFilters": [
         {

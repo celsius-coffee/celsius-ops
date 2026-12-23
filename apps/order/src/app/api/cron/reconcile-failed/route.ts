@@ -9,9 +9,14 @@ import * as Sentry from "@sentry/nextjs";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { checkCronAuth } from "@celsius/shared";
 import { queryOrderCheckout } from "@/lib/payments/checkout-query";
+import { mayAlsoBePaidOnStripe } from "@/lib/payments/settle-route";
 import { markRmOrderPaid } from "@/lib/revenue-monster/order-status";
 import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { resolveWindow } from "./window";
+import {
+  lookupConnectedAccountId,
+  stripeAccountRequestOptions,
+} from "@/lib/payments/stripe-connect";
 
 /**
  * Audit/backfill sweep for the "paid but failed" class of incident
@@ -125,34 +130,42 @@ export async function GET(request: NextRequest) {
         total: order.total,
       });
       checked += 1;
-      if (rm.status !== "SUCCESS") return;
-      let applied = false;
-      if (apply) {
-        applied = (await markRmOrderPaid({ orderId: order.id }, rm.transactionId)) != null;
+      if (rm.status === "SUCCESS") {
+        let applied = false;
+        if (apply) {
+          applied = (await markRmOrderPaid({ orderId: order.id }, rm.transactionId)) != null;
+        }
+        paidButFailed.push({
+          orderNumber: order.order_number,
+          orderId: order.id,
+          storeId: order.store_id,
+          totalSen: order.total,
+          method: order.payment_method,
+          gateway: rm.gateway,
+          transactionId: rm.transactionId,
+          failureReason: order.payment_failure_reason,
+          createdAt: order.created_at,
+          applied,
+        });
+        return;
       }
-      paidButFailed.push({
-        orderNumber: order.order_number,
-        orderId: order.id,
-        storeId: order.store_id,
-        totalSen: order.total,
-        method: order.payment_method,
-        gateway: rm.gateway,
-        transactionId: rm.transactionId,
-        failureReason: order.payment_failure_reason,
-        createdAt: order.created_at,
-        applied,
-      });
-      return;
+      // Started on a hosted checkout, then switched to Apple/Google Pay: the
+      // money can be at Stripe, so keep looking.
+      if (!mayAlsoBePaidOnStripe(order)) return;
     }
 
-    // No hosted checkout — check Stripe by the intent's orderId metadata.
+    // No paid hosted checkout — check Stripe by the intent's orderId metadata.
     // Covers the declined-then-retried-successfully intent case.
     if (!stripe) { deferred += 1; return; }
-    const search = await stripe.paymentIntents.search({
-      query: `metadata['orderId']:'${order.id}'`,
-      limit: 1,
-      expand: ["data.latest_charge"],
-    });
+    const stripeAccountId = await lookupConnectedAccountId(supabase, order.store_id);
+    const search = await stripe.paymentIntents.search(
+      {
+        query: `metadata['orderId']:'${order.id}'`,
+        limit: 1,
+        expand: ["data.latest_charge"],
+      },
+      stripeAccountRequestOptions(stripeAccountId),
+    );
     checked += 1;
     const intent = search.data[0];
     if (!intent || intent.status !== "succeeded") return;

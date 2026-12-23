@@ -11,13 +11,27 @@ import { suggestPairs } from "@celsius/shared";
  * the same engine powers the customer app's in-cart upsell (channel:"pickup"),
  * so the two never drift and the nightly weight tuner moves both at once.
  */
+function getPosPairingClient() {
+  const url =
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_LOYALTY_SUPABASE_URL ||
+    "";
+  // Co-purchase RPC is service-role only. Falling back to the anon key
+  // would 401 the till "Pair with a Bite" co-purchase signal.
+  const key =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.LOYALTY_SUPABASE_SERVICE_ROLE_KEY ||
+    "";
+  if (!url || !key) {
+    throw new Error("POS pairing requires the Supabase service role");
+  }
+  return createClient(url, key, { auth: { persistSession: false } });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    );
+    const supabase = getPosPairingClient();
 
     // The POS apps (register + customer display) send the LOYALTY outlet id,
     // but the shared engine's "86" overlay reads outlet_product_availability,

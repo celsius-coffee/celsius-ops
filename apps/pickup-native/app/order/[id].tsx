@@ -16,6 +16,7 @@ import {
 import * as Haptics from "@/lib/haptics";
 import { RmCheckoutModal } from "../../components/RmCheckoutModal";
 import { useStripe } from "@/lib/stripe-shim";
+import { ensureStripeAccount } from "@/lib/stripe-connect";
 
 // Same customer-facing labels checkout uses, no provider names.
 const METHOD_LABELS: Record<string, string> = {
@@ -537,11 +538,14 @@ export default function OrderStatus() {
     const piJson = (await piRes.json()) as {
       clientSecret?: string;
       paymentIntentId?: string;
+      stripeAccountId?: string | null;
       error?: string;
     };
     if (!piRes.ok || !piJson.clientSecret) {
       throw new Error(piJson.error || "Couldn't start Stripe payment");
     }
+
+    await ensureStripeAccount(piJson.stripeAccountId);
 
     const initRes = await initPaymentSheet({
       merchantDisplayName: "Celsius Coffee",

@@ -57,6 +57,17 @@ export function ActiveOrderTracker() {
         // treating the failure as "no active order".
         if (!res.ok) return;
         const data = await res.json();
+        if (typeof data?.sessionToken === "string" && data.sessionToken) {
+          try {
+            const raw = window.localStorage.getItem("celsius-pickup");
+            const parsed = raw ? JSON.parse(raw) : { state: {} };
+            const state = parsed.state ?? {};
+            state.sessionToken = data.sessionToken;
+            window.localStorage.setItem("celsius-pickup", JSON.stringify({ ...parsed, state }));
+          } catch {
+            /* ignore */
+          }
+        }
         const list = (Array.isArray(data?.orders) ? data.orders : Array.isArray(data) ? data : []) as Order[];
         const inflight = list.find((o) => ACTIVE.has((o.status ?? "").toLowerCase()));
         setOrder(inflight ?? null);

@@ -486,7 +486,7 @@ const MAX_PROMPTS = 2;
  *   - fewer than MAX_PROMPTS prompts so far → send ONE more prompt
  *   - already at MAX_PROMPTS → stop nudging the supplier; leave an internal
  *     thread note flagged sendFailed so the thread hits "needs attention" and
- *     a human sends via the manual lane (the watchdog names it too).
+ *     a human sends via the manual lane (the watchdog logs it too).
  * Never throws.
  */
 export async function repromptStaleColdPos(): Promise<{ reprompted: number; flagged: number }> {

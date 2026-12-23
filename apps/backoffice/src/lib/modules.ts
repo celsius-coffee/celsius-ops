@@ -82,6 +82,7 @@ export const APP_MODULES: Record<string, ModuleDef[]> = {
     // auto-granted; access is unchanged until an admin ticks it.
     { label: "Checklists & Schedules", key: "checklists", apps: ["staff"] },
     { label: "Ops Workspace", key: "chat-inbox" },
+    { label: "Cart WhatsApp", key: "cart-inbox" },
   ],
   hr: [
     { label: "Dashboard", key: "dashboard" },
@@ -260,6 +261,7 @@ export const NAV_TABS: GrantTab[] = [
           m("ops", "categories", "Categories"),
           m("ops", "checklists", "Checklists & Schedules"),
           m("ops", "chat-inbox", "Ops Workspace"),
+          m("ops", "cart-inbox", "Cart WhatsApp"),
         ],
       },
     ],

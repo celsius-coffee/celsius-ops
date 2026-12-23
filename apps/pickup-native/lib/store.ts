@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { canonicalPhone, phoneFromSessionToken } from "./session";
 
 export type ModifierSelection = {
   groupId: string;
@@ -291,7 +292,7 @@ export const useApp = create<AppState>()(
       // don't crash on hydrate. Without a baseline, every future
       // change risks an NPE on every device on first launch after
       // the new bundle lands.
-      version: 2,
+      version: 3,
       migrate: (persisted, fromVersion) => {
         // v1 → v2: clear any persisted appliedReward. Reason — the
         //   `rewards` catalog rows (Free Drink, RM5, RM10) shipped
@@ -302,9 +303,27 @@ export const useApp = create<AppState>()(
         //   checkout, even after we backfilled the catalog (commit
         //   e4c0d792). Wipe it on first launch so the next tap
         //   picks up the live `discount_type='free_item'`.
-        const p = persisted as { appliedReward?: unknown };
+        const p = persisted as {
+          appliedReward?: unknown;
+          phone?: string | null;
+          sessionToken?: string | null;
+        };
         if (fromVersion < 2 && p && typeof p === "object") {
           p.appliedReward = null;
+        }
+        // v2 → v3: repair the persisted phone from the session token.
+        //   The Orders tab queries with `phone`. When that string
+        //   drifted from the number the JWT was issued for, the
+        //   history request 403'd and the tab showed "No orders yet".
+        //   The token is the verified identity, so it wins. A phone
+        //   with no token is only canonicalised — we cannot invent a
+        //   session the customer never completed.
+        if (p && typeof p === "object") {
+          const fromToken = phoneFromSessionToken(p.sessionToken);
+          if (fromToken) p.phone = fromToken;
+          else if (typeof p.phone === "string" && p.phone.trim()) {
+            p.phone = canonicalPhone(p.phone);
+          }
         }
         return persisted as AppState;
       },
