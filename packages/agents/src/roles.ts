@@ -179,10 +179,11 @@ export const ROLES: readonly RoleDef[] = [
   },
   {
     key: "analyst", name: "Analyst", area: "operations",
-    does: "Writes the morning brief and answers questions about the numbers, comparing like with like",
+    does: "Writes the 6 AM morning brief: yesterday's sales by outlet against a usual same weekday, and what every agent has waiting",
     measuredBy: "Numbers a person found wrong; questions answered without a follow-up",
     takesOver: ["celsius_overview"],
     startsAt: "L2",
+    birth: { level: "L1", on: "2026-12-23", kit: "docs/agents/analyst/birth-kit.md" },
     limits: ["Every number comes from a record; a comparison names its baseline."],
   },
 ];

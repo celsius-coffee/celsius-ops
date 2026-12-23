@@ -98,10 +98,9 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/reputation/`, birth kit `docs/agent
 | O4 Ops intelligence | `ops_intelligence` | L2 |
 
 ## 10. Analyst (insights)
-| Job | Today | Ceiling |
-|---|---|---|
-| A1 Morning brief at 6 AM, replacing the Telegram pages | `celsius_overview` | L3 |
-| A2 Answer questions about the numbers | data analyst, intelligence briefing | L2 |
+Born 23 Dec 2026 at L1 (`packages/agents/src/analyst/`, birth kit `docs/agents/analyst/birth-kit.md`).
+- A1 Morning brief at 6 AM: yesterday's sales by outlet against a usual same weekday, and every agent's waiting cards. Ceiling L3.
+- Later: answering questions about the numbers; folding the 9 AM Telegram messages in (the owner's call).
 
 ## Not born at Celsius yet
 Kitchen planner, Menu engineer, Food safety and quality, Facilities

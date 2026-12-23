@@ -35,3 +35,4 @@ export * as payables from "./payables";
 export * as roster from "./roster";
 export * as talent from "./talent";
 export * as reputation from "./reputation";
+export * as analyst from "./analyst";

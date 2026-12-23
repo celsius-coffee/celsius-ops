@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkCronAuth } from "@celsius/shared";
 import { prisma } from "@/lib/prisma";
-import { JOBS, bornLevels, dueJobs, expireProposals, runJob } from "@celsius/agents";
+import { JOBS, agentNames, bornLevels, dueJobs, expireProposals, runJob } from "@celsius/agents";
 import { forecastSales } from "@/lib/agents/forecast-sales";
 import { stockReads } from "@/lib/agents/stock-reads";
 
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   const cron = checkCronAuth(req.headers);
   if (!cron.ok) return NextResponse.json({ error: cron.error }, { status: cron.status });
   const pick = req.nextUrl.searchParams.get("job");
-  const ctx = { db: prisma, born: bornLevels(), sales: forecastSales(), stock: stockReads() };
+  const ctx = { db: prisma, born: bornLevels(), names: agentNames(), sales: forecastSales(), stock: stockReads() };
   const jobs = pick ? JOBS.filter((j) => `${j.agent}/${j.id}` === pick) : await dueJobs(ctx);
   if (pick && !jobs.length) return NextResponse.json({ error: `No job ${pick}` }, { status: 404 });
   const runs = [];
