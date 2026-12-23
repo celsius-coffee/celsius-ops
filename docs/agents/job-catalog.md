@@ -89,6 +89,11 @@ ranking 3. google ads"). Kit: `marketing/birth-kit.md`.
   `campaigns_auto`, `order_loyalty_pushes`, `friday_marketing_loop`, `marketing_strategist`,
   `loyalty_pool_tuner`, `pos_poster_autopilot`, `pos_pairing_tuner`, the ads optimizer.
 
+## 8b. Cart closer (coffee cart bookings on WhatsApp)
+Born 23 Dec 2026 (Ammar: "The objective is to make sure they close deal", "they should be better realtime"). Kit: `cart-closer/birth-kit.md`. The chat agent itself lives in Office (`lib/cart-closing`).
+- CC1 Learn from each chat, within 10 minutes of it closing, going quiet or getting a reply from the team. Starts at L2, ceiling L2 (customers read the result).
+- CC2 Closing rate, Mondays 9 AM. Ceiling L3.
+
 ## 9. Ops coach (the area manager)
 | Job | Today | Ceiling |
 |---|---|---|

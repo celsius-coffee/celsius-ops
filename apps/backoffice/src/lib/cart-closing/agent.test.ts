@@ -9,6 +9,7 @@ const DEFAULT_REPLY = {
   ],
 };
 const model = vi.hoisted(() => ({ create: vi.fn() }));
+const lessons = vi.hoisted(() => ({ findUnique: vi.fn(async (): Promise<unknown> => null) }));
 const pulse = vi.hoisted(() => ({ sendPulse: vi.fn(async () => 1) }));
 vi.mock("@celsius/agents/src/pulse", () => pulse);
 vi.mock("./checkout", () => ({
@@ -46,6 +47,7 @@ vi.mock("@anthropic-ai/sdk", () => {
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     supplier: { findMany: vi.fn(async () => []) },
+    appConfig: { findUnique: lessons.findUnique },
     cartBookingThread: {
       upsert: vi.fn(async () => db.thread),
       findUnique: vi.fn(async () => db.thread),
@@ -385,5 +387,20 @@ describe("cart closing agent inbound routing", () => {
         data: { packageNotes: "Event: Nikah. Drinks: Chocolate." },
       });
     });
+  });
+
+  it("reads what earlier chats taught, under its own rules, and still answers when that cannot be read", async () => {
+    const lesson = { id: "l1", when: "The customer says it is expensive", tip: "Name what is included, then ask which part matters most", why: "", chats: [], createdAt: "2026-12-23T00:00:00Z" };
+    lessons.findUnique.mockResolvedValueOnce({ value: { lessons: [{ ...lesson, status: "active" }, { ...lesson, id: "l2", tip: "Offer them a discount to close it", status: "active" }, { ...lesson, id: "l3", tip: "Seen only once, so not used", status: "watching" }], seen: {} } });
+    await handleCartClosingInbound({ fromNumber: "60123456789", toNumber: "60115459", text: "mahal la", waMessageId: "wamid.lesson1", type: "text" });
+    const system = model.create.mock.calls.at(-1)![0].system as string;
+    expect(system.indexOf("Locked rules:")).toBeLessThan(system.indexOf("Name what is included"));
+    expect(system).not.toContain("Offer them a discount");
+    expect(system).not.toContain("Seen only once");
+
+    lessons.findUnique.mockRejectedValueOnce(new Error("db down"));
+    model.create.mockClear();
+    await handleCartClosingInbound({ fromNumber: "60123456789", toNumber: "60115459", text: "mahal la", waMessageId: "wamid.lesson2", type: "text" });
+    expect(model.create).toHaveBeenCalled();
   });
 });

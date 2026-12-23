@@ -11,7 +11,18 @@ current month.
 
 ## Verified facts
 
-- 2026-12-23 — **Cart agent answers in the customer's language (PR open, not merged).**
+- 2026-12-23 — **Cart closer learns from its chats (PR open, not merged).** New
+  role `cart-closer` (`packages/agents/src/cart-closer`, model call in
+  `apps/backoffice/src/lib/agents/cart-coach.ts`). Owner's split, 23 Dec: tone,
+  wording and objection handling apply straight away; new facts wait for the
+  owner. Our stricter reading: prices, discounts and terms never become a
+  lesson. Stored in AppConfig `cart-closer:lessons` (no migration); the chat
+  agent appends active lessons to its prompt on every message. A lesson from
+  customers' behaviour needs 2 different customers; a team reply counts at
+  once. Undo on /agents/cart-closer. Test chats and owner/admin numbers never
+  count. Model output is only tested with stubs.
+
+- 2026-12-23 — **Cart agent answers in the customer's language: #1335 merged (2aac2773).**
   Owner asked for more natural replies, above all in Malay. Prompt-only change
   (`cart-closing/prompt.ts`): mirror language and tone, everyday Malay, no
   textbook Malay, button names stay in English, amounts never change. The

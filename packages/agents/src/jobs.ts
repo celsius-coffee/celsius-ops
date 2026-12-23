@@ -20,16 +20,18 @@ import { ANALYST_JOBS } from "./analyst/jobs";
 import { KITCHEN_JOBS } from "./kitchen-planner/jobs";
 import { FLOOR_JOBS } from "./floor-planner/jobs";
 import { MARKETING_JOBS } from "./marketing/jobs";
+import { CART_JOBS, type CartCoach } from "./cart-closer/jobs";
 import type { StockReads } from "./stock-controller/load";
 
 /**
  * born: from the role list (./roles.ts) when the caller leaves it out.
  * sales: the outlets' sales, which only Office can join (unified sales); the Forecaster reads them.
  * stock: prices and recipe use, which Office works out (P&L costing, consumption engine); the Stock controller reads them.
+ * cartCoach: the model that reads a cart chat for lessons; without it the Cart closer does not learn.
  */
-export type AgentsCtx = { db: PrismaClient; born?: Record<string, AgentLevel>; names?: Record<string, string>; sales?: ForecastSales; stock?: StockReads };
+export type AgentsCtx = { db: PrismaClient; born?: Record<string, AgentLevel>; names?: Record<string, string>; sales?: ForecastSales; stock?: StockReads; cartCoach?: CartCoach };
 
-export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB, ...BUYER_JOBS, ...STOCK_JOBS, ...PAYABLES_JOBS, ...ROSTER_JOBS, ...TALENT_JOBS, ...REPUTATION_JOBS, ...ANALYST_JOBS, ...KITCHEN_JOBS, ...FLOOR_JOBS, ...MARKETING_JOBS];
+export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB, ...BUYER_JOBS, ...STOCK_JOBS, ...PAYABLES_JOBS, ...ROSTER_JOBS, ...TALENT_JOBS, ...REPUTATION_JOBS, ...ANALYST_JOBS, ...KITCHEN_JOBS, ...FLOOR_JOBS, ...MARKETING_JOBS, ...CART_JOBS];
 
 /**
  * The jobs due now (Malaysian time). The runner wakes every 10 minutes: an

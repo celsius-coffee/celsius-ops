@@ -39,6 +39,7 @@ import {
   readCartTestCollected,
 } from "./test-mode";
 import { CART_CLOSING_SYSTEM } from "./prompt";
+import { lessonsPrompt, readCartLessons } from "@celsius/agents/src/cart-closer/lessons";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 import {
   sendCartBookingFlowMessage,
@@ -163,6 +164,15 @@ export function cartFormDetailsFromChat(input: Record<string, unknown>, now: Dat
   const venue = str("venue") ? formatCartVenueText(str("venue")) : "";
   if (venue) details.location = venue;
   return details;
+}
+
+/** The approved prompt, then what earlier chats taught. A failed read never stops a reply. */
+async function systemPrompt(): Promise<string> {
+  const learned = await readCartLessons(prisma).then(lessonsPrompt).catch((e) => {
+    console.error("[cart-closing] lessons not read:", e instanceof Error ? e.message : e);
+    return "";
+  });
+  return learned ? `${CART_CLOSING_SYSTEM}\n\n${learned}` : CART_CLOSING_SYSTEM;
 }
 
 async function latestBookingStatus(phone: string): Promise<string | null> {
@@ -561,6 +571,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
       },
     ];
 
+    const system = await systemPrompt();
     let reply = "";
     let sentApprovedStep = false;
     let handoffReason = "";
@@ -571,7 +582,7 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
         resp = await anthropic.messages.create({
           model: MODEL,
           max_tokens: 700,
-          system: CART_CLOSING_SYSTEM,
+          system,
           tools,
           messages,
         });
