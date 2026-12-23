@@ -13,6 +13,7 @@
 
 import { supabaseAdmin } from "@/lib/loyalty/supabase";
 import { sendSMS, getActiveSmsProvider } from "@/lib/loyalty/sms";
+import { fetchAllRows } from "@/lib/hr/fetch-all";
 import { pushTokensByMember, sendPushToTokens } from "@/lib/loyalty/push";
 
 const BRAND = "brand-celsius";
@@ -55,6 +56,17 @@ function expiryPhrase(iso: string | null | undefined): string {
   return `in ${d} days`;
 }
 
+// The {valid} token: "Valid till 5 Jan. " naming the voucher's last FULL day in
+// Malaysia. Vouchers lapse at the hour they were issued, so the date part of
+// expires_at is only partly usable; the day before it is safe to promise. An
+// assignment with no dated voucher gets nothing, so the copy still reads right.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function validPhrase(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const lastFullDay = new Date(new Date(iso).getTime() + 8 * 3600000 - 86400000);
+  return `Valid till ${lastFullDay.getUTCDate()} ${MONTHS[lastFullDay.getUTCMonth()]}. `;
+}
+
 // Segment inputs — each loop reads the few it needs (see LOOPS below).
 export type SegmentOpts = {
   minDaysLapsed?: number; maxDaysLapsed?: number;   // winback / lapsed_deep
@@ -63,7 +75,7 @@ export type SegmentOpts = {
   outletId?: string; activeWithinDays?: number;     // round_gap / celebration
   expiringWithinDays?: number;                      // reward_expiring
   minBeans?: number; idleMinDays?: number; idleMaxDays?: number; // beans_idle / habit
-  minVisits?: number; maxVisits?: number;           // habit / aov_push
+  minVisits?: number; maxVisits?: number;           // habit / aov_push / winback / lapsed_deep
   maxAvgTicket?: number;                            // aov_push
   maxWeekdayNightVisits?: number;                   // night_revival
   anchorProductId?: string; newProductId?: string;  // product_launch
@@ -118,21 +130,30 @@ function reachable(rows: Array<{ member_id: string; members: MemberRow | null }>
   return out;
 }
 
+// Names the visit floor in the round's segment_label. evidenceTag (LoopDef)
+// matches on it, so rounds sent to a different audience never mix.
+function visitsTag(minVisits: number): string {
+  return minVisits > 1 ? ` · ${minVisits}+ visits` : "";
+}
+
 // ── Reactivation: lapsed members (last visit between min..max days ago).
 async function winbackSegment(o: SegmentOpts): Promise<{ rows: SegmentRow[]; label: string }> {
   const minD = o.minDaysLapsed ?? 30, maxD = o.maxDaysLapsed ?? 60;
+  const minVisits = o.minVisits ?? 0;
   const sinceMax = new Date(Date.now() - maxD * 86400000).toISOString();
   const sinceMin = new Date(Date.now() - minD * 86400000).toISOString();
   const rows: Array<{ member_id: string; members: MemberRow | null }> = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabaseAdmin.from("member_brands").select(MEMBER_SELECT)
-      .eq("brand_id", BRAND).gte("last_visit_at", sinceMax).lt("last_visit_at", sinceMin).range(from, from + 999);
+      .eq("brand_id", BRAND).gte("total_visits", minVisits)
+      .gte("last_visit_at", sinceMax).lt("last_visit_at", sinceMin)
+      .order("member_id", { ascending: true }).range(from, from + 999);
     if (error) throw new Error(`winback segment: ${error.message}`);
     const batch = (data ?? []) as unknown as Array<{ member_id: string; members: MemberRow | null }>;
     rows.push(...batch);
     if (batch.length < 1000) break; // page past Supabase's 1000-row cap so wide windows aren't truncated
   }
-  return { rows: reachable(rows), label: `Lapsed ${minD}–${maxD}d` };
+  return { rows: reachable(rows), label: `Lapsed ${minD}–${maxD}d${visitsTag(minVisits)}` };
 }
 
 // ── Beans idle (REMINDER, noIssue): members sitting on >= minBeans loyalty
@@ -251,19 +272,21 @@ async function celebrationSegment(o: SegmentOpts): Promise<{ rows: SegmentRow[];
 // floor this loop would be 85% a re-run of that failed experiment.
 async function lapsedDeepSegment(o: SegmentOpts): Promise<{ rows: SegmentRow[]; label: string }> {
   const minD = o.minDaysLapsed ?? 60, maxD = o.maxDaysLapsed ?? 180;
+  const minVisits = o.minVisits ?? 1;
   const sinceMax = new Date(Date.now() - maxD * 86400000).toISOString();
   const sinceMin = new Date(Date.now() - minD * 86400000).toISOString();
   const rows: Array<{ member_id: string; members: MemberRow | null }> = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabaseAdmin.from("member_brands").select(MEMBER_SELECT)
-      .eq("brand_id", BRAND).gte("total_visits", 1)
-      .gte("last_visit_at", sinceMax).lt("last_visit_at", sinceMin).range(from, from + 999);
+      .eq("brand_id", BRAND).gte("total_visits", minVisits)
+      .gte("last_visit_at", sinceMax).lt("last_visit_at", sinceMin)
+      .order("member_id", { ascending: true }).range(from, from + 999);
     if (error) throw new Error(`lapsed_deep segment: ${error.message}`);
     const batch = (data ?? []) as unknown as Array<{ member_id: string; members: MemberRow | null }>;
     rows.push(...batch);
     if (batch.length < 1000) break;
   }
-  return { rows: reachable(rows), label: `Deep-lapsed ${minD}-${maxD}d · real visitors` };
+  return { rows: reachable(rows), label: `Deep-lapsed ${minD}-${maxD}d · real visitors${visitsTag(minVisits)}` };
 }
 
 // ── Basket builder (AOV push): habitual visitors whose average ticket sits
@@ -886,7 +909,7 @@ export async function sendRound(roundId: string) {
   // Per-recipient {reward}/{expiry} personalisation for reminder loops: resolve
   // the assignment's attributed voucher (title + expiry) so each SMS names the
   // member's own reward. Same pay-nothing-unless-used guard as {name}.
-  const needsReward = Object.values(armMsg).some((m) => m.includes("{reward}") || m.includes("{expiry}"));
+  const needsReward = Object.values(armMsg).some((m) => m.includes("{reward}") || m.includes("{expiry}") || m.includes("{valid}"));
   const rewardByIrId = new Map<string, { title: string | null; expires_at: string | null }>();
   if (needsReward) {
     const irIds = [...new Set(rows.map((r) => r.issued_reward_id).filter(Boolean))] as string[];
@@ -985,7 +1008,8 @@ export async function sendRound(roundId: string) {
       const rw = r.issued_reward_id ? rewardByIrId.get(r.issued_reward_id) : undefined;
       message = message
         .replace(/\{reward\}/g, (rw?.title ?? "reward").trim())
-        .replace(/\{expiry\}/g, expiryPhrase(rw?.expires_at));
+        .replace(/\{expiry\}/g, expiryPhrase(rw?.expires_at))
+        .replace(/\{valid\}/g, validPhrase(rw?.expires_at));
     }
     if (needsBeans || needsRedeem) {
       const beans = (r.member_id && beansById.get(r.member_id)) || 0;
@@ -1282,6 +1306,10 @@ export type LoopDef = {
    *  parity, so the send-time leaderboard accumulates a real morning-vs-evening
    *  comparison instead of everything sending at 9am. */
   trigger?: { holdoutPct: number; cooldownDays: number; segmentOpts: SegmentOpts; dailyLimit?: number; exploreSendWindows?: boolean };
+  /** Set when a loop's AUDIENCE changes. Offer picks and the auto-pause rule
+   *  then learn only from rounds whose segment_label contains this tag:
+   *  pooling a warmer audience with the old one distorts lift both ways. */
+  evidenceTag?: string;
   /** REMINDER loop: the lure already exists in the member's wallet, so the
    *  round does NOT mint a voucher. prepareRound attributes the member's
    *  existing expiring voucher (carried on the segment row) instead. Arms are
@@ -1294,9 +1322,13 @@ export const LOOPS: Record<LoopKey, LoopDef> = {
   // Triggered (auto): reactivation fires when a member crosses ~30d inactive;
   // welcome ~1 day after the 1st visit; birthday on the day. round_gap stays
   // batch/manual (an operator-driven, budget-capped weekly push).
-  winback:   { key: "winback",   label: "Reactivation",      objective: "Win back lapsed customers",        defaultHoldoutPct: 20, defaultWindowDays: 7,  candidateKeys: ["pct10_min25", "pct15_min40", "pct20_min40", "flat5_min25", "flat10_min30", "flat15_min50", "b1f1_drinks"], messageTemplate: "We miss you at Celsius! Come back and enjoy {offer}. Just show your number at any outlet to redeem.", trigger: { holdoutPct: 10, cooldownDays: 30, segmentOpts: { minDaysLapsed: 30, maxDaysLapsed: 60 }, exploreSendWindows: true }, segment: winbackSegment },
-  welcome:   { key: "welcome",   label: "Welcome",           objective: "Turn the 1st visit into a 2nd",    defaultHoldoutPct: 20, defaultWindowDays: 14, candidateKeys: ["pct10_min25", "flat5_min25", "b1f1_drinks", "free_drink_min25"], messageTemplate: "Welcome to Celsius! Enjoy {offer} on your next visit. Just show your number at any outlet to redeem.", trigger: { holdoutPct: 10, cooldownDays: 365, segmentOpts: { joinedWithinDays: 10 } }, segment: welcomeSegment },
-  birthday:  { key: "birthday",  label: "Birthday",          objective: "Bring members in on their birthday", defaultHoldoutPct: 0,  defaultWindowDays: 14, candidateKeys: ["free_coffee", "free_drink"], messageTemplate: "Happy birthday from Celsius! Enjoy {offer}. Just show your number at any outlet to redeem.", trigger: { holdoutPct: 0, cooldownDays: 300, segmentOpts: { birthdayWithinDays: 0 } }, segment: birthdaySegment },
+  // Win-back and deep win-back take members with 2+ visits only. Jul-Nov 2026
+  // against clean controls: 2-9 past orders +3.1pp (95% 0.6 to 5.6), one past
+  // order +0.5pp (-0.1 to 1.2), i.e. about break-even on the SMS cost. RM40+
+  // bars are out too: median basket is RM22.80 and those vouchers redeem at 1-2%.
+  winback:   { key: "winback",   label: "Reactivation",      objective: "Win back lapsed customers",        defaultHoldoutPct: 20, defaultWindowDays: 7,  candidateKeys: ["pct10_min25", "flat5_min25", "flat10_min30", "b1f1_drinks"], messageTemplate: "We miss you at Celsius! Come back and enjoy {offer}. {valid}Show your number at any outlet to redeem.", evidenceTag: "2+ visits", trigger: { holdoutPct: 25, cooldownDays: 30, segmentOpts: { minDaysLapsed: 30, maxDaysLapsed: 60, minVisits: 2 }, exploreSendWindows: true }, segment: winbackSegment },
+  welcome:   { key: "welcome",   label: "Welcome",           objective: "Turn the 1st visit into a 2nd",    defaultHoldoutPct: 20, defaultWindowDays: 14, candidateKeys: ["pct10_min25", "flat5_min25", "b1f1_drinks", "free_drink_min25"], messageTemplate: "Welcome to Celsius! Enjoy {offer} on your next visit. {valid}Show your number at any outlet.", trigger: { holdoutPct: 10, cooldownDays: 365, segmentOpts: { joinedWithinDays: 10 } }, segment: welcomeSegment },
+  birthday:  { key: "birthday",  label: "Birthday",          objective: "Bring members in on their birthday", defaultHoldoutPct: 0,  defaultWindowDays: 14, candidateKeys: ["free_coffee", "free_drink"], messageTemplate: "Happy birthday from Celsius! Enjoy {offer}. {valid}Show your number at any outlet to redeem.", trigger: { holdoutPct: 0, cooldownDays: 300, segmentOpts: { birthdayWithinDays: 0 } }, segment: birthdaySegment },
   round_gap: { key: "round_gap", label: "Weekly round-gap",  objective: "Fill an underperforming day-part",  defaultHoldoutPct: 20, defaultWindowDays: 7,  candidateKeys: ["pct15_min40", "flat10_min30", "b1f1_drinks"], messageTemplate: "Celsius misses you! Enjoy {offer} this week. Just show your number at any outlet to redeem.", segment: roundGapSegment },
   // Reminder loop (manual/operator-gated — no trigger): pull members back to
   // redeem a voucher they ALREADY won before it expires. noIssue → attributes
@@ -1321,7 +1353,7 @@ export const LOOPS: Record<LoopKey, LoopDef> = {
   // Deep win-back: the 60-180d lapsed band winback (30-60d) never touches —
   // ~1.9k members nobody messages today. Colder base → richer offer arms +
   // 14d window; dailyLimit 80 drips the backlog (~RM8/day) instead of blasting.
-  lapsed_deep: { key: "lapsed_deep", label: "Deep win-back", objective: "Revive long-lapsed customers (60-180d)", defaultHoldoutPct: 20, defaultWindowDays: 14, candidateKeys: ["pct20_min40", "flat15_min50", "b1f1_drinks", "flat10_min30"], messageTemplate: "Long time no see! We miss you at Celsius. Come back and enjoy {offer}. Show your number at any outlet to redeem.", trigger: { holdoutPct: 25, cooldownDays: 120, segmentOpts: { minDaysLapsed: 60, maxDaysLapsed: 180 }, dailyLimit: 80 }, segment: lapsedDeepSegment },
+  lapsed_deep: { key: "lapsed_deep", label: "Deep win-back", objective: "Revive long-lapsed customers (60-180d)", defaultHoldoutPct: 20, defaultWindowDays: 14, candidateKeys: ["flat10_min30", "flat5_min25", "b1f1_drinks"], messageTemplate: "Long time no see! Come back to Celsius and enjoy {offer}. {valid}Show your number at any outlet.", evidenceTag: "2+ visits", trigger: { holdoutPct: 25, cooldownDays: 120, segmentOpts: { minDaysLapsed: 60, maxDaysLapsed: 180, minVisits: 2 }, dailyLimit: 80 }, segment: lapsedDeepSegment },
   // Habit builder: welcome (the engine's best loop, +5pp) converts visit 1→2;
   // the habit locks in around visit 3. Same mechanic, one rung up: members at
   // 2-3 visits gone quiet 5-14d. Welcome's champion offer leads the arms.
@@ -1340,7 +1372,7 @@ export const LOOPS: Record<LoopKey, LoopDef> = {
   // (RM10 off RM30 = 33% give for zero stretch). Every arm here bars at
   // RM40+, i.e. at/above the AOV target. Same principle as round-gap's
   // ~20%-above-round-AOV anchoring.
-  aov_push: { key: "aov_push", label: "Basket builder", objective: "Grow small baskets toward RM40", defaultHoldoutPct: 20, defaultWindowDays: 14, candidateKeys: ["pct15_min40", "pct20_min40", "flat15_min50"], messageTemplate: "Hi {name}! Treat yourself a little extra at Celsius. Enjoy {offer}. Show your number at any outlet to redeem.", trigger: { holdoutPct: 25, cooldownDays: 60, segmentOpts: { activeWithinDays: 30, minVisits: 4, maxAvgTicket: 25 }, dailyLimit: 80 }, segment: aovPushSegment },
+  aov_push: { key: "aov_push", label: "Basket builder", objective: "Grow small baskets toward RM40", defaultHoldoutPct: 20, defaultWindowDays: 14, candidateKeys: ["pct15_min40", "pct20_min40", "flat15_min50"], messageTemplate: "Hi {name}! Enjoy {offer} at Celsius. {valid}Show your number at any outlet.", trigger: { holdoutPct: 25, cooldownDays: 60, segmentOpts: { activeWithinDays: 30, minVisits: 4, maxAvgTicket: 25 }, dailyLimit: 80 }, segment: aovPushSegment },
   // ── Round-gap, take two (2026-08-16). Budget-capped restart of the one
   // objective that still has real money in it: weekday nights run 15 orders/day
   // vs 25 at weekends across all three outlets — closing that gap is worth
@@ -1399,6 +1431,24 @@ function pooledHoldoutBaseline(statsList: Array<StoredStat[] | null | undefined>
   return { n, convRate: n ? (converted / n) * 100 : 0, revPerRecipient: n ? revenue / n : 0 };
 }
 
+// Every measured round that counts as evidence, for one loop or all of them.
+// PAGINATED: there are over 1,000 measured rounds, and an unpaged select drops
+// the rest without an error, so the pause rule was judging on a partial history.
+// A loop with an evidenceTag only counts rounds sent to its current audience.
+async function measuredRounds<T>(columns: string, loopKey?: LoopKey): Promise<T[]> {
+  const rows = await fetchAllRows<T & { loop_key: string; segment_label: string | null }>(() => {
+    const q = supabaseAdmin.from("loop_rounds").select(`id, segment_label, loop_key, ${columns}`).eq("status", "measured");
+    // The column list is dynamic, so supabase-js can't infer the row type.
+    return (loopKey ? q.eq("loop_key", loopKey) : q) as unknown as ReturnType<Parameters<typeof fetchAllRows<T & { loop_key: string; segment_label: string | null }>>[0]>;
+  });
+  return rows.filter((r) => countsAsEvidence(r.loop_key, r.segment_label));
+}
+
+export function countsAsEvidence(loopKey: string, segmentLabel: string | null): boolean {
+  const tag = LOOPS[loopKey as LoopKey]?.evidenceTag;
+  return !tag || (segmentLabel ?? "").includes(tag);
+}
+
 export type LeaderboardEntry = {
   template_id: string;
   key: string | null;
@@ -1416,15 +1466,11 @@ export type LeaderboardEntry = {
 // baseline (pooledHoldoutBaseline) — never per-round holdouts, which are too
 // small to mean anything — so a champion only emerges with real evidence.
 export async function getLeaderboard(loopKey: LoopKey = "winback"): Promise<LeaderboardEntry[]> {
-  const { data: rounds } = await supabaseAdmin
-    .from("loop_rounds")
-    .select("arms, stats, holdout_pct")
-    .eq("loop_key", loopKey)
-    .eq("status", "measured");
+  const rounds = await measuredRounds<{ arms: StoredArm[] | null; stats: StoredStat[] | null }>("arms, stats", loopKey);
 
   // Pool the loop's holdouts into ONE baseline, then pool each offer's raw
   // counts and score against it — never average per-round lift_pp (noise).
-  const roundList = (rounds ?? []) as Array<{ arms: StoredArm[] | null; stats: StoredStat[] | null }>;
+  const roundList = rounds;
   const base = pooledHoldoutBaseline(roundList.map((r) => r.stats));
 
   type Agg = { label: string; key: string | null; logic: string | null; n: number; converted: number; revenue: number; rewardCogs: number; rounds: number };
@@ -1589,13 +1635,11 @@ export type SendTimeEntry = { send_window: string; rounds: number; recipients: n
 
 // Pool measured rounds by the window they were sent in → learn the best time.
 export async function getSendTimeLeaderboard(loopKey: LoopKey = "winback"): Promise<SendTimeEntry[]> {
-  const { data: rounds } = await supabaseAdmin.from("loop_rounds")
-    .select("send_window, stats")
-    .eq("loop_key", loopKey).eq("status", "measured").not("send_window", "is", null);
+  const rounds = await measuredRounds<{ send_window: string | null; stats: FullStat[] | null }>("send_window, stats", loopKey);
 
   type Agg = { n: number; liftW: number; orderW: number; rounds: number };
   const agg = new Map<string, Agg>();
-  for (const r of (rounds ?? []) as Array<{ send_window: string | null; stats: FullStat[] | null }>) {
+  for (const r of rounds) {
     if (!r.send_window || !r.stats) continue;
     let roundN = 0, liftW = 0, orderW = 0;
     for (const s of r.stats) {
@@ -1836,10 +1880,9 @@ export async function autoPauseUnderperformers(): Promise<Array<{ key: string; r
   const paused = await getPausedLoops();
   const killed: Array<{ key: string; reason: string }> = [];
 
-  const { data: rounds } = await supabaseAdmin
-    .from("loop_rounds").select("loop_key, stats").eq("status", "measured");
+  const rounds = await measuredRounds<{ loop_key: string; stats: StoredStat[] | null }>("loop_key, stats");
   const byLoop = new Map<string, Array<StoredStat[]>>();
-  for (const r of (rounds ?? []) as Array<{ loop_key: string; stats: StoredStat[] | null }>) {
+  for (const r of rounds) {
     if (!r.stats) continue;
     const l = byLoop.get(r.loop_key) ?? []; l.push(r.stats); byLoop.set(r.loop_key, l);
   }
@@ -2062,19 +2105,21 @@ export type LiveRollup = { per_loop: LiveLoop[]; totals: Omit<LiveLoop, "loop_ke
 export type Evaluation = { per_loop: LoopEval[]; totals: Omit<LoopEval, "loop_key" | "label">; live: LiveRollup };
 
 export async function getEvaluation(opts?: { sinceDays?: number }): Promise<Evaluation> {
-  let query = supabaseAdmin
-    .from("loop_rounds").select("loop_key, stats").eq("status", "measured");
-  // Optional date window — filter to campaigns SENT within the last N days.
-  if (opts?.sinceDays && opts.sinceDays > 0) {
-    query = query.gte("sent_at", new Date(Date.now() - opts.sinceDays * 86400000).toISOString());
-  }
-  const { data: rounds } = await query;
+  // Paginated for the same reason as measuredRounds. The scorecard reports
+  // history, so it keeps every round whatever its audience.
+  const sinceIso = opts?.sinceDays && opts.sinceDays > 0
+    ? new Date(Date.now() - opts.sinceDays * 86400000).toISOString() : null;
+  const rounds = await fetchAllRows<{ loop_key: string; stats: EvalStat[] | null }>(() => {
+    const q = supabaseAdmin.from("loop_rounds").select("id, loop_key, stats").eq("status", "measured");
+    // Optional date window — filter to campaigns SENT within the last N days.
+    return sinceIso ? q.gte("sent_at", sinceIso) : q;
+  });
 
   // Group each loop's measured rounds, pool the holdouts into ONE baseline,
   // then pool treated conversions/revenue against it (see pooledHoldoutBaseline
   // — per-round holdouts are noise).
   const roundsByLoop = new Map<string, Array<EvalStat[]>>();
-  for (const r of (rounds ?? []) as Array<{ loop_key: string; stats: EvalStat[] | null }>) {
+  for (const r of rounds) {
     if (!r.stats) continue;
     const list = roundsByLoop.get(r.loop_key) ?? [];
     list.push(r.stats);
