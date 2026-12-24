@@ -5,6 +5,7 @@ import { withSentryConfig } from "@sentry/nextjs";
 const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
+      { protocol: "https", hostname: "kqdcdhpnyuwrxqhbuyfl.supabase.co" },
       { protocol: "https", hostname: "res.cloudinary.com" },
     ],
   },

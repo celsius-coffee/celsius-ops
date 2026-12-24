@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { randomBytes, timingSafeEqual } from "crypto";
-import { v2 as cloudinary } from "cloudinary";
 import Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
 import { mintPlaceholderNumber, isPlaceholderNumber, normalizeInvoiceRef } from "@/lib/inventory/placeholder-number";
@@ -33,12 +32,6 @@ import {
 } from "@/lib/inventory/pdf-splitter";
 
 export const maxDuration = 60;
-
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME!,
-  api_key: process.env.CLOUDINARY_API_KEY!,
-  api_secret: process.env.CLOUDINARY_API_SECRET!,
-});
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -280,26 +273,32 @@ async function processMessage(message: TelegramMessage) {
   const fileUrl = await getFileUrl(fileId);
   const buffer = await downloadFile(fileUrl);
 
-  // 3. Upload. PDFs → Supabase Storage (Cloudinary blocks raw .pdf delivery
-  // when the account has "Restricted media types: pdf" enabled). Images stay
-  // on Cloudinary since the image pipeline (transformations, optimisation)
-  // works fine.
+  // 3. Upload to Supabase Storage. Photos go to telegram-inbox/, which
+  // moveInStorage leaves alone: a receipt photo must not land under pop/,
+  // because anything there is sent to the supplier as a PDF document
+  // (procurement-whatsapp.ts).
+  const { uploadToStorage, TELEGRAM_PHOTO_PREFIX } = await import("@/lib/inventory/pdf-splitter");
   let docUrl: string;
+  let aiBytes = buffer;
+  let imageType: "image/jpeg" | "image/png" = "image/jpeg";
   if (isPdf) {
-    const { uploadToStorage } = await import("@/lib/inventory/pdf-splitter");
     docUrl = await uploadToStorage(buffer, `pop/pop-${Date.now()}.pdf`, "application/pdf");
   } else {
-    const base64 = `data:image/jpeg;base64,${buffer.toString("base64")}`;
-    const upload = await cloudinary.uploader.upload(base64, {
-      folder: "celsius-coffee/telegram-inbox",
-      resource_type: "image",
-      transformation: [{ quality: "auto", fetch_format: "auto" }],
-    });
-    docUrl = upload.secure_url;
+    const { encodeImage } = await import("@/lib/image-storage");
+    const { randomUUID } = await import("node:crypto");
+    // Receipts need legible small print, so keep more pixels than a menu photo.
+    const img = await encodeImage(buffer, 2560);
+    docUrl = await uploadToStorage(
+      img.data,
+      `${TELEGRAM_PHOTO_PREFIX}${randomUUID()}.${img.ext}`,
+      img.contentType,
+    );
+    aiBytes = img.data;
+    imageType = img.contentType;
   }
 
   // 4. Classify + Extract via Claude
-  const extracted = await classifyAndExtract(docUrl, isPdf, buffer);
+  const extracted = await classifyAndExtract(isPdf, aiBytes, imageType);
   if (!extracted) {
     await sendMessage(chatId, "Could not read this document. Please try a clearer image.", msgId);
     return;
@@ -390,7 +389,11 @@ function summarizeExtracted(doc: NonNullable<ClassifiedDoc>): string {
   return `INVOICE supplier=${doc.supplierName ?? "?"} number=${doc.invoiceNumber ?? "-"} amount=${doc.amount ?? "?"} delivery=${doc.deliveryCharge ?? 0} lines=${doc.items?.length ?? 0}`;
 }
 
-async function classifyAndExtract(url: string, isPdf: boolean, pdfBuffer?: Buffer): Promise<ClassifiedDoc> {
+async function classifyAndExtract(
+  isPdf: boolean,
+  bytes: Buffer,
+  imageType: "image/jpeg" | "image/png",
+): Promise<ClassifiedDoc> {
   // Fetch product + supplier + outlet catalogs + unpaid invoices for matching
   const [products, suppliers, outlets, unpaidInvoices] = await Promise.all([
     prisma.product.findMany({ where: { isActive: true }, select: { id: true, name: true, sku: true } }),
@@ -413,19 +416,16 @@ async function classifyAndExtract(url: string, isPdf: boolean, pdfBuffer?: Buffe
 
   if (isPdf) {
     // Use the original buffer from Telegram rather than re-fetching from
-    // Cloudinary — raw PDF URLs can be flaky, and we already have the bytes.
-    let buf: Buffer | null = pdfBuffer ?? null;
-    if (!buf) {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      buf = Buffer.from(await res.arrayBuffer());
-    }
+    // the URL — public PDF URLs can be flaky, and we already have the bytes.
     contentBlocks.push({
       type: "document",
-      source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") },
+      source: { type: "base64", media_type: "application/pdf", data: bytes.toString("base64") },
     } as Anthropic.ContentBlockParam);
   } else {
-    contentBlocks.push({ type: "image", source: { type: "url", url } });
+    contentBlocks.push({
+      type: "image",
+      source: { type: "base64", media_type: imageType, data: bytes.toString("base64") },
+    });
   }
 
   contentBlocks.push({
@@ -1244,7 +1244,7 @@ async function resolvePop(
 
   // Rename the Supabase file to something human-readable now that we know
   // which invoice it belongs to. Falls back to the original URL if the file
-  // lives outside Supabase (e.g. Cloudinary images) or if rename fails.
+  // is a Telegram photo (never renamed) or if rename fails.
   let renamedUrl = photoUrl;
   let popSlug: string | undefined;
   try {
@@ -1482,7 +1482,7 @@ async function handleInvoice(chatId: number, msgId: number, photoUrl: string, in
   const effectiveAmount = amount ?? (Number(order.totalAmount) + deliveryCharge);
 
   // Rename the Supabase file to a readable invoice name now that we know the
-  // supplier, amount, and invoice number. Safe no-op for Cloudinary images.
+  // supplier, amount, and invoice number. No-op for Telegram photos.
   let renamedUrl = photoUrl;
   try {
     const { invoiceStoragePath } = await import("@/lib/inventory/file-naming");

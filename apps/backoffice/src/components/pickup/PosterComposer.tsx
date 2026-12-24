@@ -162,7 +162,7 @@ export function PosterComposer({ bgUrl, placement, initialState, onCancel, onSav
   // draw it without re-fetching. Two subtleties:
   //   1. crossOrigin="anonymous" MUST be paired with a CORS-enabled
   //      response, or the canvas gets tainted and toBlob() returns null
-  //      ("Could not encode poster"). Cloudinary serves ACAO:* on image
+  //      ("Could not encode poster"). Supabase Storage serves ACAO:* on image
   //      fetches by default, so this works — but only if the browser
   //      actually sends a CORS request.
   //   2. If the preview <img> already cached a non-CORS response for the
@@ -458,7 +458,7 @@ export function PosterComposer({ bgUrl, placement, initialState, onCancel, onSav
       // via toDataURL → fetch → blob, which surfaces a clearer error.
       // If even THAT fails, the image is unrecoverable for export and
       // the operator needs to re-crop (which re-uploads via our own
-      // backend and produces a clean Cloudinary URL).
+      // backend and produces a clean storage URL).
       let blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob(resolve, "image/jpeg", 0.9),
       );
