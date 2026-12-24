@@ -63,6 +63,7 @@ const STOP = new Set([
   "putrajaya", "conezion", "tamarind", "square", "shah", "alam", "nilai", "ioi", "city", "mall", "hq",
   "sal", "salary", "gaji", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept",
   "oct", "nov", "dec", "outlet", "cafe", "kopi", "staff", "ptj", "tsq", "sha",
+  "part", "time", "parttime", "timer", "week", "minggu", "allowance", "elaun", "wages", "upah",
 ]);
 
 /** Payee tokens from a bank narration: letters only, ≥3 chars, no stop words. */
@@ -85,6 +86,20 @@ export function samePayee(a: string[], b: string[]): boolean {
   const shared = a.filter((t) => bs.has(t));
   return shared.length >= 2 || shared.some((t) => t.length >= 5);
 }
+
+/**
+ * A weak match: the two narrations share just one name and each also carries a
+ * name the other lacks ("NURUL AIN" vs "NURUL HUDA"). That is usually two
+ * people with the same first name, so it only counts with other evidence.
+ */
+export function weakPayeeMatch(a: string[], b: string[]): boolean {
+  const bs = new Set(b), as = new Set(a);
+  const shared = a.filter((t) => bs.has(t));
+  return shared.length === 1 && a.some((t) => !bs.has(t)) && b.some((t) => !as.has(t));
+}
+
+/** "1/2", "2/2": instalments of one bill (deposit + balance), not a repeat. */
+const instalment = (desc: string) => desc.match(/\b(\d)\s*\/\s*(\d)\b/)?.slice(1).join("/") ?? null;
 
 /**
  * Invoice-like references quoted in a narration, compared whole: the digits of
@@ -198,6 +213,10 @@ export function findRepeatDebits(
         // app links say (the 2nd transfer is often linked to the wrong invoice)
         // and even for a payee we pay regularly.
         const sharedRef = [...refs[i]].some((r) => refs[j].has(r));
+        const sameInvoice = !!first.apInvoiceId && first.apInvoiceId === second.apInvoiceId;
+        if (weakPayeeMatch(toks[i], toks[j]) && !sharedRef && !sameInvoice) continue;
+        const ia = instalment(first.description), ib = instalment(second.description);
+        if (ia && ib && ia !== ib) continue;
         if (!sharedRef) {
           if (!sameDay && (recurring.has(i) || recurring.has(j))) continue;
           // Each narration quotes its own, different invoice → two bills.

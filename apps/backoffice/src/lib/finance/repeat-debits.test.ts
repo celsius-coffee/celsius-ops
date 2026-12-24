@@ -134,6 +134,16 @@ describe("repeat-debits", () => {
     expect(out.map((r) => r.amount).sort()).toEqual([1188, 768]);
   });
 
+  it("skips two people who share a first name, and deposit + balance instalments", () => {
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-08-07"), amount: 250, description: "PART TIME NURUL AIN" }),
+      line({ id: "b", txnDate: d("2026-08-07"), amount: 250, description: "PART TIME NURUL HUDA" }),
+      line({ id: "c", txnDate: d("2026-03-02"), amount: 1572.75, description: "COLLECTIVE IV01811 1/2" }),
+      line({ id: "e", txnDate: d("2026-03-20"), amount: 1572.75, description: "COLLECTIVE IV01811 2/2" }),
+    ]);
+    expect(out).toEqual([]);
+  });
+
   it("pairs each line at most once", () => {
     const out = findRepeatDebits([
       line({ id: "a", txnDate: d("2026-06-08"), amount: 316.9, description: "BGS TRADING KIV260416480" }),
