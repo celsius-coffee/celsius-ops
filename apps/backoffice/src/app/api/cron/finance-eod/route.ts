@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ingestEodForDate } from "@/lib/finance/ingestors/pos-native-eod";
 import { runAndNotify as runCashInRecon } from "@/lib/finance/cash-in-recon-agent";
+import { runRepeatDebitAlert } from "@/lib/finance/repeat-debit-alert";
 import { checkCronAuth } from "@celsius/shared";
 import { touchAgentRun, logAgentAction } from "@celsius/agents/src/substrate";
 
@@ -65,5 +66,15 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ summary, cashInRecon, results });
+  // Daily repeat-debit alert: the same supplier paid the same amount twice
+  // (sent twice in Maybank, paid again later, or from a second account).
+  // Best-effort — never fails the EOD ingestion.
+  let repeatDebits: unknown = null;
+  try {
+    repeatDebits = await runRepeatDebitAlert();
+  } catch (e) {
+    repeatDebits = { error: e instanceof Error ? e.message : String(e) };
+  }
+
+  return NextResponse.json({ summary, cashInRecon, repeatDebits, results });
 }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useFetch } from "@/lib/use-fetch";
 import { KeyNumber } from "@/components/ui/key-number";
+import type { RepeatDebit } from "@/lib/finance/repeat-debits";
 import { OUTFLOW_CATEGORIES, INFLOW_CATEGORIES, categoryLabel } from "@/lib/finance/cash-categories";
 import { Loader2, CheckCircle2, Paperclip, History } from "lucide-react";
 
@@ -26,11 +27,13 @@ type UnmatchedLine = { bankLineId: string; desc: string; date: string; amount: n
 type ReconData = {
   summary: {
     auto: number; review: number; doublePayments: number; unmatchedInvoices: number;
+    repeatDebits?: number; repeatDebitValue?: number;
     split: number; splitPartial: number;
     unmatchedOutflows: number; unmatchedOutflowValue: number;
     unmatchedInflows: number; unmatchedInflowValue: number;
   };
   auto: ApMatch[]; review: ApMatch[]; doublePayments: ApMatch[]; split: ApSplitMatch[];
+  repeatDebits?: RepeatDebit[];
   unmatchedInvoices: { invoiceId: string; invoiceNumber: string | null; payee: string; amount: number; issueDate: string }[];
   unmatchedOutflows: UnmatchedLine[];
   unmatchedInflows: UnmatchedLine[];
@@ -110,8 +113,9 @@ export default function ReconPage() {
                 note={<><b className="font-semibold text-text-2">{data.summary.auto}</b> cleared on their own</>} />
             </button>
             <button type="button" className="flex text-left [&>*]:flex-1" onClick={() => setTab("review")}>
-              <KeyNumber label="Possible double payments" value={String(data.summary.doublePayments)} tone={data.summary.doublePayments > 0 ? "warn" : undefined}
-                note={data.summary.doublePayments > 0 ? "invoice already paid once" : "none found"} />
+              <KeyNumber label="Possible double payments" value={String(data.summary.doublePayments + (data.summary.repeatDebits ?? 0))}
+                tone={data.summary.doublePayments + (data.summary.repeatDebits ?? 0) > 0 ? "warn" : undefined}
+                note={data.summary.repeatDebits ? `${fmtRM0(data.summary.repeatDebitValue ?? 0)} paid twice from the bank` : data.summary.doublePayments > 0 ? "invoice already paid once" : "none found"} />
             </button>
             <button type="button" className="flex text-left [&>*]:flex-1" onClick={() => setTab("invoices")}>
               <KeyNumber label="Open invoices" value={String(data.summary.unmatchedInvoices)}
@@ -123,7 +127,7 @@ export default function ReconPage() {
           <nav className="mt-4 flex flex-wrap gap-1 border-b border-line">
             {([
               ["categorise", "To categorise", data.summary.unmatchedOutflows + data.summary.unmatchedInflows],
-              ["review", "To review", data.summary.review + data.summary.doublePayments + data.summary.split],
+              ["review", "To review", data.summary.review + data.summary.doublePayments + (data.summary.repeatDebits ?? 0) + data.summary.split],
               ["matched", "Matched", null],
               ["invoices", "Open invoices", data.summary.unmatchedInvoices],
               ["cashin", "Cash in", null],
@@ -157,6 +161,11 @@ export default function ReconPage() {
 
             {tab === "review" && (
               <div className="space-y-4">
+                {(data.repeatDebits?.length ?? 0) > 0 && (
+                  <QueueCard title="Paid twice from the bank" desc="The same supplier paid the same amount twice: sent twice in Maybank, paid again later, or paid from a second account. Red = same day. Ask the supplier for a refund or credit note.">
+                    <RepeatDebitTable rows={data.repeatDebits ?? []} />
+                  </QueueCard>
+                )}
                 {data.doublePayments.length > 0 && (
                   <QueueCard title="Possible double payments" desc="Invoice already settled but another bank payment matches it.">
                     <MatchTable rows={data.doublePayments} />
@@ -1185,6 +1194,33 @@ function MatchedTable() {
           </tbody>
         </table>
       )}
+    </div>
+  );
+}
+
+function RepeatDebitTable({ rows }: { rows: RepeatDebit[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[640px] text-sm">
+        <thead>
+          <tr className="border-b bg-sunken/50 text-left text-text-2">
+            <th className="px-4 py-2 font-medium">Amount</th>
+            <th className="px-4 py-2 font-medium">First payment</th>
+            <th className="px-4 py-2 font-medium">Second payment</th>
+            <th className="px-4 py-2 font-medium">Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={`${r.first.id}-${r.second.id}`} className={`border-b border-line align-top ${r.refunded ? "opacity-50" : ""}`}>
+              <td className={`px-4 py-2 font-mono ${r.severity === "high" ? "text-danger-text" : "text-warn-text"}`}>{fmtRM(r.amount)}</td>
+              <td className="px-4 py-2"><div>{r.first.date}{r.first.account ? ` · ${r.first.account}` : ""}</div><div className="text-[11px] text-text-3">{r.first.desc}</div></td>
+              <td className="px-4 py-2"><div>{r.second.date}{r.second.account ? ` · ${r.second.account}` : ""}</div><div className="text-[11px] text-text-3">{r.second.desc}</div></td>
+              <td className="px-4 py-2 text-text-2">{r.reason}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

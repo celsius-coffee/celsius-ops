@@ -7,6 +7,7 @@ import { requireRole, AuthError } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { proposeApMatches } from "@/lib/finance/ap-match";
 import { cashInRecon } from "@/lib/finance/sales-recon";
+import { loadRepeatDebits } from "@/lib/finance/repeat-debit-alert";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   const sinceDaysRaw = Number(req.nextUrl.searchParams.get("sinceDays") ?? 90);
   const sinceDays = Number.isFinite(sinceDaysRaw) ? sinceDaysRaw : 90;
   try {
-    const [result, cashIn, inflowLines] = await Promise.all([
+    const [result, cashIn, inflowLines, repeatDebits] = await Promise.all([
       proposeApMatches({ sinceDays }),
       cashInRecon({ sinceDays }),
       // Unreconciled cash-IN: money that arrived with no recognised source —
@@ -35,6 +36,9 @@ export async function GET(req: NextRequest) {
         orderBy: { amount: "desc" },
         take: 300,
       }),
+      // Same supplier paid the same amount twice: compares bank debits with
+      // each other, which the invoice matcher above can't do.
+      loadRepeatDebits({ sinceDays }),
     ]);
     const unmatchedInflows = inflowLines.map((l) => ({
       bankLineId: l.id,
@@ -48,6 +52,9 @@ export async function GET(req: NextRequest) {
       auto: result.auto.length,
       review: result.review.length,
       doublePayments: result.doublePayments.length,
+      // Already refunded pairs stay listed (greyed) but aren't counted as open.
+      repeatDebits: repeatDebits.filter((r) => !r.refunded).length,
+      repeatDebitValue: Math.round(repeatDebits.filter((r) => !r.refunded).reduce((s, r) => s + r.amount, 0)),
       split: result.split.length,
       splitPartial: result.split.filter((m) => !m.settles).length,
       unmatchedInvoices: result.unmatchedInvoices.length,
@@ -56,7 +63,7 @@ export async function GET(req: NextRequest) {
       unmatchedInflows: unmatchedInflows.length,
       unmatchedInflowValue: Math.round(unmatchedInflows.reduce((s, o) => s + o.amount, 0)),
     };
-    return NextResponse.json({ summary, ...result, unmatchedInflows, cashIn });
+    return NextResponse.json({ summary, ...result, repeatDebits, unmatchedInflows, cashIn });
   } catch (err) {
     console.error("[finance/ap-match]", err);
     return NextResponse.json({ error: err instanceof Error ? err.message : "AP match failed" }, { status: 500 });

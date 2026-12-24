@@ -1,5 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { normalizeInvoiceNumber, stripReclaimSuffix, BLOCKING_REASONS } from "./invoice-dedupe";
+import { normalizeInvoiceNumber, normalizeVendorName, stripReclaimSuffix, BLOCKING_REASONS } from "./invoice-dedupe";
+
+describe("normalizeVendorName", () => {
+  it("compares payee names without company-form noise", () => {
+    expect(normalizeVendorName("Elite Pac Sdn. Bhd.")).toBe("elitepac");
+    expect(normalizeVendorName("ELITE PAC")).toBe("elitepac");
+    expect(normalizeVendorName("Yow Seng Trading")).toBe("yowseng");
+    expect(normalizeVendorName(null)).toBe("");
+  });
+});
 
 describe("normalizeInvoiceNumber", () => {
   it("drops punctuation and case so re-keyed numbers collide", () => {

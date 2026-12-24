@@ -272,6 +272,7 @@ export async function POST(req: NextRequest) {
   const dedupe = await assertNoDuplicateInvoice(
     {
       supplierId: supplierId || null,
+      vendorName: vendorName || null,
       invoiceNumber: bodyInvoiceNumber?.trim() || null,
       amount: totalAmount,
       issueDate: purchaseDate ? new Date(purchaseDate) : null,
