@@ -116,6 +116,8 @@ const instalment = (desc: string) => desc.match(/\b(\d)\s*\/\s*(\d)\b/)?.slice(1
 export function narrationRefs(desc: string | null | undefined): Set<string> {
   const out = new Set<string>();
   for (const word of (desc ?? "").split(/[\s,;]+/)) {
+    // Pay-week labels ("W35/26", "Week10/26") are not invoices.
+    if (/^(w|wk|week|minggu)\d/i.test(word)) continue;
     const digits = word.replace(/\D/g, "");
     if (digits.length < 4) continue;
     if (/^20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(digits)) continue;

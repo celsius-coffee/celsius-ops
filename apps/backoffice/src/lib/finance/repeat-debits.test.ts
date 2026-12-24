@@ -71,6 +71,8 @@ describe("repeat-debits", () => {
   it("stays silent when each narration quotes a different invoice (weekly bills)", () => {
     expect(narrationRefs("TMM RESOURCES 1-13058")).toEqual(new Set(["113058"]));
     expect(narrationRefs("SAL 20260831")).toEqual(new Set());
+    expect(narrationRefs("PT W35/26 FARAH")).toEqual(new Set());
+    expect(narrationRefs("Week10/26")).toEqual(new Set());
     expect(narrationRefs("COLLECTIVE IV-02008")).toEqual(new Set(["02008"]));
     expect(narrationRefs("365EAT 365IN2605-0114")).not.toEqual(narrationRefs("365EAT 365IN2605-0115"));
     const out = findRepeatDebits([
