@@ -69,8 +69,10 @@ describe("repeat-debits", () => {
   });
 
   it("stays silent when each narration quotes a different invoice (weekly bills)", () => {
-    expect(narrationRefs("TMM RESOURCES 1-13058")).toEqual(new Set(["13058"]));
+    expect(narrationRefs("TMM RESOURCES 1-13058")).toEqual(new Set(["113058"]));
     expect(narrationRefs("SAL 20260831")).toEqual(new Set());
+    expect(narrationRefs("COLLECTIVE IV-02008")).toEqual(new Set(["02008"]));
+    expect(narrationRefs("365EAT 365IN2605-0114")).not.toEqual(narrationRefs("365EAT 365IN2605-0115"));
     const out = findRepeatDebits([
       line({ id: "a", txnDate: d("2026-10-01"), amount: 817.8, description: "TMM RESOURCES 1-13058" }),
       line({ id: "b", txnDate: d("2026-10-08"), amount: 817.8, description: "TMM RESOURCES 1-13091" }),
@@ -99,10 +101,24 @@ describe("repeat-debits", () => {
         line({ id: "a", txnDate: d("2026-05-12"), amount: 806, description: "COUNTRY BREAD BAKER" }),
         line({ id: "b", txnDate: d("2026-05-12"), amount: 806, description: "COUNTRY BREAD BAKER" }),
       ],
-      { credits: [{ id: "cr", txnDate: d("2026-06-08"), amount: 806, description: "COUNTRY BREAD BAKER REFUND OVERPAYMENT" }] },
+      { credits: [
+        { id: "qr", txnDate: d("2026-05-20"), amount: 806, description: "DUITNOW QR COUNTRY BREAD" },
+        { id: "cr", txnDate: d("2026-06-08"), amount: 3224, description: "COUNTRY BREAD BAKER REFUND OVERPAYMENT" },
+      ] },
     );
     expect(out).toHaveLength(1);
     expect(out[0].refunded?.date).toBe("2026-06-08");
+  });
+
+  it("treats two transfers quoting the same invoice as one bill, despite wrong links or a regular payee", () => {
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-07-14"), amount: 768, description: "KL FRIED CHICKEN 00653452", apInvoiceId: "i1", apInvoiceNumber: "00653452" }),
+      line({ id: "b", txnDate: d("2026-07-14"), amount: 768, description: "KL FRIED CHICKEN 00653452", apInvoiceId: "i2", apInvoiceNumber: "00655541" }),
+      line({ id: "c", txnDate: d("2026-02-18"), amount: 1188, description: "FEAST MARKET IV-01300" }),
+      line({ id: "e", txnDate: d("2026-03-18"), amount: 1188, description: "FEAST MARKET IV-01329" }),
+      line({ id: "f", txnDate: d("2026-04-16"), amount: 1188, description: "FEAST MARKET IV-01329" }),
+    ]);
+    expect(out.map((r) => r.amount).sort()).toEqual([1188, 768]);
   });
 
   it("pairs each line at most once", () => {

@@ -87,19 +87,26 @@ export function samePayee(a: string[], b: string[]): boolean {
 }
 
 /**
- * Invoice-like references quoted in a narration: digit runs of 4+ (leading
- * zeros dropped), skipping things that look like dates or years.
+ * Invoice-like references quoted in a narration, compared whole: the digits of
+ * each word that carries 4+ digits, leading zeros KEPT ("IV-02008" → "02008",
+ * "365IN2605-0114" → "36526050114", "1-13058" → "113058"). Calendar dates
+ * written as yyyymmdd are skipped.
  */
 export function narrationRefs(desc: string | null | undefined): Set<string> {
   const out = new Set<string>();
-  for (const m of (desc ?? "").matchAll(/\d{4,}/g)) {
-    const r = m[0].replace(/^0+/, "");
-    if (r.length < 4) continue;
-    if (/^20\d{2}$/.test(r)) continue; // a year
-    if (/^(20)?\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(r)) continue; // yyyymmdd / yymmdd
-    out.add(r);
+  for (const word of (desc ?? "").split(/[\s,;]+/)) {
+    const digits = word.replace(/\D/g, "");
+    if (digits.length < 4) continue;
+    if (/^20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(digits)) continue;
+    out.add(digits);
   }
   return out;
+}
+
+const REFUND_WORDS = /refund|overpa|over pa|reversal|reverse|rebate|returned|\bcn\d*\b|credit note|wrong (acc|trf|transfer)|balik/i;
+/** A credit that reads as money coming back (not a sale, not a transfer in). */
+export function isRefundCredit(desc: string | null | undefined): boolean {
+  return REFUND_WORDS.test(desc ?? "");
 }
 
 const isPlaceholder = (n: string | null | undefined) => !!n && /^grni/i.test(n.trim());
@@ -136,11 +143,16 @@ export function findRepeatDebits(
     const k = cents(l.amount);
     (byAmount.get(k) ?? byAmount.set(k, []).get(k)!).push(l);
   }
-  const creditsByAmount = new Map<number, CreditLine[]>();
-  for (const c of opts.credits ?? []) {
-    const k = cents(c.amount);
-    (creditsByAmount.get(k) ?? creditsByAmount.set(k, []).get(k)!).push(c);
-  }
+  // Only credits that read as money coming back — customer DuitNow/QR sales
+  // carry people's names and would otherwise "refund" a staff pair.
+  const refundCredits = (opts.credits ?? []).filter((c) => isRefundCredit(c.description));
+  // A supplier may refund several overpayments in one lump (Country Bread
+  // returned 4 × RM806 as RM3,224), so accept 1–4 times the amount.
+  const refundCandidates = (amountKey: number) =>
+    refundCredits.filter((c) => {
+      const k = cents(c.amount);
+      return k >= amountKey && k % amountKey === 0 && k / amountKey <= 4;
+    });
   const usedCredits = new Set<string>();
 
   const out: RepeatDebit[] = [];
@@ -170,11 +182,17 @@ export function findRepeatDebits(
         if (paired.has(first.id)) continue;
         if (!samePayee(toks[i], toks[j])) continue;
         const sameDay = ymd(first.txnDate) === ymd(second.txnDate);
-        if (!sameDay && (recurring.has(i) || recurring.has(j))) continue;
-        // Each narration quotes its own, different invoice → two bills.
-        if (refs[i].size > 0 && refs[j].size > 0 && ![...refs[i]].some((r) => refs[j].has(r))) continue;
-        // Linked to two genuinely different invoices → two bills.
-        if (!sameBill(first, second)) continue;
+        // Both narrations quote the same invoice: the same bill, whatever the
+        // app links say (the 2nd transfer is often linked to the wrong invoice)
+        // and even for a payee we pay regularly.
+        const sharedRef = [...refs[i]].some((r) => refs[j].has(r));
+        if (!sharedRef) {
+          if (!sameDay && (recurring.has(i) || recurring.has(j))) continue;
+          // Each narration quotes its own, different invoice → two bills.
+          if (refs[i].size > 0 && refs[j].size > 0) continue;
+          // Linked to two genuinely different invoices → two bills.
+          if (!sameBill(first, second)) continue;
+        }
         // Same bank reference = the same line imported twice, not two payments.
         if (first.reference && second.reference && first.reference === second.reference) continue;
 
@@ -182,7 +200,7 @@ export function findRepeatDebits(
         const twoAccounts = !!first.account && !!second.account && first.account !== second.account;
         // Was it paid back? A credit of the same amount from the same payee after the second debit.
         let refunded: RepeatDebit["refunded"] = null;
-        for (const c of creditsByAmount.get(amountKey) ?? []) {
+        for (const c of refundCandidates(amountKey)) {
           if (usedCredits.has(c.id)) continue;
           const dt = c.txnDate.getTime() - second.txnDate.getTime();
           if (dt < 0 || dt > REFUND_WINDOW_DAYS * DAY) continue;

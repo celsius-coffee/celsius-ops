@@ -133,7 +133,7 @@ export async function findDuplicateInvoice(input: DedupeInput): Promise<Duplicat
             OR (num_hit AND amt_hit)))
     )
       AND (num_hit OR (amt_hit AND "issueDate" BETWEEN ${from} AND ${to}))
-    ORDER BY i."issueDate" DESC
+    ORDER BY "issueDate" DESC
     LIMIT 5`;
 
   if (rows.length === 0) return null;
