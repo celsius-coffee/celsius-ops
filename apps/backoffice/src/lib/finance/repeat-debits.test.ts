@@ -100,14 +100,27 @@ describe("repeat-debits", () => {
       [
         line({ id: "a", txnDate: d("2026-05-12"), amount: 806, description: "COUNTRY BREAD BAKER" }),
         line({ id: "b", txnDate: d("2026-05-12"), amount: 806, description: "COUNTRY BREAD BAKER" }),
+        line({ id: "c", txnDate: d("2026-05-19"), amount: 806, description: "COUNTRY BREAD BAKER" }),
+        line({ id: "e", txnDate: d("2026-05-19"), amount: 806, description: "COUNTRY BREAD BAKER" }),
       ],
       { credits: [
         { id: "qr", txnDate: d("2026-05-20"), amount: 806, description: "DUITNOW QR COUNTRY BREAD" },
         { id: "cr", txnDate: d("2026-06-08"), amount: 3224, description: "COUNTRY BREAD BAKER REFUND OVERPAYMENT" },
       ] },
     );
-    expect(out).toHaveLength(1);
-    expect(out[0].refunded?.date).toBe("2026-06-08");
+    // One lump refund covers both pairs.
+    expect(out).toHaveLength(2);
+    expect(out.every((r) => r.refunded?.date === "2026-06-08")).toBe(true);
+  });
+
+  it("ignores an account number that appears every month (utility bills)", () => {
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-03-05"), amount: 198, description: "TT DOTCOM 1036552214" }),
+      line({ id: "b", txnDate: d("2026-04-05"), amount: 198, description: "TT DOTCOM 1036552214" }),
+      line({ id: "c", txnDate: d("2026-05-05"), amount: 198, description: "TT DOTCOM 1036552214" }),
+      line({ id: "e", txnDate: d("2026-05-05"), amount: 198, description: "TT DOTCOM 1036552214" }),
+    ]);
+    expect(out.map((r) => r.first.date)).toEqual(["2026-05-05"]);
   });
 
   it("treats two transfers quoting the same invoice as one bill, despite wrong links or a regular payee", () => {

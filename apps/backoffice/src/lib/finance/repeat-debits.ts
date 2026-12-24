@@ -153,7 +153,19 @@ export function findRepeatDebits(
       const k = cents(c.amount);
       return k >= amountKey && k % amountKey === 0 && k / amountKey <= 4;
     });
-  const usedCredits = new Set<string>();
+  // How many overpayments of this size each credit can still cover.
+  const creditLeft = new Map<string, number>();
+
+  // A number that turns up on 3+ different days is an account or customer
+  // number (TT Dotcom, TM, Air Selangor), not an invoice: ignore it.
+  const refDays = new Map<string, Set<string>>();
+  for (const l of lines) {
+    for (const r of narrationRefs(l.description)) {
+      (refDays.get(r) ?? refDays.set(r, new Set()).get(r)!).add(ymd(l.txnDate));
+    }
+  }
+  const invoiceRefs = (desc: string) =>
+    new Set([...narrationRefs(desc)].filter((r) => (refDays.get(r)?.size ?? 0) < 3));
 
   const out: RepeatDebit[] = [];
   const paired = new Set<string>();
@@ -161,7 +173,7 @@ export function findRepeatDebits(
     if (group.length < 2) continue;
     group.sort((a, b) => a.txnDate.getTime() - b.txnDate.getTime() || a.id.localeCompare(b.id));
     const toks = group.map((l) => payeeTokens(l.description));
-    const refs = group.map((l) => narrationRefs(l.description));
+    const refs = group.map((l) => invoiceRefs(l.description));
 
     // Standing orders: the same payee paid this amount on 3+ different days
     // (rent, weekly bread). Only a same-day repeat is suspicious there.
@@ -201,12 +213,13 @@ export function findRepeatDebits(
         // Was it paid back? A credit of the same amount from the same payee after the second debit.
         let refunded: RepeatDebit["refunded"] = null;
         for (const c of refundCandidates(amountKey)) {
-          if (usedCredits.has(c.id)) continue;
+          const left = creditLeft.get(c.id) ?? cents(c.amount) / amountKey;
+          if (left < 1) continue;
           const dt = c.txnDate.getTime() - second.txnDate.getTime();
           if (dt < 0 || dt > REFUND_WINDOW_DAYS * DAY) continue;
           if (!samePayee(payeeTokens(c.description), toks[j])) continue;
           refunded = { date: ymd(c.txnDate), id: c.id };
-          usedCredits.add(c.id);
+          creditLeft.set(c.id, left - 1);
           break;
         }
         const why = [
