@@ -144,6 +144,27 @@ describe("repeat-debits", () => {
     expect(out).toEqual([]);
   });
 
+  it("skips namesakes with bin/binti, and the same part-timer paid for different weeks", () => {
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-09-01"), amount: 2083.33, description: "MUHAMMAD ADIB BIN AZMAN" }),
+      line({ id: "b", txnDate: d("2026-09-01"), amount: 2083.33, description: "MUHAMMAD ZARIF BIN AZLAN" }),
+      line({ id: "c", txnDate: d("2026-08-25"), amount: 240, description: "ABIE HAKIMI W35" }),
+      line({ id: "e", txnDate: d("2026-10-13"), amount: 240, description: "ABIE HAKIMI W42" }),
+    ]);
+    expect(out).toEqual([]);
+  });
+
+  it("keeps an invoice number paid as deposit and balances within one month", () => {
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-05-01"), amount: 1000, description: "COLLECTIVE IV-01987 DEPOSIT" }),
+      line({ id: "b", txnDate: d("2026-05-16"), amount: 2533.5, description: "COLLECTIVE IV-01987" }),
+      line({ id: "c", txnDate: d("2026-05-20"), amount: 2533.5, description: "COLLECTIVE IV-01987" }),
+      line({ id: "e", txnDate: d("2026-04-20"), amount: 2533.5, description: "COLLECTIVE IV-01811" }),
+      line({ id: "f", txnDate: d("2026-03-20"), amount: 2533.5, description: "COLLECTIVE IV-01700" }),
+    ]);
+    expect(out.map((r) => r.second.date)).toEqual(["2026-05-20"]);
+  });
+
   it("pairs each line at most once", () => {
     const out = findRepeatDebits([
       line({ id: "a", txnDate: d("2026-06-08"), amount: 316.9, description: "BGS TRADING KIV260416480" }),

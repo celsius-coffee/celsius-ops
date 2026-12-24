@@ -64,6 +64,9 @@ const STOP = new Set([
   "sal", "salary", "gaji", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept",
   "oct", "nov", "dec", "outlet", "cafe", "kopi", "staff", "ptj", "tsq", "sha",
   "part", "time", "parttime", "timer", "week", "minggu", "allowance", "elaun", "wages", "upah",
+  // Malay name particles and common first names: two staff called "Muhammad
+  // bin ..." otherwise share two words and look like one payee.
+  "bin", "binti", "bte", "muhammad", "mohd", "muhd", "mohamad", "mohammad", "nur", "nurul", "siti",
 ]);
 
 /** Payee tokens from a bank narration: letters only, ≥3 chars, no stop words. */
@@ -97,6 +100,9 @@ export function weakPayeeMatch(a: string[], b: string[]): boolean {
   const shared = a.filter((t) => bs.has(t));
   return shared.length === 1 && a.some((t) => !bs.has(t)) && b.some((t) => !as.has(t));
 }
+
+/** "W35", "WK 42", "week 3": pay for a given week. */
+const weekLabel = (desc: string) => desc.match(/\b(?:w|wk|week|minggu)\s*(\d{1,2})\b/i)?.[1] ?? null;
 
 /** "1/2", "2/2": instalments of one bill (deposit + balance), not a repeat. */
 const instalment = (desc: string) => desc.match(/\b(\d)\s*\/\s*(\d)\b/)?.slice(1).join("/") ?? null;
@@ -171,16 +177,18 @@ export function findRepeatDebits(
   // How many overpayments of this size each credit can still cover.
   const creditLeft = new Map<string, number>();
 
-  // A number that turns up on 3+ different days is an account or customer
+  // A number that turns up in 3+ different months is an account or customer
   // number (TT Dotcom, TM, Air Selangor), not an invoice: ignore it.
-  const refDays = new Map<string, Set<string>>();
+  // An invoice paid as deposit + balances shows up on several days in a few
+  // weeks; an account number shows up month after month. So count months.
+  const refMonths = new Map<string, Set<string>>();
   for (const l of lines) {
     for (const r of narrationRefs(l.description)) {
-      (refDays.get(r) ?? refDays.set(r, new Set()).get(r)!).add(ymd(l.txnDate));
+      (refMonths.get(r) ?? refMonths.set(r, new Set()).get(r)!).add(ymd(l.txnDate).slice(0, 7));
     }
   }
   const invoiceRefs = (desc: string) =>
-    new Set([...narrationRefs(desc)].filter((r) => (refDays.get(r)?.size ?? 0) < 3));
+    new Set([...narrationRefs(desc)].filter((r) => (refMonths.get(r)?.size ?? 0) < 3));
 
   const out: RepeatDebit[] = [];
   const paired = new Set<string>();
@@ -217,6 +225,8 @@ export function findRepeatDebits(
         if (weakPayeeMatch(toks[i], toks[j]) && !sharedRef && !sameInvoice) continue;
         const ia = instalment(first.description), ib = instalment(second.description);
         if (ia && ib && ia !== ib) continue;
+        const wa = weekLabel(first.description), wb = weekLabel(second.description);
+        if (wa && wb && wa !== wb) continue;
         if (!sharedRef) {
           if (!sameDay && (recurring.has(i) || recurring.has(j))) continue;
           // Each narration quotes its own, different invoice → two bills.
