@@ -73,7 +73,9 @@ async function copyOne(url: string): Promise<string> {
   if (url.includes("/celsius-coffee/posters/")) return storePosterImage(sb, buf);
 
   // Receipts and invoices are evidence: store the exact bytes.
-  const name = `${TELEGRAM_PHOTO_PREFIX}${leaf.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  // Pages of one PDF differ only by /pg_N/, so the page is part of the name.
+  const page = url.match(/\/(pg_\d+)\//)?.[1];
+  const name = `${TELEGRAM_PHOTO_PREFIX}${leaf.replace(/[^a-zA-Z0-9_-]/g, "_")}${page ? `-${page}` : ""}`;
   if (buf.subarray(0, 4).toString("latin1") === "%PDF") {
     return uploadToStorage(buf, `${name}.pdf`, "application/pdf");
   }
@@ -160,8 +162,16 @@ async function main() {
   const map = loadMap();
   if (mode === "switch") {
     const missing = (await linkedUrls()).filter((u) => !map[u]);
-    if (missing.length) {
-      throw new Error(`${missing.length} links have no copy yet; run "copy" first:\n${missing.join("\n")}`);
+    // A link Cloudinary itself answers with 404 is already broken, so there is
+    // nothing to copy: leave it as it is. Anything else without a copy blocks.
+    const uncopied: string[] = [];
+    for (const url of missing) {
+      const { status } = await fetch(url);
+      if (status === 404) console.log("already dead (404), left as is:", url);
+      else uncopied.push(`${status} ${url}`);
+    }
+    if (uncopied.length) {
+      throw new Error(`${uncopied.length} links have no copy yet; run "copy" first:\n${uncopied.join("\n")}`);
     }
     const copies = Object.values(map);
     await assertReachable([
