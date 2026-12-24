@@ -48,6 +48,12 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  // Copies made by scripts/migrate-cloudinary-to-supabase.ts look unused until
+  // its `switch` step has pointed the rows at them, so delete nothing before then.
+  if (refs.some((url) => url.includes("res.cloudinary.com"))) {
+    return NextResponse.json({ ok: true, skipped: "posters still link to Cloudinary" });
+  }
+
   const { orphans } = partitionOrphans(assets, refs);
   const deletable = selectDeletableOrphans(orphans, GRACE_DAYS * 86_400_000);
 

@@ -122,26 +122,55 @@ async function assertReachable(urls: string[]) {
   if (bad.length) throw new Error(`Copies not publicly readable:\n${bad.join("\n")}`);
 }
 
-/** Replace exact links in one transaction. Without --commit it rolls back. */
+/**
+ * Replace exact links in one transaction. Without --commit it rolls back.
+ * One statement per column: a query per link outran the transaction timeout.
+ */
 async function replaceLinks(pairs: [string, string][], commit: boolean) {
   const rollback = new Error("dry run");
+  const from = pairs.map(([a]) => a);
+  const to = pairs.map(([, b]) => b);
   try {
     await prisma.$transaction(
       async (tx) => {
         for (const { table, column, type } of COLUMNS) {
           const c = `"${column}"`;
           let rows = 0;
-          for (const [from, to] of pairs) {
-            const sql =
-              type === "text"
-                ? `UPDATE "${table}" SET ${c} = $2 WHERE ${c} = $1`
-                : type === "array"
-                  ? `UPDATE "${table}" SET ${c} = array_replace(${c}, $1, $2) WHERE $1 = ANY(${c})`
-                  : `UPDATE "${table}" SET ${c} = replace(${c}::text, '"' || $1 || '"', '"' || $2 || '"')::jsonb
-                     WHERE position('"' || $1 || '"' in ${c}::text) > 0`;
-            rows += await tx.$executeRawUnsafe(sql, from, to);
+          if (type === "text") {
+            rows = await tx.$executeRawUnsafe(
+              `UPDATE "${table}" t SET ${c} = m.new
+               FROM unnest($1::text[], $2::text[]) AS m(old, new) WHERE t.${c} = m.old`,
+              from,
+              to,
+            );
+          } else if (type === "array") {
+            rows = await tx.$executeRawUnsafe(
+              `UPDATE "${table}" t SET ${c} = (
+                 SELECT array_agg(coalesce(m.new, u.x) ORDER BY u.ord)
+                 FROM unnest(t.${c}) WITH ORDINALITY AS u(x, ord)
+                 LEFT JOIN unnest($1::text[], $2::text[]) AS m(old, new) ON m.old = u.x
+               ) WHERE t.${c}::text[] && $1::text[]`,
+              from,
+              to,
+            );
+          } else {
+            const docs = await tx.$queryRawUnsafe<{ v: string }[]>(
+              `SELECT ${c}::text AS v FROM "${table}" WHERE ${c} IS NOT NULL`,
+            );
+            for (const [a, b] of pairs) {
+              if (!docs.some((d) => d.v.includes(`"${a}"`))) continue;
+              rows += await tx.$executeRawUnsafe(
+                `UPDATE "${table}" SET ${c} = replace(${c}::text, '"' || $1 || '"', '"' || $2 || '"')::jsonb
+                 WHERE position('"' || $1 || '"' in ${c}::text) > 0`,
+                a,
+                b,
+              );
+            }
           }
-          console.log(`${table}.${column}: ${rows} link updates`);
+          const [{ left }] = await tx.$queryRawUnsafe<{ left: number }[]>(
+            `SELECT count(*)::int AS left FROM "${table}" WHERE ${c}::text LIKE '%${HOST}%'`,
+          );
+          console.log(`${table}.${column}: ${rows} rows updated, ${left} still on Cloudinary`);
         }
         if (!commit) throw rollback;
       },
