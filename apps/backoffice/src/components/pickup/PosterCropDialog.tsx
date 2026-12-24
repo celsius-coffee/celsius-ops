@@ -29,7 +29,7 @@ function fileToDataUrl(file: File): Promise<string> {
 
 // Render the cropped region from the source image into a JPEG. Output
 // long-edge is capped at 1440 — same as the splash auto-resize so we
-// don't blow up Cloudinary with megapixels.
+// don't fill storage with megapixels.
 async function makeCroppedJpeg(
   src: string,
   pixelCrop: Area,

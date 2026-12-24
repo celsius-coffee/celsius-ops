@@ -297,7 +297,7 @@ function EditModal({
                 </label>
                 <input
                   className="w-full px-3 py-2 rounded-md border bg-background text-sm"
-                  placeholder="https://res.cloudinary.com/..."
+                  placeholder="https://..."
                   value={draft.illustration_url ?? ""}
                   onChange={(e) => setDraft({ ...draft, illustration_url: e.target.value })}
                 />

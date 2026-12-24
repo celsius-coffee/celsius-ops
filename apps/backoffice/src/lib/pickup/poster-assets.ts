@@ -1,74 +1,50 @@
 /**
- * Orphan-detection for Cloudinary poster assets — the canonical logic used
- * by the prune cron (api/cron/prune-poster-assets).
+ * Orphan detection for poster images in Supabase Storage, used by the prune
+ * cron (api/cron/prune-poster-assets).
  *
- * Posters are the one unbounded source of Cloudinary growth: every upload,
- * Re-crop and AI-compose save mints a fresh `celsius-coffee/posters/{uuid}`
- * asset, and nothing removes the old one (DELETE drops only the Supabase
- * row). A poster row can reference an asset in THREE places:
- *   - image_url        (the live, displayed image)
- *   - original_bg_url  (clean pre-flatten bg, anchor for AI re-compose)
- *   - composer_state.bgUrl
+ * Every upload, Re-crop and AI-compose save stores a new posters/uploads/{uuid}
+ * file, and deleting a poster drops only its row. A row can reference a file in
+ * THREE places: image_url, original_bg_url (clean pre-flatten background, the
+ * anchor for AI re-compose) and composer_state.bgUrl. `duplicate()` copies all
+ * three, so a file is an orphan only when NO row references it.
  *
- * `duplicate()` copies all three, so multiple rows can share one asset —
- * an asset is therefore only an orphan when NO row references it.
- *
- * NOTE: the manual CLI tools in apps/backoffice/scripts/lib/cloudinary-posters.mjs
- * mirror this logic. If you add a Cloudinary URL field to splash_posters,
- * update BOTH or a sweep could delete an in-use asset.
+ * If you add another image field to splash_posters, add it to
+ * loadReferencedUrls or the sweep will delete images that are in use.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-
-// Deletes are scoped to this prefix and nothing else. Product images live
-// under celsius-coffee/products/ and are referenced by the products table,
-// not splash_posters — sweeping them here would delete in-use assets.
-export const POSTER_PREFIX = "celsius-coffee/posters";
+import { POSTER_BUCKET, POSTER_PREFIX } from "@/lib/image-storage";
 
 export type PosterAsset = {
-  publicId: string;
+  /** Object path inside the posters bucket. */
+  path: string;
   bytes: number;
   createdAt: string | null;
 };
 
-// Minimal shape of the Cloudinary v2 Admin API we depend on — keeps this
-// module unit-testable without importing the SDK.
-export interface CloudinaryResourceLister {
-  api: {
-    resources(options: Record<string, unknown>): Promise<{
-      resources?: Array<{ public_id: string; bytes?: number; created_at?: string }>;
-      next_cursor?: string;
-    }>;
-  };
-}
+const PAGE = 1000;
 
-// List every Cloudinary asset under the posters prefix (paginated — the
-// Admin API caps a page at 500 results).
-export async function listPosterAssets(
-  cloudinary: CloudinaryResourceLister,
-): Promise<PosterAsset[]> {
+// Only the uploads/ folder is listed: older files elsewhere in the bucket were
+// not put there by this flow, so the sweep must not touch them.
+export async function listPosterAssets(sb: SupabaseClient): Promise<PosterAsset[]> {
   const assets: PosterAsset[] = [];
-  let nextCursor: string | undefined;
-  do {
-    const res = await cloudinary.api.resources({
-      resource_type: "image",
-      type: "upload",
-      prefix: POSTER_PREFIX,
-      max_results: 500,
-      next_cursor: nextCursor,
-    });
-    for (const r of res.resources ?? []) {
+  for (let offset = 0; ; offset += PAGE) {
+    const { data, error } = await sb.storage
+      .from(POSTER_BUCKET)
+      .list(POSTER_PREFIX, { limit: PAGE, offset, sortBy: { column: "name", order: "asc" } });
+    if (error) throw new Error(`Poster listing failed: ${error.message}`);
+    for (const f of data) {
+      if (!f.id) continue; // sub-folder
       assets.push({
-        publicId: r.public_id,
-        bytes: r.bytes ?? 0,
-        createdAt: r.created_at ?? null,
+        path: `${POSTER_PREFIX}/${f.name}`,
+        bytes: Number(f.metadata?.size ?? 0),
+        createdAt: f.created_at ?? null,
       });
     }
-    nextCursor = res.next_cursor;
-  } while (nextCursor);
-  return assets;
+    if (data.length < PAGE) return assets;
+  }
 }
 
-// Every Cloudinary URL referenced by a poster row (see file header).
+// Every image URL referenced by a poster row (see file header).
 export async function loadReferencedUrls(sb: SupabaseClient): Promise<string[]> {
   const { data, error } = await sb
     .from("splash_posters")
@@ -88,9 +64,8 @@ export async function loadReferencedUrls(sb: SupabaseClient): Promise<string[]> 
 }
 
 // Split assets into referenced vs orphaned. An asset counts as referenced
-// when its public_id appears anywhere in any referenced URL — robust
-// against version prefixes, inline transformations and cache-bust query
-// strings, all of which leave the public_id intact in the URL path.
+// when its path appears anywhere in any referenced URL, which tolerates
+// cache-bust query strings.
 export function partitionOrphans(
   assets: PosterAsset[],
   referencedUrls: string[],
@@ -99,14 +74,14 @@ export function partitionOrphans(
   const referenced: PosterAsset[] = [];
   const orphans: PosterAsset[] = [];
   for (const a of assets) {
-    if (a.publicId && haystack.includes(a.publicId)) referenced.push(a);
+    if (a.path && haystack.includes(a.path)) referenced.push(a);
     else orphans.push(a);
   }
   return { referenced, orphans };
 }
 
 // Orphans younger than the grace window are NOT eligible for automated
-// deletion. The poster upload flow stores an image in Cloudinary BEFORE the
+// deletion. The poster upload flow stores an image BEFORE the
 // operator clicks Save, so a brand-new asset is briefly unreferenced while
 // it's mid-edit — deleting it would destroy an image about to be saved.
 // Assets with an unknown/unparseable age are never auto-deleted (conservative).
@@ -123,7 +98,7 @@ export function selectDeletableOrphans(
   });
 }
 
-// Circuit breaker against catastrophic mass-deletion. If Cloudinary holds
+// Circuit breaker against catastrophic mass-deletion. If storage holds
 // poster assets but the Supabase reference query came back EMPTY, the query
 // almost certainly failed or is misconfigured (wrong project, renamed
 // table, outage) rather than every poster genuinely being orphaned. In that

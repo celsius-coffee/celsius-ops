@@ -14,8 +14,7 @@ import { popDownloadName, invoiceDownloadName } from "@/lib/inventory/file-namin
  * still resolves to the current file (GitHub-gist pattern).
  *
  * Proxies PDFs so we can force `application/pdf` and a readable
- * Content-Disposition. Images 302 to Cloudinary with `fl_attachment` so they
- * also download with a proper name.
+ * Content-Disposition. Images 302 to storage with a download name.
  */
 export async function GET(
   _req: NextRequest,
@@ -67,14 +66,21 @@ export async function GET(
     return isPopLink ? popDownloadName(invoice, ext) : invoiceDownloadName(invoice, ext);
   }
 
-  // Image fast path: 302 to Cloudinary with fl_attachment so the download
-  // filename is set by Cloudinary itself (no proxy overhead). Cloudinary
+  // Image fast path: 302 so storage sets the download filename itself (no
+  // proxy overhead). Supabase takes ?download=name. Old Cloudinary links use
+  // fl_attachment, and Cloudinary
   // rejects fl_attachment values containing `.` (it interprets them as a
   // file-extension separator), so strip the extension then swap any remaining
   // periods for hyphens — e.g. `RM21.20` → `RM21-20`.
   if (!isRaw && hasImageExt) {
     const raw = buildName("jpg").replace(/\.[^.]+$/, "");
     const attachmentName = raw.replace(/\./g, "-");
+    if (link.url.includes("/storage/v1/object/public/")) {
+      const target = new URL(link.url);
+      const ext = target.pathname.split(".").pop() ?? "jpg";
+      target.searchParams.set("download", `${raw}.${ext}`);
+      return NextResponse.redirect(target, 302);
+    }
     const target = link.url.replace(
       /\/image\/upload\//,
       `/image/upload/fl_attachment:${encodeURIComponent(attachmentName)}/`,

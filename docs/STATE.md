@@ -11,6 +11,19 @@ current month.
 
 ## Verified facts
 
+- 2026-12-25 — **Cloudinary is being replaced by Supabase Storage (owner's
+  request, to drop the subscription).** Uploads now go through
+  `apps/backoffice/src/lib/image-storage.ts`: product photos are stored as
+  `full` + `thumb` under `product-images/catalog/`, posters under
+  `posters/uploads/`, Telegram photos under `invoices/telegram-inbox/`. Sizes
+  are fixed at upload because Supabase bills for on-the-fly resizing. Telegram
+  photos must never be moved to `pop/`: files there are auto-sent to suppliers.
+  146 files were still linked on 24 Dec. **Order matters:** merge and deploy,
+  then `scripts/migrate-cloudinary-to-supabase.ts` `copy` and `switch --commit`
+  on the owner's Mac, then the owner cancels. Until `switch` has run, keep the
+  account. Afterwards, remove the leftover `res.cloudinary.com` handling
+  (CSP, next.config, `cloudinaryThumb`, `grabSafeImageUrl`, `/r`).
+
 - 2026-12-24 — **New cart form published on the existing Flow "Celsius Cart Booking v2".**
   Published in place, so `WHATSAPP_CART_BOOKING_FLOW_ID` is unchanged (that it
   points at v2 is inferred, confirm with `/test`). WhatsApp Manager now allows

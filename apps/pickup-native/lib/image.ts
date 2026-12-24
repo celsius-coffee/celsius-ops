@@ -21,6 +21,8 @@ import { Image, PixelRatio } from "react-native";
  * the original URL unchanged.
  */
 
+const PRODUCT_FULL = /(\/product-images\/catalog\/[^?#]+\/)full\.(jpg|png)/;
+
 type ThumbOptions = {
   /** Square thumbnail: logical pixel size of the edge. */
   size?: number;
@@ -39,6 +41,12 @@ export function cloudinaryThumb(
   opts: ThumbOptions,
 ): string | undefined {
   if (!url) return undefined;
+  // Our own storage keeps two fixed sizes side by side: full (≤1280px) and
+  // thumb (≤480px). See apps/backoffice/src/lib/image-storage.ts.
+  if (PRODUCT_FULL.test(url)) {
+    const px = (opts.size ?? opts.width ?? Infinity) * Math.min(PixelRatio.get(), 3);
+    return px <= 480 ? url.replace(PRODUCT_FULL, "$1thumb.$2") : url;
+  }
   if (!url.includes("res.cloudinary.com")) return url;
   if (!url.includes("/image/upload/")) return url;
 

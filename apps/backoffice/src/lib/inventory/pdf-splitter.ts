@@ -6,6 +6,9 @@ const supabaseKey = process.env.LOYALTY_SUPABASE_SERVICE_ROLE_KEY || "";
 
 const BUCKET = "invoices";
 
+/** Photos sent to the Telegram bot. moveInStorage never renames these. */
+export const TELEGRAM_PHOTO_PREFIX = "telegram-inbox/";
+
 function getSupabase() {
   if (!supabaseUrl || !supabaseKey) throw new Error("Supabase not configured");
   return createClient(supabaseUrl, supabaseKey);
@@ -68,7 +71,8 @@ export async function splitAndUploadPdfPages(
 /**
  * Move a file within the `invoices` bucket. Rewrites the object path (e.g.
  * renaming `pop/pop-1776xxx.pdf` → `pop/2026-04-21_26-0374_BLANCOZ_RM240.pdf`)
- * and returns the new public URL. No-op if the file is hosted outside Supabase.
+ * and returns the new public URL. No-op if the file is hosted outside
+ * Supabase or is a Telegram photo.
  */
 export async function moveInStorage(
   currentUrl: string,
@@ -82,6 +86,7 @@ export async function moveInStorage(
   const match = currentUrl.match(/\/storage\/v1\/object\/public\/invoices\/(.+)$/);
   if (!match) return null;
   const currentPath = decodeURIComponent(match[1]);
+  if (currentPath.startsWith(TELEGRAM_PHOTO_PREFIX)) return null;
   if (currentPath === newPath) {
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(newPath);
     return data.publicUrl;

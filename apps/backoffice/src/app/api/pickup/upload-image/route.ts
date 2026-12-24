@@ -1,29 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { v2 as cloudinary } from "cloudinary";
-import { randomUUID } from "node:crypto";
 import { requireAuth } from "@/lib/auth";
-
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME!,
-  api_key:    process.env.CLOUDINARY_API_KEY!,
-  api_secret: process.env.CLOUDINARY_API_SECRET!,
-});
+import { getSupabaseAdmin } from "@/lib/pickup/supabase";
+import { storePosterImage, storeProductImage } from "@/lib/image-storage";
 
 // Server-side validation. Without these checks anyone could fill our
-// Cloudinary plan with arbitrary uploads.
+// storage with arbitrary uploads.
 const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
 const ALLOWED_MIME = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
-  "image/heic",
-  "image/heif",
 ]);
 
 /**
  * POST /api/pickup/upload-image
  * Accepts multipart/form-data with a "file" field.
- * Uploads to Cloudinary under celsius-coffee/products/{productId}.
+ * Shrinks the image and stores it in Supabase Storage (see lib/image-storage).
  * Auth required; image-only.
  */
 export async function POST(req: NextRequest) {
@@ -51,39 +43,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Posters need a fresh public_id per upload — operators create
-  // multiple posters and we cannot reuse one path across them, or
-  // each new upload silently overwrites the previous one (and old
-  // version URLs serve the latest asset).
-  let publicId: string;
-  if (kind === "poster") {
-    publicId = `celsius-coffee/posters/${randomUUID()}`;
-  } else {
-    // Product images key off productId — repeat uploads for the
-    // same product replace the asset, which is what we want.
-    const safeProductId = productId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100);
-
-    // Sanitize the override too. A caller that specifies their own
-    // public_id can still control the leaf name + an optional sub-path,
-    // but only within celsius-coffee/products/. Without this, an
-    // authenticated user could overwrite ANY asset under our cloud
-    // (e.g. `celsius-coffee/banners/homepage`).
-    const publicIdRaw = formData.get("publicId") as string | null;
-    const safeOverride = publicIdRaw
-      ? `celsius-coffee/products/${publicIdRaw.replace(/[^a-zA-Z0-9_/-]/g, "_").slice(0, 200)}`
-      : null;
-    publicId = safeOverride ?? `celsius-coffee/products/${safeProductId}`;
-  }
-
   const buffer = Buffer.from(await file.arrayBuffer());
-  const base64 = `data:${file.type};base64,${buffer.toString("base64")}`;
+  const supabase = getSupabaseAdmin();
 
-  const result = await cloudinary.uploader.upload(base64, {
-    public_id:    publicId,
-    overwrite:    true,
-    resource_type: "image",
-    transformation: [{ quality: "auto", fetch_format: "auto" }],
-  });
-
-  return NextResponse.json({ url: result.secure_url });
+  try {
+    const url =
+      kind === "poster"
+        ? await storePosterImage(supabase, buffer)
+        : await storeProductImage(supabase, buffer, productId);
+    return NextResponse.json({ url });
+  } catch (err) {
+    console.error("[upload-image]", err);
+    return NextResponse.json({ error: "Could not save this image" }, { status: 500 });
+  }
 }

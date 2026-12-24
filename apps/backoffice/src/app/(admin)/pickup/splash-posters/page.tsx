@@ -423,7 +423,7 @@ export default function SplashPostersPage() {
   const handleUpload = async (file: File, composerState: ComposerState | null = null) => {
     setUploading(true);
     try {
-      // Auto-resize big images on the client before upload — keeps Cloudinary
+      // Auto-resize big images on the client before upload — keeps storage
       // usage reasonable + uploads finish faster on slow connections.
       const resized = await resizeForSplash(file);
       const fd = new FormData();
@@ -468,7 +468,7 @@ export default function SplashPostersPage() {
     }
     // Open the cropper instead of uploading straight away — the
     // operator positions the image inside the placement's window
-    // before we hit Cloudinary.
+    // before we upload.
     setCropSource(file);
   };
 
