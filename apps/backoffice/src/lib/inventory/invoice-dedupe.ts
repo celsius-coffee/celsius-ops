@@ -35,6 +35,12 @@ export function stripReclaimSuffix(normalized: string): string | null {
   return m ? m[1] : null;
 }
 
+/** Payee name reduced to letters, without company-form noise ("Elite Pac Sdn Bhd" → "elitepac"). */
+export function normalizeVendorName(n: string | null | undefined): string {
+  if (!n) return "";
+  return n.toLowerCase().replace(/[^a-z]/g, "").replace(/(sdnbhd|enterprise|trading|plt)/g, "");
+}
+
 export type DuplicateMatch = {
   invoiceId: string;
   invoiceNumber: string;
@@ -49,6 +55,13 @@ export type DedupeInput = {
   invoiceNumber?: string | null;
   amount?: number | null;
   issueDate?: Date | null;
+  /**
+   * Free-text payee for a one-off vendor with no Supplier record. Used only
+   * when supplierId is missing, so an ad-hoc bill is still compared against
+   * bills for the same name (Elite Pac IV-00395 was paid twice in Dec 2026:
+   * once keyed as an ad-hoc request, once under the Elite Pac supplier).
+   */
+  vendorName?: string | null;
   /** When editing, ignore the row being edited. */
   excludeInvoiceId?: string | null;
 };
@@ -60,7 +73,9 @@ export type DedupeInput = {
  */
 export async function findDuplicateInvoice(input: DedupeInput): Promise<DuplicateMatch | null> {
   const supplierId = input.supplierId ?? null;
-  if (!supplierId) return null; // ad-hoc rows without a supplier can't be compared
+  const vendorKey = normalizeVendorName(input.vendorName);
+  // Nothing to compare on: no supplier and no usable payee name.
+  if (!supplierId && vendorKey.length < 4) return null;
 
   const norm = normalizeInvoiceNumber(input.invoiceNumber);
   const stem = stripReclaimSuffix(norm);
@@ -76,7 +91,19 @@ export async function findDuplicateInvoice(input: DedupeInput): Promise<Duplicat
            lower(regexp_replace(i."invoiceNumber", '[^A-Za-z0-9]', '', 'g')) AS norm
     FROM "Invoice" i
     LEFT JOIN "Order" o ON o.id = i."orderId"
-    WHERE COALESCE(i."supplierId", o."supplierId") = ${supplierId}
+    LEFT JOIN "Supplier" s ON s.id = COALESCE(i."supplierId", o."supplierId")
+    WHERE (
+      (${supplierId ?? ""} <> '' AND COALESCE(i."supplierId", o."supplierId") = ${supplierId ?? ""})
+      -- An ad-hoc bill keyed earlier under this supplier's name, with no supplier link.
+      OR (${supplierId ?? ""} <> '' AND COALESCE(i."supplierId", o."supplierId") IS NULL
+          AND regexp_replace(regexp_replace(lower(COALESCE(i."vendorName", '')), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g')
+            = (SELECT regexp_replace(regexp_replace(lower(sp.name), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g')
+               FROM "Supplier" sp WHERE sp.id = ${supplierId ?? ""}))
+      OR (${supplierId ?? ""} = '' AND ${vendorKey} <> '' AND (
+        regexp_replace(regexp_replace(lower(COALESCE(s.name, '')), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g') = ${vendorKey}
+        OR regexp_replace(regexp_replace(lower(COALESCE(i."vendorName", '')), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g') = ${vendorKey}
+      ))
+    )
       AND (${input.excludeInvoiceId ?? ""} = '' OR i.id <> ${input.excludeInvoiceId ?? ""})
       AND (
         (${norm} <> '' AND lower(regexp_replace(i."invoiceNumber", '[^A-Za-z0-9]', '', 'g')) = ${norm})
