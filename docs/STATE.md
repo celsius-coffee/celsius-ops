@@ -11,6 +11,18 @@ current month.
 
 ## Verified facts
 
+- 2026-12-25 — **Repeat bank-debit detector + ad-hoc bill dedupe (PR #1339, draft, not merged).**
+  `lib/finance/repeat-debits.ts` pairs bank debits by payee words + amount
+  within 45 days. Replayed read-only on 2026 data (4,410 debits): catches 24
+  of 26 known doubles, finds 10 more open (RM4.2k), and about 28 of 85 flags
+  are normal payments (renovation, ad top-ups, monthly fees). Lessons: the
+  second transfer is often linked to the wrong invoice, so a shared invoice
+  number in both narrations overrides links; Maybank narrations carry account
+  numbers, week labels and bin/binti that fake a match; outlet names must be
+  stop words. `invoice-dedupe` had `ORDER BY i."issueDate"` outside its CTE,
+  which threw on every check (fixed on the branch). Payments = human in the
+  loop. Resume: owner's go to merge; optionally narrow the payee to the name
+  part of the narration (a coffee-machine pair matches on "machine").
 - 2026-12-24 — **New cart form published on the existing Flow "Celsius Cart Booking v2".**
   Published in place, so `WHATSAPP_CART_BOOKING_FLOW_ID` is unchanged (that it
   points at v2 is inferred, confirm with `/test`). WhatsApp Manager now allows
