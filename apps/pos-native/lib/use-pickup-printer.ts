@@ -53,8 +53,6 @@ type PickupOrderRow = {
   table_number: string | null;
   pickup_at: string | null;
   notes: string | null;
-  customer_name: string | null;
-  customer_phone: string | null;
   created_at: string;
   kitchen_docket_printed_at: string | null;
   // Totals needed for the customer receipt slip. All sen-based.
@@ -63,7 +61,6 @@ type PickupOrderRow = {
   discount_amount: number | null;
   total: number | null;
   payment_method: string | null;
-  loyalty_phone: string | null;
 };
 
 type PickupOrderItemRow = {
@@ -152,7 +149,7 @@ export function usePickupPrinter(
         const { data: order } = await supabase
           .from("orders")
           .select(
-            "id, order_number, store_id, status, order_type, table_number, pickup_at, notes, customer_name, customer_phone, created_at, kitchen_docket_printed_at, subtotal, sst_amount, discount_amount, total, payment_method, loyalty_phone",
+            "id, order_number, store_id, status, order_type, table_number, pickup_at, notes, created_at, kitchen_docket_printed_at, subtotal, sst_amount, discount_amount, total, payment_method",
           )
           .eq("id", orderId)
           .maybeSingle();

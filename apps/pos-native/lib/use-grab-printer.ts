@@ -41,8 +41,6 @@ type GrabPosOrderRow = {
   order_type: string | null;
   table_number: string | null;
   notes: string | null;
-  customer_name: string | null;
-  customer_phone: string | null;
   created_at: string;
   kitchen_docket_printed_at: string | null;
   // Totals — needed for the customer receipt (printReceipt80mm). All
@@ -104,7 +102,7 @@ export function useGrabPrinter(
         const { data: order } = await supabase
           .from("pos_orders")
           .select(
-            "id, order_number, outlet_id, source, status, order_type, table_number, notes, customer_name, customer_phone, created_at, kitchen_docket_printed_at, subtotal, sst_amount, discount_amount, total",
+            "id, order_number, outlet_id, source, status, order_type, table_number, notes, created_at, kitchen_docket_printed_at, subtotal, sst_amount, discount_amount, total",
           )
           .eq("id", orderId)
           .maybeSingle();
