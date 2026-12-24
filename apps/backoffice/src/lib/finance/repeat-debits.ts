@@ -21,6 +21,8 @@ const DAY = 86_400_000;
 export const REPEAT_WINDOW_DAYS = 45;
 /** Below this a repeat is noise (parking, small top-ups). */
 export const REPEAT_MIN_AMOUNT = 20;
+/** A refund this long after the second payment still counts as settling it. */
+export const REFUND_WINDOW_DAYS = 60;
 
 export type DebitLine = {
   id: string;
@@ -30,7 +32,11 @@ export type DebitLine = {
   reference?: string | null;
   account?: string | null;
   apInvoiceId?: string | null;
+  /** Number of the invoice the line is linked to, when linked. */
+  apInvoiceNumber?: string | null;
 };
+
+export type CreditLine = { id: string; txnDate: Date; amount: number; description: string };
 
 export type RepeatDebit = {
   first: { id: string; date: string; account: string | null; desc: string; apInvoiceId: string | null };
@@ -41,15 +47,22 @@ export type RepeatDebit = {
   /** high = same day (almost always a double send); review = later repeat. */
   severity: "high" | "review";
   reason: string;
+  /** A credit of the same amount from the same payee came back afterwards. */
+  refunded: { date: string; id: string } | null;
 };
 
-// Words in Maybank narrations that say nothing about who was paid.
+// Words in Maybank narrations that say nothing about who was paid — including
+// our own outlet names, which appear on every transfer an outlet sends and
+// made any two same-amount payments from one outlet look like the same payee.
 const STOP = new Set([
   "ibg", "duitnow", "transfer", "trf", "fund", "funds", "payment", "pymt", "pay", "paid",
   "inv", "invoice", "bill", "ref", "sdn", "bhd", "enterprise", "ent", "trading", "plt",
-  "the", "and", "for", "from", "celsius", "coffee", "maybank", "m2u", "instant", "giro",
+  "the", "and", "for", "from", "celsius", "coffee", "celsiuscoffee", "maybank", "m2u", "instant", "giro",
   "interbank", "online", "mbb", "cimb", "public", "rhb", "hong", "leong", "bank", "berhad",
   "malaysia", "claim", "debit", "credit", "acct", "account", "jompay", "qr",
+  "putrajaya", "conezion", "tamarind", "square", "shah", "alam", "nilai", "ioi", "city", "mall", "hq",
+  "sal", "salary", "gaji", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept",
+  "oct", "nov", "dec", "outlet", "cafe", "kopi", "staff", "ptj", "tsq", "sha",
 ]);
 
 /** Payee tokens from a bank narration: letters only, ≥3 chars, no stop words. */
@@ -73,12 +86,46 @@ export function samePayee(a: string[], b: string[]): boolean {
   return shared.length >= 2 || shared.some((t) => t.length >= 5);
 }
 
+/**
+ * Invoice-like references quoted in a narration: digit runs of 4+ (leading
+ * zeros dropped), skipping things that look like dates or years.
+ */
+export function narrationRefs(desc: string | null | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const m of (desc ?? "").matchAll(/\d{4,}/g)) {
+    const r = m[0].replace(/^0+/, "");
+    if (r.length < 4) continue;
+    if (/^20\d{2}$/.test(r)) continue; // a year
+    if (/^(20)?\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(r)) continue; // yyyymmdd / yymmdd
+    out.add(r);
+  }
+  return out;
+}
+
+const isPlaceholder = (n: string | null | undefined) => !!n && /^grni/i.test(n.trim());
+const invKey = (n: string | null | undefined) =>
+  (n ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^([a-z0-9]*\d)[a-z]$/, "$1");
+
+/**
+ * Two linked invoices are really ONE bill when either is a GRNI placeholder
+ * or their numbers differ only by punctuation / a re-claim letter. The audit
+ * missed 9 same-day doubles because the second transfer was linked to such a
+ * copy and looked like a different invoice.
+ */
+export function sameBill(a: DebitLine, b: DebitLine): boolean {
+  if (!a.apInvoiceId || !b.apInvoiceId) return true;
+  if (a.apInvoiceId === b.apInvoiceId) return true;
+  if (isPlaceholder(a.apInvoiceNumber) || isPlaceholder(b.apInvoiceNumber)) return true;
+  const ka = invKey(a.apInvoiceNumber), kb = invKey(b.apInvoiceNumber);
+  return ka !== "" && ka === kb;
+}
+
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 const cents = (n: number) => Math.round(n * 100);
 
 export function findRepeatDebits(
   lines: DebitLine[],
-  opts: { windowDays?: number; minAmount?: number } = {},
+  opts: { windowDays?: number; minAmount?: number; credits?: CreditLine[] } = {},
 ): RepeatDebit[] {
   const windowMs = (opts.windowDays ?? REPEAT_WINDOW_DAYS) * DAY;
   const minAmount = opts.minAmount ?? REPEAT_MIN_AMOUNT;
@@ -89,35 +136,67 @@ export function findRepeatDebits(
     const k = cents(l.amount);
     (byAmount.get(k) ?? byAmount.set(k, []).get(k)!).push(l);
   }
+  const creditsByAmount = new Map<number, CreditLine[]>();
+  for (const c of opts.credits ?? []) {
+    const k = cents(c.amount);
+    (creditsByAmount.get(k) ?? creditsByAmount.set(k, []).get(k)!).push(c);
+  }
+  const usedCredits = new Set<string>();
 
   const out: RepeatDebit[] = [];
   const paired = new Set<string>();
-  for (const group of byAmount.values()) {
+  for (const [amountKey, group] of byAmount) {
     if (group.length < 2) continue;
     group.sort((a, b) => a.txnDate.getTime() - b.txnDate.getTime() || a.id.localeCompare(b.id));
     const toks = group.map((l) => payeeTokens(l.description));
+    const refs = group.map((l) => narrationRefs(l.description));
+
+    // Standing orders: the same payee paid this amount on 3+ different days
+    // (rent, weekly bread). Only a same-day repeat is suspicious there.
+    const recurring = new Set<number>();
+    for (let i = 0; i < group.length; i++) {
+      const days = new Set([ymd(group[i].txnDate)]);
+      for (let j = 0; j < group.length; j++) if (j !== i && samePayee(toks[i], toks[j])) days.add(ymd(group[j].txnDate));
+      if (days.size >= 3) recurring.add(i);
+    }
+
     for (let j = 1; j < group.length; j++) {
       const second = group[j];
       if (paired.has(second.id)) continue;
-      // Nearest earlier unpaired twin, so A,A,A pairs as (1,2) then (2,3)-style chains don't double count.
       for (let i = j - 1; i >= 0; i--) {
         const first = group[i];
         const gap = second.txnDate.getTime() - first.txnDate.getTime();
         if (gap > windowMs) break;
-        if (paired.has(first.id) && paired.has(second.id)) continue;
+        if (paired.has(first.id)) continue;
         if (!samePayee(toks[i], toks[j])) continue;
-        // Two different invoices of the same amount = a standing order, not a repeat.
-        if (first.apInvoiceId && second.apInvoiceId && first.apInvoiceId !== second.apInvoiceId) continue;
+        const sameDay = ymd(first.txnDate) === ymd(second.txnDate);
+        if (!sameDay && (recurring.has(i) || recurring.has(j))) continue;
+        // Each narration quotes its own, different invoice → two bills.
+        if (refs[i].size > 0 && refs[j].size > 0 && ![...refs[i]].some((r) => refs[j].has(r))) continue;
+        // Linked to two genuinely different invoices → two bills.
+        if (!sameBill(first, second)) continue;
         // Same bank reference = the same line imported twice, not two payments.
         if (first.reference && second.reference && first.reference === second.reference) continue;
+
         const daysApart = Math.round(gap / DAY);
-        const sameDay = ymd(first.txnDate) === ymd(second.txnDate);
         const twoAccounts = !!first.account && !!second.account && first.account !== second.account;
+        // Was it paid back? A credit of the same amount from the same payee after the second debit.
+        let refunded: RepeatDebit["refunded"] = null;
+        for (const c of creditsByAmount.get(amountKey) ?? []) {
+          if (usedCredits.has(c.id)) continue;
+          const dt = c.txnDate.getTime() - second.txnDate.getTime();
+          if (dt < 0 || dt > REFUND_WINDOW_DAYS * DAY) continue;
+          if (!samePayee(payeeTokens(c.description), toks[j])) continue;
+          refunded = { date: ymd(c.txnDate), id: c.id };
+          usedCredits.add(c.id);
+          break;
+        }
         const why = [
           sameDay ? "same day" : `${daysApart} day${daysApart === 1 ? "" : "s"} apart`,
           twoAccounts ? "from two accounts" : null,
-          first.apInvoiceId && first.apInvoiceId === second.apInvoiceId ? "both linked to the same invoice" : null,
-          first.apInvoiceId && !second.apInvoiceId ? "first is linked to an invoice, second to nothing" : null,
+          first.apInvoiceId && second.apInvoiceId ? "both linked to the same bill" : null,
+          first.apInvoiceId && !second.apInvoiceId ? "first is linked to a bill, second to nothing" : null,
+          refunded ? `refunded ${refunded.date}` : null,
         ].filter(Boolean).join(", ");
         const side = (l: DebitLine) => ({
           id: l.id, date: ymd(l.txnDate), account: l.account ?? null,
@@ -127,7 +206,7 @@ export function findRepeatDebits(
           first: side(first), second: side(second),
           amount: Math.round(second.amount * 100) / 100,
           payeeKey: toks[j].slice(0, 3).join(" "),
-          daysApart, severity: sameDay ? "high" : "review", reason: why,
+          daysApart, severity: sameDay ? "high" : "review", reason: why, refunded,
         });
         paired.add(first.id);
         paired.add(second.id);
@@ -139,7 +218,8 @@ export function findRepeatDebits(
 }
 
 /** Plain-text Telegram digest (HTML parse mode, like the other finance agents). */
-export function formatRepeatDebitAlert(rows: RepeatDebit[]): string {
+export function formatRepeatDebitAlert(all: RepeatDebit[]): string {
+  const rows = all.filter((r) => !r.refunded);
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const total = rows.reduce((s, r) => s + r.amount, 0);
   const lines = [

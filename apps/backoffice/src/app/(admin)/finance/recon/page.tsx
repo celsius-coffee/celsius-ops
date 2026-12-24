@@ -1212,7 +1212,7 @@ function RepeatDebitTable({ rows }: { rows: RepeatDebit[] }) {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={`${r.first.id}-${r.second.id}`} className="border-b border-line align-top">
+            <tr key={`${r.first.id}-${r.second.id}`} className={`border-b border-line align-top ${r.refunded ? "opacity-50" : ""}`}>
               <td className={`px-4 py-2 font-mono ${r.severity === "high" ? "text-danger-text" : "text-warn-text"}`}>{fmtRM(r.amount)}</td>
               <td className="px-4 py-2"><div>{r.first.date}{r.first.account ? ` · ${r.first.account}` : ""}</div><div className="text-[11px] text-text-3">{r.first.desc}</div></td>
               <td className="px-4 py-2"><div>{r.second.date}{r.second.account ? ` · ${r.second.account}` : ""}</div><div className="text-[11px] text-text-3">{r.second.desc}</div></td>

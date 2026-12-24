@@ -16,6 +16,9 @@ import { prisma } from "@/lib/prisma";
 
 export const DUPLICATE_WINDOW_DAYS = 14;
 
+/** Supplier.supplierCode of the shared "Ad-hoc Purchase" record. */
+export const ADHOC_SUPPLIER_CODE = "ADHOC";
+
 /** Matches that refuse the write; everything else is advisory (flag only). */
 export const BLOCKING_REASONS = new Set(["same_number", "suffix_variant"]);
 
@@ -72,13 +75,20 @@ export type DedupeInput = {
  * supplier, because historical rows only carry one of the two.
  */
 export async function findDuplicateInvoice(input: DedupeInput): Promise<DuplicateMatch | null> {
-  const supplierId = input.supplierId ?? null;
+  let supplierId = input.supplierId ?? null;
+  // The shared "Ad-hoc Purchase" supplier (code ADHOC) says nothing about who
+  // was paid — comparing on it would match every ad-hoc bill. Treat it as no
+  // supplier and fall back to the payee name / invoice number.
+  if (supplierId) {
+    const sup = await prisma.supplier.findUnique({ where: { id: supplierId }, select: { supplierCode: true } });
+    if (sup?.supplierCode === ADHOC_SUPPLIER_CODE) supplierId = null;
+  }
   const vendorKey = normalizeVendorName(input.vendorName);
-  // Nothing to compare on: no supplier and no usable payee name.
-  if (!supplierId && vendorKey.length < 4) return null;
 
   const norm = normalizeInvoiceNumber(input.invoiceNumber);
   const stem = stripReclaimSuffix(norm);
+  // Nothing to compare on: no real supplier, no usable payee name, no number.
+  if (!supplierId && vendorKey.length < 4 && !norm) return null;
   const amount = input.amount != null && Number.isFinite(input.amount) ? Number(input.amount) : null;
   const around = input.issueDate ?? new Date();
   const from = new Date(around.getTime() - DUPLICATE_WINDOW_DAYS * 86_400_000);
@@ -87,32 +97,42 @@ export async function findDuplicateInvoice(input: DedupeInput): Promise<Duplicat
   const rows = await prisma.$queryRaw<
     Array<{ id: string; invoiceNumber: string; status: string; amount: number; issueDate: Date; norm: string }>
   >`
-    SELECT i.id, i."invoiceNumber", i.status::text AS status, i.amount::float AS amount, i."issueDate",
-           lower(regexp_replace(i."invoiceNumber", '[^A-Za-z0-9]', '', 'g')) AS norm
-    FROM "Invoice" i
-    LEFT JOIN "Order" o ON o.id = i."orderId"
-    LEFT JOIN "Supplier" s ON s.id = COALESCE(i."supplierId", o."supplierId")
-    WHERE (
-      (${supplierId ?? ""} <> '' AND COALESCE(i."supplierId", o."supplierId") = ${supplierId ?? ""})
-      -- An ad-hoc bill keyed earlier under this supplier's name, with no supplier link.
-      OR (${supplierId ?? ""} <> '' AND COALESCE(i."supplierId", o."supplierId") IS NULL
-          AND regexp_replace(regexp_replace(lower(COALESCE(i."vendorName", '')), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g')
-            = (SELECT regexp_replace(regexp_replace(lower(sp.name), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g')
-               FROM "Supplier" sp WHERE sp.id = ${supplierId ?? ""}))
-      OR (${supplierId ?? ""} = '' AND ${vendorKey} <> '' AND (
-        regexp_replace(regexp_replace(lower(COALESCE(s.name, '')), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g') = ${vendorKey}
-        OR regexp_replace(regexp_replace(lower(COALESCE(i."vendorName", '')), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g') = ${vendorKey}
-      ))
+    WITH cand AS (
+      SELECT i.id, i."invoiceNumber", i.status::text AS status, i.amount, i."issueDate",
+             lower(regexp_replace(i."invoiceNumber", '[^A-Za-z0-9]', '', 'g')) AS norm,
+             COALESCE(i."supplierId", o."supplierId") AS sid,
+             (COALESCE(i."supplierId", o."supplierId") IS NULL OR s."supplierCode" = ${ADHOC_SUPPLIER_CODE}) AS adhoc,
+             regexp_replace(regexp_replace(lower(COALESCE(s.name, '')), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g') AS sname,
+             regexp_replace(regexp_replace(lower(COALESCE(i."vendorName", '')), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g') AS vname
+      FROM "Invoice" i
+      LEFT JOIN "Order" o ON o.id = i."orderId"
+      LEFT JOIN "Supplier" s ON s.id = COALESCE(i."supplierId", o."supplierId")
+      WHERE (${input.excludeInvoiceId ?? ""} = '' OR i.id <> ${input.excludeInvoiceId ?? ""})
+    ),
+    m AS (
+      SELECT c.*,
+        ((${norm} <> '' AND c.norm = ${norm})
+          OR (${stem ?? ""} <> '' AND c.norm = ${stem ?? ""})
+          OR (${norm} <> '' AND regexp_replace(c.norm, '([0-9])[a-z]$', '\\1') = ${norm})) AS num_hit,
+        (${amount ?? -1}::numeric > 0 AND abs(c.amount - ${amount ?? -1}::numeric) < 0.01) AS amt_hit
+      FROM cand c
     )
-      AND (${input.excludeInvoiceId ?? ""} = '' OR i.id <> ${input.excludeInvoiceId ?? ""})
-      AND (
-        (${norm} <> '' AND lower(regexp_replace(i."invoiceNumber", '[^A-Za-z0-9]', '', 'g')) = ${norm})
-        OR (${stem ?? ""} <> '' AND lower(regexp_replace(i."invoiceNumber", '[^A-Za-z0-9]', '', 'g')) = ${stem ?? ""})
-        OR (${norm} <> '' AND regexp_replace(lower(regexp_replace(i."invoiceNumber", '[^A-Za-z0-9]', '', 'g')), '([0-9])[a-z]$', '\\1') = ${norm})
-        OR (${amount ?? -1}::numeric > 0
-            AND abs(i.amount - ${amount ?? -1}::numeric) < 0.01
-            AND i."issueDate" BETWEEN ${from} AND ${to})
-      )
+    SELECT id, "invoiceNumber", status, amount::float AS amount, "issueDate", norm
+    FROM m
+    WHERE (
+      -- same real supplier
+      (${supplierId ?? ""} <> '' AND sid = ${supplierId ?? ""})
+      -- an ad-hoc copy of this supplier's bill: same payee name, or same number and amount
+      OR (${supplierId ?? ""} <> '' AND adhoc AND (
+            (vname <> '' AND vname = (SELECT regexp_replace(regexp_replace(lower(sp.name), '[^a-z]', '', 'g'), '(sdnbhd|enterprise|trading|plt)', '', 'g')
+                                      FROM "Supplier" sp WHERE sp.id = ${supplierId ?? ""}))
+            OR (num_hit AND amt_hit)))
+      -- this is an ad-hoc bill: any bill for the same payee name, or with the same number and amount
+      OR (${supplierId ?? ""} = '' AND (
+            (${vendorKey} <> '' AND (sname = ${vendorKey} OR vname = ${vendorKey}))
+            OR (num_hit AND amt_hit)))
+    )
+      AND (num_hit OR (amt_hit AND "issueDate" BETWEEN ${from} AND ${to}))
     ORDER BY i."issueDate" DESC
     LIMIT 5`;
 

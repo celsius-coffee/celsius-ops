@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findRepeatDebits, payeeTokens, samePayee, type DebitLine } from "./repeat-debits";
+import { findRepeatDebits, payeeTokens, samePayee, narrationRefs, type DebitLine } from "./repeat-debits";
 
 const d = (s: string) => new Date(`${s}T10:00:00+08:00`);
 const line = (p: Partial<DebitLine> & { id: string; txnDate: Date; amount: number; description: string }): DebitLine => ({
@@ -56,6 +56,62 @@ describe("repeat-debits", () => {
       line({ id: "i", txnDate: d("2026-03-30"), amount: 700, description: "ELITE PAC" }),
     ]);
     expect(out).toHaveLength(0);
+  });
+
+  it("catches a same-day double whose second transfer is linked to a GRNI copy or a re-keyed number", () => {
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-07-14"), amount: 768, description: "KL FRIED CHICKEN", account: "4384", apInvoiceId: "i1", apInvoiceNumber: "00653452" }),
+      line({ id: "b", txnDate: d("2026-07-14"), amount: 768, description: "KL FRIED CHICKEN", account: "4384", apInvoiceId: "i2", apInvoiceNumber: "GRNI-CC002-1234" }),
+      line({ id: "c", txnDate: d("2026-09-03"), amount: 424.8, description: "MILK N MOKA", apInvoiceId: "i3", apInvoiceNumber: "IVCT-00013371" }),
+      line({ id: "e", txnDate: d("2026-09-03"), amount: 424.8, description: "MILK N MOKA", apInvoiceId: "i4", apInvoiceNumber: "IVCT-00013371A" }),
+    ]);
+    expect(out).toHaveLength(2);
+  });
+
+  it("stays silent when each narration quotes a different invoice (weekly bills)", () => {
+    expect(narrationRefs("TMM RESOURCES 1-13058")).toEqual(new Set(["13058"]));
+    expect(narrationRefs("SAL 20260831")).toEqual(new Set());
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-10-01"), amount: 817.8, description: "TMM RESOURCES 1-13058" }),
+      line({ id: "b", txnDate: d("2026-10-08"), amount: 817.8, description: "TMM RESOURCES 1-13091" }),
+    ]);
+    expect(out).toHaveLength(0);
+  });
+
+  it("doesn't treat two staff paid from the same outlet as one payee", () => {
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-09-01"), amount: 2025.63, description: "SAL AUG26 PUTRAJAYA AHMAD" }),
+      line({ id: "b", txnDate: d("2026-09-01"), amount: 2025.63, description: "SAL AUG26 PUTRAJAYA SITI" }),
+    ]);
+    expect(out).toHaveLength(0);
+  });
+
+  it("skips standing orders paid on 3+ days, but still flags a same-day double among them", () => {
+    const rent = (id: string, day: string) => line({ id, txnDate: d(day), amount: 10293.66, description: "TUJUAN GEMILANG RENT" });
+    const out = findRepeatDebits([rent("a", "2026-01-05"), rent("b", "2026-02-05"), rent("c", "2026-03-05"), rent("e", "2026-03-05")]);
+    expect(out).toHaveLength(1);
+    expect(out[0].severity).toBe("high");
+  });
+
+  it("marks a repeat refunded when the same amount comes back from the payee", () => {
+    const out = findRepeatDebits(
+      [
+        line({ id: "a", txnDate: d("2026-05-12"), amount: 806, description: "COUNTRY BREAD BAKER" }),
+        line({ id: "b", txnDate: d("2026-05-12"), amount: 806, description: "COUNTRY BREAD BAKER" }),
+      ],
+      { credits: [{ id: "cr", txnDate: d("2026-06-08"), amount: 806, description: "COUNTRY BREAD BAKER REFUND OVERPAYMENT" }] },
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0].refunded?.date).toBe("2026-06-08");
+  });
+
+  it("pairs each line at most once", () => {
+    const out = findRepeatDebits([
+      line({ id: "a", txnDate: d("2026-06-08"), amount: 316.9, description: "BGS TRADING KIV260416480" }),
+      line({ id: "b", txnDate: d("2026-06-08"), amount: 316.9, description: "BGS TRADING KIV260416480" }),
+      line({ id: "c", txnDate: d("2026-06-09"), amount: 316.9, description: "BGS TRADING KIV260416480" }),
+    ]);
+    expect(out).toHaveLength(1);
   });
 
   it("pairs three identical transfers once each, not three times", () => {

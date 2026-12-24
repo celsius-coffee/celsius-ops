@@ -52,8 +52,9 @@ export async function GET(req: NextRequest) {
       auto: result.auto.length,
       review: result.review.length,
       doublePayments: result.doublePayments.length,
-      repeatDebits: repeatDebits.length,
-      repeatDebitValue: Math.round(repeatDebits.reduce((s, r) => s + r.amount, 0)),
+      // Already refunded pairs stay listed (greyed) but aren't counted as open.
+      repeatDebits: repeatDebits.filter((r) => !r.refunded).length,
+      repeatDebitValue: Math.round(repeatDebits.filter((r) => !r.refunded).reduce((s, r) => s + r.amount, 0)),
       split: result.split.length,
       splitPartial: result.split.filter((m) => !m.settles).length,
       unmatchedInvoices: result.unmatchedInvoices.length,
