@@ -11,6 +11,20 @@ current month.
 
 ## Verified facts
 
+- 2026-12-25 — **Apple/Google Pay on the web checkout broke at Putrajaya and
+  Tamarind when Stripe Connect went live (#1311, 21 Dec 01:03 MYT).** Web wallet
+  orders paid: Putrajaya 155/177 before, 11/52 after; Tamarind 16/23, then 0/7;
+  Shah Alam (platform account) unchanged. Stripe needs the web domain registered
+  on the account RUNNING the charge, and nothing registered it on the connected
+  accounts. That is inferred from code, Stripe docs and order records, not read
+  in Stripe. Fix (PR open): `/api/cron/stripe-wallet-domains` registers the
+  domain on every account in use and raises a Sentry issue when a wallet is
+  inactive or an outlet's wallet orders mostly go unpaid. Same PR: changing method after
+  "Place order" left the old card form open; it now pays the same order and
+  closes the old PaymentIntent first (cancel reason `abandoned`, which the
+  webhook ignores). Resume: after deploy, check the cron response shows no
+  `problem` for each account, then test Apple Pay on an iPhone at Putrajaya.
+
 - 2026-12-25 — **Cart agent: owner's first full test chat on the live number (24 Dec).**
   The published form works on a phone and returns venue and drinks, so
   `WHATSAPP_CART_BOOKING_FLOW_ID` does point at "Celsius Cart Booking v2". The

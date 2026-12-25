@@ -164,7 +164,12 @@ export function CheckoutView() {
   const [method, setMethod] = useState("card");
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [stripeContext, setStripeContext] = useState<{ orderId: string; clientSecret: string; stripeAccountId?: string | null } | null>(null);
+  // The open Stripe payment, tied to the method it was opened for. It is only
+  // shown (and payable) while that method is selected.
+  const [stripeContext, setStripeContext] = useState<{ orderId: string; clientSecret: string; stripeAccountId?: string | null; method: string } | null>(null);
+  // Set once this page has created an order: changing method pays the SAME order
+  // (closing `intentId` first) instead of leaving it behind and making another.
+  const [openOrder, setOpenOrder] = useState<{ orderId: string; intentId: string | null } | null>(null);
   const [confirmFn, setConfirmFn] = useState<(() => Promise<{ error?: { message?: string } }>) | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [tier, setTier] = useState<Tier | null>(null);
@@ -175,16 +180,26 @@ export function CheckoutView() {
   // instead of silently letting them re-submit (set by the reconcile effect).
   const [resumeOrderId, setResumeOrderId] = useState<string | null>(null);
 
+  const activeStripe = stripeContext?.method === method ? stripeContext : null;
+
+  const chooseMethod = (id: string) => {
+    // Not while a payment is being confirmed or opened.
+    if (id === method || confirming || placing) return;
+    setConfirmFn(null); // belongs to the form that is about to unmount
+    setError(null);
+    setMethod(id);
+  };
+
   // Bring the inline payment sheet into view once it renders — the wallet/card
   // form appears below the fold after "Place order", so without this it can
   // look like nothing happened (the "press pay, nothing" confusion).
   useEffect(() => {
-    if (!stripeContext) return;
+    if (!activeStripe) return;
     const t = setTimeout(() => {
       document.getElementById("stripe-pay-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 80);
     return () => clearTimeout(t);
-  }, [stripeContext]);
+  }, [activeStripe]);
 
   useEffect(() => {
     const s = readState() ?? {};
@@ -408,7 +423,75 @@ export function CheckoutView() {
     );
   }
 
+  const showStripeForm = (d: { orderId: string; clientSecret: string; stripeAccountId?: string | null }) => {
+    setConfirmFn(null);
+    setOpenOrder({ orderId: d.orderId, intentId: d.clientSecret.split("_secret_")[0] });
+    setStripeContext({
+      orderId: d.orderId,
+      clientSecret: d.clientSecret,
+      stripeAccountId: d.stripeAccountId ?? null,
+      method,
+    });
+    setPlacing(false);
+  };
+
+  // The customer changed method after the order was created. Same order, new way
+  // to pay; the server closes the previous Stripe payment first, so only one can
+  // ever be charged.
+  const switchPayment = async (
+    open: { orderId: string; intentId: string | null },
+    provider: GatewayMethodRow["provider"],
+  ) => {
+    setError(null);
+    setPlacing(true);
+    try {
+      const res = await fetch(
+        provider === "stripe" ? "/api/checkout/create-payment-intent" : "/api/payments/create",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: open.orderId,
+            paymentMethod: method,
+            supersedesPaymentIntentId: open.intentId,
+          }),
+        },
+      );
+      const data = await res.json();
+      if (res.status === 409 && data.alreadyPaid) {
+        // The earlier payment went through after all. Make sure it is recorded,
+        // then show the order (which clears the cart once it reads as paid).
+        if (open.intentId) {
+          await fetch(`/api/orders/${open.orderId}/confirm-stripe`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ paymentIntentId: open.intentId }),
+          }).catch(() => { /* the webhook is the backstop */ });
+        }
+        window.location.href = `/order/${open.orderId}?payment=done`;
+        return;
+      }
+      if (!res.ok) throw new Error(data.error ?? "Failed to start payment");
+      if (data.paymentUrl) {
+        window.location.href = data.paymentUrl;
+        return;
+      }
+      if (data.clientSecret) {
+        showStripeForm({ orderId: open.orderId, clientSecret: data.clientSecret, stripeAccountId: data.stripeAccountId });
+        return;
+      }
+      throw new Error("Unknown payment response");
+    } catch (err) {
+      // The old form may already be closed on Stripe's side; never show it again.
+      setStripeContext(null);
+      setError(err instanceof Error ? err.message : String(err));
+      setPlacing(false);
+    }
+  };
+
   const placeOrder = async () => {
+    const provider = gateway?.methods.find((m) => m.method_id === method)?.provider;
+    if (openOrder && provider) return switchPayment(openOrder, provider);
     setError(null);
     setPlacing(true);
     try {
@@ -472,12 +555,7 @@ export function CheckoutView() {
         // /api/orders/[id]/confirm-stripe on success then redirects to the
         // order page (where the cart is cleared). Reset `placing` so the UI
         // isn't stuck on "Placing order…" behind the payment sheet.
-        setPlacing(false);
-        setStripeContext({
-          orderId: data.orderId,
-          clientSecret: data.clientSecret,
-          stripeAccountId: data.stripeAccountId ?? null,
-        });
+        showStripeForm(data);
         return;
       }
       if (data.freeOrder) {
@@ -600,7 +678,7 @@ export function CheckoutView() {
             <MethodRow
               selected={method === "card"}
               onClick={() => {
-                setMethod("card");
+                chooseMethod("card");
                 setEwalletExpanded(false);
               }}
               title="Credit / Debit Card"
@@ -612,7 +690,7 @@ export function CheckoutView() {
             <MethodRow
               selected={method === "apple_pay"}
               onClick={() => {
-                setMethod("apple_pay");
+                chooseMethod("apple_pay");
                 setEwalletExpanded(false);
               }}
               title="Apple Pay"
@@ -625,7 +703,7 @@ export function CheckoutView() {
             <MethodRow
               selected={method === "google_pay"}
               onClick={() => {
-                setMethod("google_pay");
+                chooseMethod("google_pay");
                 setEwalletExpanded(false);
               }}
               title="Google Pay"
@@ -660,7 +738,7 @@ export function CheckoutView() {
                         key={w.id}
                         type="button"
                         onClick={() => {
-                          setMethod(w.id);
+                          chooseMethod(w.id);
                           setEwalletExpanded(false);
                         }}
                         className="w-full flex items-center text-left active:opacity-80"
@@ -694,7 +772,7 @@ export function CheckoutView() {
             <MethodRow
               selected={method === "fpx"}
               onClick={() => {
-                setMethod("fpx");
+                chooseMethod("fpx");
                 setEwalletExpanded(false);
               }}
               title="Online Banking"
@@ -793,14 +871,15 @@ export function CheckoutView() {
         </div>
       </section>
 
-      {stripeContext ? (
+      {activeStripe ? (
         <section id="stripe-pay-section" className="mt-4 px-4">
           <h2 className="font-peachi font-bold text-[16px] mb-3">Payment details</h2>
           <StripePaymentForm
-            clientSecret={stripeContext.clientSecret}
+            key={activeStripe.clientSecret}
+            clientSecret={activeStripe.clientSecret}
             paymentMethod={method}
-            orderId={stripeContext.orderId}
-            stripeAccountId={stripeContext.stripeAccountId}
+            orderId={activeStripe.orderId}
+            stripeAccountId={activeStripe.stripeAccountId}
             onReady={(fn) => setConfirmFn(() => fn)}
           />
         </section>
@@ -811,7 +890,7 @@ export function CheckoutView() {
       ) : null}
 
       <div className="mt-5 px-4">
-        {stripeContext ? (
+        {activeStripe ? (
           <button
             type="button"
             disabled={!confirmFn || confirming}
@@ -827,7 +906,7 @@ export function CheckoutView() {
               }
               // Payment confirmed → now it's safe to clear the cart.
               clearDineInCart();
-              window.location.href = `/order/${stripeContext.orderId}?payment=done`;
+              window.location.href = `/order/${activeStripe.orderId}?payment=done`;
             }}
             className={`block w-full rounded-full text-white text-center py-4 font-bold active:opacity-80 ${
               !confirmFn || confirming ? "bg-[#A2492C]/40" : "bg-[#A2492C]"
@@ -844,7 +923,7 @@ export function CheckoutView() {
             placing || !state.outletId || paymentsOff ? "bg-[#A2492C]/40" : "bg-[#A2492C]"
           }`}
         >
-          {placing ? "Placing order…" : paymentsOff ? "Payment unavailable" : !state.outletId ? "Select an outlet first" : "Place order"}
+          {placing ? "Placing order…" : paymentsOff ? "Payment unavailable" : !state.outletId ? "Select an outlet first" : openOrder ? "Continue to payment" : "Place order"}
         </button>
         )}
       </div>

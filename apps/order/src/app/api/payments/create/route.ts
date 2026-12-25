@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { createPayment } from "@/lib/revenue-monster/client";
 import { ipay88CheckoutId, queryOrderCheckout } from "@/lib/payments/checkout-query";
@@ -7,6 +8,8 @@ import { isIpay88Ready } from "@/lib/ipay88/client";
 import { markRmOrderPaid } from "@/lib/revenue-monster/order-status";
 import type { OrderRow } from "@/lib/supabase/types";
 import { isHostedMethod } from "@/lib/payments/settle-route";
+import { retireIntent } from "@/lib/payments/stripe-intents";
+import { lookupConnectedAccountId, stripeAccountRequestOptions } from "@/lib/payments/stripe-connect";
 
 export async function POST(request: NextRequest) {
   try {
@@ -23,6 +26,9 @@ export async function POST(request: NextRequest) {
       // bakes this into the returned deep link so the customer lands on
       // the right bank's login page.
       fpxBankCode,
+      // The web checkout sends the Stripe intent it is leaving when the
+      // customer moves from Apple/Google Pay to a hosted method.
+      supersedesPaymentIntentId,
     } = await request.json();
 
     if (!orderId || !paymentMethod) {
@@ -75,6 +81,24 @@ export async function POST(request: NextRequest) {
         }
       } catch {
         /* gateway query failed — fall through and let the customer try a fresh checkout */
+      }
+    }
+    // Close the Stripe payment being left before opening another one, so the
+    // order can never be paid twice. A Stripe error stops the switch.
+    if (supersedesPaymentIntentId) {
+      const key = process.env.STRIPE_SECRET_KEY?.trim();
+      if (!key) throw new Error("Stripe not configured");
+      const stripe = new Stripe(key, { apiVersion: "2026-03-25.dahlia", timeout: 8000 });
+      const outcome = await retireIntent(stripe.paymentIntents, {
+        intentId: String(supersedesPaymentIntentId),
+        orderId: order.id,
+        options: stripeAccountRequestOptions(await lookupConnectedAccountId(supabase, order.store_id)),
+      });
+      if (outcome === "already_paid") {
+        return NextResponse.json(
+          { error: "This order has already been paid.", alreadyPaid: true },
+          { status: 409 },
+        );
       }
     }
     // Record what the customer is actually paying with. "Change payment method"
