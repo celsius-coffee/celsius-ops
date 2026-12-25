@@ -440,13 +440,14 @@ current month.
   PR, `/test` should cover both >= 7 days (RM 100 deposit + PDF) and < 7 days
   (full payment + PDF).
 
-- 2026-12-20 — **Procurement-loop watchdog owner WhatsApp cut.** `runLoopWatchdog`
-  still runs on `/api/cron/procurement-loop` (invoice/receiving chases, cold-prompt
-  reprompts, consumption, weekly pars unchanged) and still computes/logs findings
-  (`alerted=false`). The scheduled `ops_list` "Celsius ops update / Procurement loop
-  check" send to the owner is removed. No other backoffice path sent that scheduled
-  owner digest (`sendList` remains for staff/manager ops nudges). Resume: merge the
-  cut PR; no env flag, no cron change.
+- 2026-12-20 — **Procurement-loop watchdog owner WhatsApp cut (#1305 merged,
+  `14fe1a58`).** `runLoopWatchdog` still runs on `/api/cron/procurement-loop`
+  (invoice/receiving chases, cold-prompt reprompts, consumption, weekly pars
+  unchanged) and still computes/logs findings (`alerted=false`). The scheduled
+  `ops_list` "Celsius ops update / Procurement loop check" send to the owner is
+  removed. No other backoffice path sent that scheduled owner digest (`sendList`
+  remains for staff/manager ops nudges). No env flag, no cron change. Unverified
+  live: next 09:00/15:00/21:00/03:00 MYT run should not WhatsApp the owner.
 
 - 2026-12-20 — **`20261220_120000_cart_bookings` is applied** on production
   Supabase `celsius-ops` as migration `20261220104610`. Read back:
@@ -3774,9 +3775,9 @@ _Format: `YYYY-MM-DD — <symptom> — <evidence> — <hypothesis/fix> — <bloc
   pickup-native OTA so failed loads stop rendering as an empty list, and so
   pending bank payments stay in "In progress". No migration.
 
-- 2026-12-20 — **Watchdog owner WhatsApp cut is on a PR, not merged.** After merge,
-  confirm the next procurement-loop cron JSON still includes `watchdog.findings` and
-  that Ammar's phone no longer gets the 09:00/15:00/21:00/03:00 MYT `ops_list`
+- 2026-12-20 — **Watchdog owner WhatsApp cut is merged (#1305).** After the next
+  procurement-loop cron, confirm JSON still includes `watchdog.findings` and that
+  the owner phone no longer gets the 09:00/15:00/21:00/03:00 MYT `ops_list`
   "Procurement loop check" messages. The cron itself stays in `vercel.json`.
 
 - 2026-12-20 — **Cart bookings schema is live.** After the KNOWN_UNAPPLIED
