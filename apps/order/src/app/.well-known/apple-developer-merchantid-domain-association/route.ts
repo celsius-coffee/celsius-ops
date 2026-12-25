@@ -1,3 +1,5 @@
+import { STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL } from "@/lib/payments/wallet-domains";
+
 /**
  * GET /.well-known/apple-developer-merchantid-domain-association
  *
@@ -10,7 +12,7 @@
  */
 export async function GET() {
   const res = await fetch(
-    "https://stripe.com/apple-pay/domain-association",
+    STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL,
     { next: { revalidate: 86400 } }   // re-fetch once a day
   );
 

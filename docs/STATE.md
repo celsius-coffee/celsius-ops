@@ -22,8 +22,16 @@ current month.
   inactive or an outlet's wallet orders mostly go unpaid. Same PR: changing method after
   "Place order" left the old card form open; it now pays the same order and
   closes the old PaymentIntent first (cancel reason `abandoned`, which the
-  webhook ignores). Resume: after deploy, check the cron response shows no
-  `problem` for each account, then test Apple Pay on an iPhone at Putrajaya.
+  webhook ignores). #1342 merged and deployed 25 Dec. Resume: check the cron
+  response shows no `problem` for each account, then test Apple Pay on an
+  iPhone at Putrajaya.
+
+- 2026-12-25 — **Apple Pay association file on order.celsiuscoffee.com still
+  404s after #1342.** The well-known route still proxied the retired
+  `https://stripe.com/apple-pay/domain-association` URL. Stripe's current file
+  is `https://stripe.com/files/apple-pay/apple-developer-merchantid-domain-association`.
+  Platform Apple Pay already works without the file; connected-account
+  validation may still fetch it. Follow-up PR serves the current file.
 
 - 2026-12-25 — **Cart agent: owner's first full test chat on the live number (24 Dec).**
   The published form works on a phone and returns venue and drinks, so

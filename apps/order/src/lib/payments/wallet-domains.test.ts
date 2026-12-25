@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { ensureWalletDomain, outletsWithFailingWallets, type DomainApi, type WalletDomain } from "./wallet-domains";
+import {
+  STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL,
+  ensureWalletDomain,
+  outletsWithFailingWallets,
+  type DomainApi,
+  type WalletDomain,
+} from "./wallet-domains";
 
 const SITE = "order.celsiuscoffee.com";
 const OUTLET = { stripeAccount: "acct_outlet" };
@@ -58,5 +64,13 @@ describe("outletsWithFailingWallets", () => {
 
   it("stays quiet on a handful of walk-aways", () => {
     expect(outletsWithFailingWallets(orders("tamarind", 0, 4))).toEqual([]);
+  });
+});
+
+describe("Apple Pay association file", () => {
+  it("points at Stripe's current hosted file, not the retired 404 URL", () => {
+    expect(STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL).toBe(
+      "https://stripe.com/files/apple-pay/apple-developer-merchantid-domain-association",
+    );
   });
 });
