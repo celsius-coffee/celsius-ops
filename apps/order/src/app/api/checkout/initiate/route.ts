@@ -23,6 +23,8 @@ import {
   lookupConnectedAccountId,
   stripeAccountHeaders,
 } from "@/lib/payments/stripe-connect";
+import { ensurePaymentMethodDomain } from "@/lib/payments/payment-method-domains";
+import { isStripeWalletMethod } from "@/lib/payments/web-checkout";
 
 function generateOrderNumber(): string {
   return `C-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 100).toString().padStart(2, '0')}`;
@@ -637,6 +639,19 @@ export async function POST(request: NextRequest) {
       stripeMethodTypes.forEach((m) => params.append("payment_method_types[]", m));
 
       const stripeAccountId = await lookupConnectedAccountId(supabase, storeId);
+      // Direct Charge outlets need the checkout domain on the connected
+      // account or Apple Pay / Google Pay never appear in Elements.
+      if (isStripeWalletMethod(paymentMethod)) {
+        const domain = await ensurePaymentMethodDomain({
+          secretKey: key,
+          stripeAccountId,
+        });
+        if (!domain.ok) {
+          console.error(
+            `[checkout] could not register payment domain for ${paymentMethod} store=${storeId}: ${domain.error}`,
+          );
+        }
+      }
       const intentRes = await fetch("https://api.stripe.com/v1/payment_intents", {
         method:  "POST",
         headers: {

@@ -91,3 +91,9 @@ order. The sweep below is designed to catch every link in that chain.
   `IPAY88_PAYMENT_IDS` against the ADAPTIS PaymentId page first. "Response URL
   Not White Listed" / 100005 means NTT DATA has not whitelisted the
   order.celsiuscoffee.com callback/webhook paths for that merchant.
+- Web QR checkout (2026-12-25): after Apple Pay mounts a Stripe sheet, changing
+  to FPX or an e-wallet must tear that sheet down and start the hosted gateway.
+  A card form that stays put is our defect, not a customer card error. Apple Pay
+  on Conezion/Tamarind also needs the checkout domain registered on the Direct
+  Charge connected account; a missing wallet button that falls back to card
+  fields is the same class of bug.

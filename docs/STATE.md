@@ -11,6 +11,9 @@ current month.
 
 ## Verified facts
 
+- 2026-12-25 — **Web QR checkout kept the Apple Pay Stripe card sheet after the customer switched method (PR open).**
+  Table 15 Putrajaya recording: Apple Pay, FPX, and Touch 'n Go all left "Payment details" on the Stripe card form, and Pay failed with "Your card number is incomplete." Live routing is Apple/Google Pay on Stripe; card/FPX/e-wallets on Revenue Monster. After Place order with Apple Pay, changing method only flipped the radio — `stripeContext` stayed mounted, so Pay still confirmed the card PaymentIntent. Apple Pay also fell back to card fields: PaymentIntent is `payment_method_types: ["card"]`, and Conezion/Tamarind Direct Charges need `order.celsiuscoffee.com` registered on the connected account (platform domain is already active; Shah Alam web Apple Pay succeeded today as C-5VO641). The well-known Apple Pay file 404'd because it proxied the retired `https://stripe.com/apple-pay/domain-association` URL. Resume: owner reviews the PR; after deploy, retest Apple Pay then FPX/TnG on iPhone Safari at Putrajaya.
+
 - 2026-12-25 — **Cart agent: owner's first full test chat on the live number (24 Dec).**
   The published form works on a phone and returns venue and drinks, so
   `WHATSAPP_CART_BOOKING_FLOW_ID` does point at "Celsius Cart Booking v2". The

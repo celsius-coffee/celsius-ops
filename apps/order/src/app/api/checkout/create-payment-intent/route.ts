@@ -9,6 +9,8 @@ import {
   lookupConnectedAccountId,
   stripeAccountRequestOptions,
 } from "@/lib/payments/stripe-connect";
+import { ensurePaymentMethodDomain } from "@/lib/payments/payment-method-domains";
+import { isStripeWalletMethod } from "@/lib/payments/web-checkout";
 
 function getStripe() {
   const key = process.env.STRIPE_SECRET_KEY?.trim();
@@ -159,6 +161,17 @@ export async function POST(request: NextRequest) {
       ? METHOD_TO_STRIPE_TYPES[paymentMethod as string]
       : undefined;
     const stripeAccountId = await lookupConnectedAccountId(supabase, order.store_id);
+    if (typeof paymentMethod === "string" && isStripeWalletMethod(paymentMethod)) {
+      const key = process.env.STRIPE_SECRET_KEY?.trim();
+      if (key) {
+        const domain = await ensurePaymentMethodDomain({ secretKey: key, stripeAccountId });
+        if (!domain.ok) {
+          console.error(
+            `[create-payment-intent] could not register payment domain for ${paymentMethod} store=${order.store_id}: ${domain.error}`,
+          );
+        }
+      }
+    }
     // When the client picks a specific method we pin payment_method_types so
     // PaymentSheet renders that single flow. Falling back to automatic
     // discovery keeps older clients (or unmapped methods) working.
