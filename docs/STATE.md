@@ -11,8 +11,27 @@ current month.
 
 ## Verified facts
 
-- 2026-12-25 — **Web QR checkout kept the Apple Pay Stripe card sheet after the customer switched method (PR open).**
-  Table 15 Putrajaya recording: Apple Pay, FPX, and Touch 'n Go all left "Payment details" on the Stripe card form, and Pay failed with "Your card number is incomplete." Live routing is Apple/Google Pay on Stripe; card/FPX/e-wallets on Revenue Monster. After Place order with Apple Pay, changing method only flipped the radio — `stripeContext` stayed mounted, so Pay still confirmed the card PaymentIntent. Apple Pay also fell back to card fields: PaymentIntent is `payment_method_types: ["card"]`, and Conezion/Tamarind Direct Charges need `order.celsiuscoffee.com` registered on the connected account (platform domain is already active; Shah Alam web Apple Pay succeeded today as C-5VO641). The well-known Apple Pay file 404'd because it proxied the retired `https://stripe.com/apple-pay/domain-association` URL. Resume: owner reviews the PR; after deploy, retest Apple Pay then FPX/TnG on iPhone Safari at Putrajaya.
+- 2026-12-25 — **Apple/Google Pay on the web checkout broke at Putrajaya and
+  Tamarind when Stripe Connect went live (#1311, 21 Dec 01:03 MYT).** Web wallet
+  orders paid: Putrajaya 155/177 before, 11/52 after; Tamarind 16/23, then 0/7;
+  Shah Alam (platform account) unchanged. Stripe needs the web domain registered
+  on the account RUNNING the charge, and nothing registered it on the connected
+  accounts. That is inferred from code, Stripe docs and order records, not read
+  in Stripe. Fix (PR open): `/api/cron/stripe-wallet-domains` registers the
+  domain on every account in use and raises a Sentry issue when a wallet is
+  inactive or an outlet's wallet orders mostly go unpaid. Same PR: changing method after
+  "Place order" left the old card form open; it now pays the same order and
+  closes the old PaymentIntent first (cancel reason `abandoned`, which the
+  webhook ignores). #1342 merged and deployed 25 Dec. Resume: check the cron
+  response shows no `problem` for each account, then test Apple Pay on an
+  iPhone at Putrajaya.
+
+- 2026-12-25 — **Apple Pay association file on order.celsiuscoffee.com still
+  404s after #1342.** The well-known route still proxied the retired
+  `https://stripe.com/apple-pay/domain-association` URL. Stripe's current file
+  is `https://stripe.com/files/apple-pay/apple-developer-merchantid-domain-association`.
+  Platform Apple Pay already works without the file; connected-account
+  validation may still fetch it. Follow-up PR serves the current file.
 
 - 2026-12-25 — **Cart agent: owner's first full test chat on the live number (24 Dec).**
   The published form works on a phone and returns venue and drinks, so

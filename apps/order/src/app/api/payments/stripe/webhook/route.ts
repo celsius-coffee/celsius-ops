@@ -10,6 +10,7 @@ import {
   confirmCartBookingFromPaymentIntent,
   confirmCartBookingPayment,
 } from "@/lib/cart-bookings";
+import { SUPERSEDED_REASON } from "@/lib/payments/stripe-intents";
 import {
   isAccountReadyForDirectCharges,
   webhookSigningSecrets,
@@ -224,7 +225,11 @@ export async function POST(request: NextRequest) {
   if (event.type === "payment_intent.payment_failed" || event.type === "payment_intent.canceled") {
     const intent  = event.data.object as Stripe.PaymentIntent;
     const orderId = intent.metadata?.orderId;
-    if (orderId) {
+    // We cancelled it because the customer picked another payment method; the
+    // order is still being paid for, so it must not be failed.
+    const superseded =
+      event.type === "payment_intent.canceled" && intent.cancellation_reason === SUPERSEDED_REASON;
+    if (orderId && !superseded) {
       // Capture WHY: Stripe's decline code/message on a failure, or the
       // cancellation reason (often the customer dismissing the Apple/Google
       // Pay sheet). Surfaced in the backoffice so a failure isn't a mystery.

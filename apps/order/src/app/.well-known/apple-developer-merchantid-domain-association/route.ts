@@ -1,4 +1,4 @@
-import { STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL } from "@/lib/payments/payment-method-domains";
+import { STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL } from "@/lib/payments/wallet-domains";
 
 /**
  * GET /.well-known/apple-developer-merchantid-domain-association
@@ -7,16 +7,14 @@ import { STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL } from "@/lib/payments/payment-
  * Proxies Stripe's domain association file so Apple can verify
  * that order.celsiuscoffee.com is authorised to use Apple Pay.
  *
- * After deploying, register the domain in Stripe Dashboard:
- * Settings → Wallets → Apple Pay → Add domain → order.celsiuscoffee.com
- *
- * Direct Charge connected accounts (Conezion, Tamarind) also need the
- * domain registered via the API — see ensurePaymentMethodDomain.
+ * The domain itself is registered on every Stripe account in use by
+ * /api/cron/stripe-wallet-domains.
  */
 export async function GET() {
-  const res = await fetch(STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL, {
-    next: { revalidate: 86400 },
-  });
+  const res = await fetch(
+    STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL,
+    { next: { revalidate: 86400 } }   // re-fetch once a day
+  );
 
   if (!res.ok) {
     return new Response("Not found", { status: 404 });
@@ -25,7 +23,7 @@ export async function GET() {
   const text = await res.text();
   return new Response(text, {
     headers: {
-      "Content-Type": "text/plain",
+      "Content-Type":  "text/plain",
       "Cache-Control": "public, max-age=86400",
     },
   });
