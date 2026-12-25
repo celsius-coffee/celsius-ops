@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { containsCartEmoji } from "@celsius/shared";
+import { cartPackageBaristas, cartPackageDuration, containsCartEmoji } from "@celsius/shared";
 import { CART_CLOSING_SYSTEM } from "./prompt";
 import { TEST_MODE_OFF_REPLY, TEST_MODE_ON_REPLY } from "./test-mode";
 
@@ -37,6 +37,16 @@ describe("cart closing sales prompt", () => {
     expect(CART_CLOSING_SYSTEM).toContain('No "Haha", jokes, or long apologies');
     expect(CART_CLOSING_SYSTEM.toLowerCase()).not.toMatch(/halal/);
     expect(CART_CLOSING_SYSTEM).not.toMatch(/Ammar/i);
+  });
+
+  it("states the same hours and baristas as the price table for every cup count", () => {
+    expect(CART_CLOSING_SYSTEM).toContain("101 to 199 cups get 3 hours and 2 baristas");
+    expect(CART_CLOSING_SYSTEM).toContain("201 cups and above, including 400 and 500, get 4 hours and 3 baristas");
+    for (const [cups, hours, baristas] of [[101, 3, 2], [199, 3, 2], [201, 4, 3], [400, 4, 3], [500, 4, 3]]) {
+      expect(cartPackageDuration(cups)).toBe(`${hours} hours`);
+      expect(cartPackageBaristas(cups)).toBe(baristas);
+    }
+    expect(CART_CLOSING_SYSTEM).toContain("Do not suggest fewer cups");
   });
 
   it("answers Malay in natural Malay without translating button names or amounts", () => {
