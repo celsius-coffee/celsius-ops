@@ -11,6 +11,15 @@ current month.
 
 ## Verified facts
 
+- 2026-12-25 — **Cart agent: owner's first full test chat on the live number (24 Dec).**
+  The published form works on a phone and returns venue and drinks, so
+  `WHATSAPP_CART_BOOKING_FLOW_ID` does point at "Celsius Cart Booking v2". The
+  deposit was not paid, so payment is untested. Found and fixed (PR open): the
+  model promised 4 baristas for 500 cups (the prompt only listed 100/200/300),
+  answered "mahal" with fewer cups, and every question after the terms re-sent
+  the full terms (now the answer carries the Pay button). No real cart customer
+  has written yet: the only outside chats are two students and an auto-reply.
+
 - 2026-12-25 — **Cloudinary is being replaced by Supabase Storage (owner's
   request, to drop the subscription).** Uploads now go through
   `apps/backoffice/src/lib/image-storage.ts`: product photos are stored as

@@ -176,13 +176,15 @@ describe("cart closing agent inbound routing", () => {
       type: "text",
     });
     expect(handled).toBe(true);
-    expect(textSend).toHaveBeenCalled();
+    // One message: the answer with the Pay button, not the full terms again.
+    expect(textSend).not.toHaveBeenCalled();
+    expect(ctaSend).toHaveBeenCalledTimes(1);
     expect(ctaSend).toHaveBeenCalledWith(
       "60123456789",
       expect.objectContaining({
         displayText: "Pay deposit",
         url: "https://checkout.stripe.com/test",
-        body: expect.stringContaining("Terms & Conditions"),
+        body: expect.not.stringContaining("Terms & Conditions"),
       }),
     );
   });

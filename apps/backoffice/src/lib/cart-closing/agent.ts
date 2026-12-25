@@ -13,7 +13,6 @@ import { recordOutboundMessage } from "@/lib/whatsapp-store";
 import {
   CART_ALREADY_PAID_REPLY,
   CART_FLOW_DRINK_OPTIONS,
-  buildCartPayCtaBody,
   cartBookingBlocksNewQuote,
   cartStartTimeIdFromEventTime,
   formatCartVenueText,
@@ -222,13 +221,13 @@ async function bringBackToStep(opts: {
     opts.collected.amountDueNowRm != null &&
     opts.collected.remainingBalanceRm != null
   ) {
-    await sendCustomerReply({
-      to: opts.phone,
-      from: opts.fromNumber,
-      text: cleanReply,
-      replyToWaId: opts.replyToWaId,
-    });
     if (!cartCheckoutIsFresh(opts.collected)) {
+      await sendCustomerReply({
+        to: opts.phone,
+        from: opts.fromNumber,
+        text: cleanReply,
+        replyToWaId: opts.replyToWaId,
+      });
       const thread = await prisma.cartBookingThread.findUnique({ where: { id: opts.threadId } });
       const paid = await sendCartProceedPayment({
         threadId: opts.threadId,
@@ -247,19 +246,16 @@ async function bringBackToStep(opts: {
       }
       return;
     }
-    await sendCartPayCta({
+    // They already have the full terms, so the answer carries only the button.
+    const sent = await sendCartPayCta({
       to: opts.phone,
       from: opts.fromNumber,
-      body: buildCartPayCtaBody({
-        paymentMode: opts.collected.paymentMode,
-        amountDueNowRm: opts.collected.amountDueNowRm,
-        remainingBalanceRm: opts.collected.remainingBalanceRm,
-      }),
+      body: cleanReply,
       checkoutUrl: opts.collected.checkoutUrl,
       paymentMode: opts.collected.paymentMode,
       replyToWaId: opts.replyToWaId,
     });
-    return;
+    if (sent.ok) return;
   }
   await sendCustomerReply({
     to: opts.phone,
