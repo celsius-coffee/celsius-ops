@@ -648,18 +648,33 @@ export async function writeSplitMatch(m: ApSplitMatch): Promise<void> {
 // dropping it out of P&L opex) and holds any open-invoice match for the EOM
 // bank reconciliation. Set TRUE only for the month-end recon runner, which is
 // allowed to settle whatever the POP flow didn't catch.
+//
+// markInitiatedPaid: an INITIATED invoice is one finance has already started
+// paying. When its proof of payment is never captured it stays INITIATED, looks
+// unpaid, and gets paid again (one of the main causes of the 2026 doubles). So
+// the routine run may settle an INITIATED invoice from an AUTO-tier match
+// (amount exact + payee named) without waiting for month end.
 export async function applyApMatches(
-  opts: { commit?: boolean; sinceDays?: number; markOpenPaid?: boolean } = {},
+  opts: { commit?: boolean; sinceDays?: number; markOpenPaid?: boolean; markInitiatedPaid?: boolean } = {},
 ): Promise<ApplyResult> {
   const commit = opts.commit ?? false;
   const markOpenPaid = opts.markOpenPaid ?? false;
   const { auto, multi, split } = await proposeApMatches({ sinceDays: opts.sinceDays });
   const skipped: ApplyResult["skipped"] = [];
   let applied = 0;
+  const initiated = new Set<string>();
+  if (opts.markInitiatedPaid && !markOpenPaid) {
+    const ids = auto.filter((m) => !m.linkOnly).map((m) => m.invoiceId);
+    if (ids.length > 0) {
+      const rows = await prisma.invoice.findMany({ where: { id: { in: ids }, status: "INITIATED" }, select: { id: true } });
+      for (const r of rows) initiated.add(r.id);
+    }
+  }
   for (const m of auto) {
     // Reconcile-only by default: an open-invoice match waits for the Telegram
-    // POP (primary) or the EOM bank reconciliation, never a silent no-POP pay.
-    if (!m.linkOnly && !markOpenPaid) {
+    // POP (primary) or the EOM bank reconciliation, never a silent no-POP pay —
+    // except an INITIATED invoice when markInitiatedPaid is on (see above).
+    if (!m.linkOnly && !markOpenPaid && !initiated.has(m.invoiceId)) {
       skipped.push({ payee: m.payee, amount: m.amount, reason: "open invoice — held for POP / EOM bank reconciliation" });
       continue;
     }

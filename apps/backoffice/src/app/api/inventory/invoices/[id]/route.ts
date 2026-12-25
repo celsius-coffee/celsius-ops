@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { detectPaymentFlags, mergeFlags, type InvoiceFlag } from "@/lib/inventory/flag-detector";
 import { sendProofOfPayment } from "@/lib/inventory/procurement-whatsapp";
+import { bankAlreadyPaid } from "@/lib/finance/bank-paid-check";
 import {
   amountMismatchesOrder,
   isOverpayment,
@@ -135,6 +136,30 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if ((typeof status === "string" && PAYMENT_STATUSES.includes(status)) || isPaymentInput) {
       if (current.status === "PAID") {
         return NextResponse.json({ error: "Invoice is already paid." }, { status: 409 });
+      }
+      // Starting a payment on a bill the bank already paid (proof of payment
+      // never captured, so it still looks open) is how most 2026 doubles
+      // happened. Block INITIATE unless the caller confirms it really is
+      // unpaid (confirmNotPaid: true). Recording PAID is never blocked: that's
+      // the normal step after the transfer, when the debit is expected.
+      if (status === "INITIATED" && current.status !== "INITIATED" && body.confirmNotPaid !== true) {
+        const paid = await bankAlreadyPaid({
+          id,
+          invoiceNumber: current.invoiceNumber,
+          amount: Number(current.amount),
+          issueDate: current.issueDate,
+        });
+        if (paid.length > 0) {
+          const p = paid[0];
+          return NextResponse.json(
+            {
+              error: `The bank already paid this bill: RM ${p.amount.toFixed(2)} on ${p.txnDate.toISOString().slice(0, 10)}${p.account ? ` from ${p.account}` : ""}${p.reference ? `, ref ${p.reference}` : ""} ("${p.description.slice(0, 60)}"). Don't pay it again. If it really is unpaid, confirm and retry.`,
+              code: "ALREADY_PAID_IN_BANK",
+              bankLineId: p.id,
+            },
+            { status: 409 },
+          );
+        }
       }
       const verifyingNow = body.confirmAiPrefill === true;
       if ((current.status === "DRAFT" || current.aiPrefilledAt != null) && !verifyingNow) {

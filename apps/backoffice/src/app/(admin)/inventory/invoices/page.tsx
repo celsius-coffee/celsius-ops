@@ -572,7 +572,7 @@ export default function InvoicesPage() {
     setPayUploading(false);
   };
 
-  const submitPayment = async () => {
+  const submitPayment = async (confirmNotPaid = false) => {
     if (!payingInvoice) return;
     setPaySaving(true);
     try {
@@ -594,10 +594,21 @@ export default function InvoicesPage() {
             ...(payingTargetStatus === "DEPOSIT_PAID" ? { depositRef: payForm.paymentRef } : { paymentRef: payForm.paymentRef }),
           } : {}),
           ...(payReceipts.length > 0 ? { photos: [...(payingInvoice.photos || []), ...payReceipts] } : {}),
+          ...(confirmNotPaid ? { confirmNotPaid: true } : {}),
         }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (err.code === "ALREADY_PAID_IN_BANK" && !confirmNotPaid) {
+          setPaySaving(false);
+          const goAhead = await confirm({
+            title: "This bill looks paid already",
+            description: `${err.error} Mark it paid instead of paying again.`,
+            confirmLabel: "It's unpaid, pay anyway",
+          });
+          if (goAhead) await submitPayment(true);
+          return;
+        }
         toast.error(`Failed: ${err.error || res.statusText}`);
         return;
       }
@@ -1040,12 +1051,20 @@ export default function InvoicesPage() {
     }))) return;
     setBatchInitiating(true);
     try {
+      const alreadyPaid: string[] = [];
       for (const inv of dueTodayUnpaid) {
-        await fetch(`/api/inventory/invoices/${inv.id}`, {
+        const res = await fetch(`/api/inventory/invoices/${inv.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: "INITIATED" }),
         });
+        if (res.status === 409) {
+          const err = await res.json().catch(() => ({}));
+          if (err.code === "ALREADY_PAID_IN_BANK") alreadyPaid.push(inv.invoiceNumber);
+        }
+      }
+      if (alreadyPaid.length > 0) {
+        toast.error(`Skipped ${alreadyPaid.length} already paid in the bank: ${alreadyPaid.join(", ")}. Mark them paid instead.`);
       }
       await loadInvoices(undefined, { revalidate: true });
     } finally {
@@ -2749,7 +2768,7 @@ export default function InvoicesPage() {
             <div className="mt-4 flex gap-2">
               <button onClick={() => setPayingInvoice(null)} className="flex-1 rounded-md border border-line px-3 py-2 text-sm text-text-2 hover:bg-sunken">Cancel</button>
               <button
-                onClick={submitPayment}
+                onClick={() => submitPayment()}
                 disabled={paySaving}
                 className={`flex-1 rounded-md px-3 py-2 text-sm font-medium text-on-ink disabled:opacity-50 ${
  payingTargetStatus === "PAID" ? "bg-ink text-on-ink hover:bg-ink-hover" : "bg-ink text-on-ink hover:bg-ink-hover"

@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { syncBukkuFeedLedger, feedProblems } from "@/lib/finance/bukku-feed-sync";
 import { applyApMatches } from "@/lib/finance/ap-match";
+import { settleInitiatedFromBank } from "@/lib/finance/bank-paid-check";
 import { applyVerifiedReview } from "@/lib/finance/agents/ap-verifier";
 import { createWagePaymentSlips } from "@/lib/finance/payment-slips";
 import { postBankLinesToGl } from "@/lib/finance/gl-posting";
@@ -74,7 +75,12 @@ export async function GET(req: NextRequest) {
   //    paid via POP (dropping them out of P&L opex). Open invoices are NOT
   //    marked paid from the bank statement here — that's the EOM bank
   //    reconciliation's job (ap-match-apply, markOpenPaid:true).
-  await step("apMatchAuto", async () => ({ applied: (await applyApMatches({ commit: true, sinceDays: 120 })).applied }));
+  //    Exception: an INITIATED invoice (finance started the payment but the
+  //    proof was never captured) is marked paid as soon as an exact, named
+  //    bank debit shows up, so nobody pays it a second time.
+  await step("apMatchAuto", async () => ({ applied: (await applyApMatches({ commit: true, sinceDays: 120, markInitiatedPaid: true })).applied }));
+  // INITIATED bills whose bank debit quotes the invoice number: settle them now.
+  await step("initiatedSettled", async () => ({ settled: (await settleInitiatedFromBank({ commit: true })).settled.length }));
   await step("apMatchReview", async () => {
     const r = await applyVerifiedReview({ commit: true, sinceDays: 120 });
     return { confirmed: r.confirmedApplied, rejected: r.rejected, uncertain: r.uncertain };
