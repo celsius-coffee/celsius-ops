@@ -91,3 +91,8 @@ order. The sweep below is designed to catch every link in that chain.
   `IPAY88_PAYMENT_IDS` against the ADAPTIS PaymentId page first. "Response URL
   Not White Listed" / 100005 means NTT DATA has not whitelisted the
   order.celsiuscoffee.com callback/webhook paths for that merchant.
+- Stripe Connect (2026-12-25): Apple/Google Pay on the web needs the domain
+  registered on each connected account. When it is missing Stripe shows a bare
+  card form and logs nothing on our side; the only trace is `wallet` orders
+  ending `abandoned_unpaid` at one outlet. Compare paid share per outlet, and
+  read the `/api/cron/stripe-wallet-domains` response.

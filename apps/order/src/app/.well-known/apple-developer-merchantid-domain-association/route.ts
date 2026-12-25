@@ -5,8 +5,8 @@
  * Proxies Stripe's domain association file so Apple can verify
  * that order.celsiuscoffee.com is authorised to use Apple Pay.
  *
- * After deploying, register the domain in Stripe Dashboard:
- * Settings → Wallets → Apple Pay → Add domain → order.celsiuscoffee.com
+ * The domain itself is registered on every Stripe account in use by
+ * /api/cron/stripe-wallet-domains.
  */
 export async function GET() {
   const res = await fetch(

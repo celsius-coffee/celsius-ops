@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { applyOrderV2Hooks } from "@/lib/loyalty/v2";
 import { notifyOrderPreparing } from "@/lib/push/templates";
+import { retireIntent } from "@/lib/payments/stripe-intents";
 import {
   lookupConnectedAccountId,
   stripeAccountRequestOptions,
@@ -39,7 +40,13 @@ const METHOD_TO_STRIPE_TYPES: Record<string, string[]> = {
 
 export async function POST(request: NextRequest) {
   try {
-    const { orderId, paymentMethod } = await request.json();
+    const {
+      orderId,
+      paymentMethod,
+      // The web checkout sends the intent it is leaving when the customer
+      // changes method on an order that is already open.
+      supersedesPaymentIntentId,
+    } = await request.json();
 
     if (!orderId) {
       return NextResponse.json({ error: "Missing orderId" }, { status: 400 });
@@ -48,12 +55,13 @@ export async function POST(request: NextRequest) {
     const supabase = getSupabaseAdmin();
     const { data: order, error } = await supabase
       .from("orders")
-      .select("id, order_number, total, payment_method, customer_phone, store_id")
+      .select("id, order_number, total, status, payment_method, customer_phone, store_id")
       .eq("id", orderId)
       .single<{
         id: string;
         order_number: string;
         total: number;
+        status: string;
         payment_method: string | null;
         customer_phone: string | null;
         store_id: string | null;
@@ -159,6 +167,22 @@ export async function POST(request: NextRequest) {
       ? METHOD_TO_STRIPE_TYPES[paymentMethod as string]
       : undefined;
     const stripeAccountId = await lookupConnectedAccountId(supabase, order.store_id);
+    if (supersedesPaymentIntentId) {
+      const settled = order.status !== "pending" && order.status !== "failed";
+      const outcome = settled
+        ? "already_paid"
+        : await retireIntent(stripe.paymentIntents, {
+            intentId: String(supersedesPaymentIntentId),
+            orderId: order.id,
+            options: stripeAccountRequestOptions(stripeAccountId),
+          });
+      if (outcome === "already_paid") {
+        return NextResponse.json(
+          { error: "This order has already been paid.", alreadyPaid: true },
+          { status: 409 },
+        );
+      }
+    }
     // When the client picks a specific method we pin payment_method_types so
     // PaymentSheet renders that single flow. Falling back to automatic
     // discovery keeps older clients (or unmapped methods) working.

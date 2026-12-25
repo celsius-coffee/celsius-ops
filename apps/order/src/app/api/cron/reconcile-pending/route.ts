@@ -8,6 +8,7 @@ import { earnLoyaltyPoints, deductLoyaltyPoints } from "@/lib/loyalty/points";
 import { checkCronAuth } from "@celsius/shared";
 import { queryOrderCheckout } from "@/lib/payments/checkout-query";
 import { mayAlsoBePaidOnStripe, shouldAskHostedGateway } from "@/lib/payments/settle-route";
+import { decidingIntent } from "@/lib/payments/stripe-intents";
 import { markRmOrderPaid, markRmOrderFailed } from "@/lib/revenue-monster/order-status";
 import {
   lookupConnectedAccountId,
@@ -234,11 +235,11 @@ async function runPass(opts: {
       const search = await stripe.paymentIntents.search(
         {
           query: `metadata['orderId']:'${order.id}'`,
-          limit: 1,
+          limit: 10,
         },
         stripeAccountRequestOptions(stripeAccountId),
       );
-      const intent = search.data[0];
+      const intent = decidingIntent(search.data);
 
       if (!intent) {
         result.unresolved += 1;
