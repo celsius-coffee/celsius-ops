@@ -28,4 +28,10 @@ describe("bank-paid-check", () => {
     ]);
     expect(out.map((x) => x.id)).toEqual(["a"]);
   });
+
+  it("matches Maybank bulk refs with the punctuation stripped", () => {
+    expect(narrationQuotesInvoice("IV-836948", "ARYZTA * IV836948")).toBe(true);
+    expect(narrationQuotesInvoice("365IN2612-0010", "365EAT FOOD SDN BHD* 365IN26120010")).toBe(true);
+    expect(narrationQuotesInvoice("26-1414", "BLANCOZ SDN BHD * 261414")).toBe(true);
+  });
 });
