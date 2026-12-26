@@ -161,7 +161,8 @@ function readState(): Persisted["state"] {
 export function CheckoutView() {
   const router = useRouter();
   const [state, setState] = useState<NonNullable<Persisted["state"]> | null>(null);
-  const [method, setMethod] = useState("card");
+  // Nothing is preselected: a default sent customers to a method they never chose.
+  const [method, setMethod] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The open Stripe payment, tied to the method it was opened for. It is only
@@ -395,10 +396,10 @@ export function CheckoutView() {
 
   const paymentsOff = gateway != null && gateway.paymentsEnabled === false;
 
-  // Keep the selected method valid as the available set resolves.
+  // Drop the customer's pick if it turns out not to be available.
   useEffect(() => {
     if (visibleMethods.length === 0) return;
-    if (!visibleMethods.some((m) => m.id === method)) setMethod(visibleMethods[0].id);
+    if (method && !visibleMethods.some((m) => m.id === method)) setMethod(null);
   }, [visibleMethods, method]);
 
   if (!state) {
@@ -423,14 +424,14 @@ export function CheckoutView() {
     );
   }
 
-  const showStripeForm = (d: { orderId: string; clientSecret: string; stripeAccountId?: string | null }) => {
+  const showStripeForm = (d: { orderId: string; clientSecret: string; stripeAccountId?: string | null; method: string }) => {
     setConfirmFn(null);
     setOpenOrder({ orderId: d.orderId, intentId: d.clientSecret.split("_secret_")[0] });
     setStripeContext({
       orderId: d.orderId,
       clientSecret: d.clientSecret,
       stripeAccountId: d.stripeAccountId ?? null,
-      method,
+      method: d.method,
     });
     setPlacing(false);
   };
@@ -441,6 +442,7 @@ export function CheckoutView() {
   const switchPayment = async (
     open: { orderId: string; intentId: string | null },
     provider: GatewayMethodRow["provider"],
+    paymentMethod: string,
   ) => {
     setError(null);
     setPlacing(true);
@@ -452,7 +454,8 @@ export function CheckoutView() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             orderId: open.orderId,
-            paymentMethod: method,
+            paymentMethod,
+            directCard: true,
             supersedesPaymentIntentId: open.intentId,
           }),
         },
@@ -477,7 +480,7 @@ export function CheckoutView() {
         return;
       }
       if (data.clientSecret) {
-        showStripeForm({ orderId: open.orderId, clientSecret: data.clientSecret, stripeAccountId: data.stripeAccountId });
+        showStripeForm({ orderId: open.orderId, clientSecret: data.clientSecret, stripeAccountId: data.stripeAccountId, method: paymentMethod });
         return;
       }
       throw new Error("Unknown payment response");
@@ -489,9 +492,14 @@ export function CheckoutView() {
     }
   };
 
+  // A basket fully covered by a reward has nothing to pay, so nothing to choose.
+  const needsMethod = !method && quote?.totalSen !== 0;
+
   const placeOrder = async () => {
-    const provider = gateway?.methods.find((m) => m.method_id === method)?.provider;
-    if (openOrder && provider) return switchPayment(openOrder, provider);
+    if (needsMethod) return;
+    const paymentMethod = method ?? visibleMethods[0]?.id ?? "card"; // unused on an RM0 order, but required
+    const provider = gateway?.methods.find((m) => m.method_id === paymentMethod)?.provider;
+    if (openOrder && provider) return switchPayment(openOrder, provider, paymentMethod);
     setError(null);
     setPlacing(true);
     try {
@@ -511,7 +519,7 @@ export function CheckoutView() {
           // applies the reward discount + SST itself.
           selectedStore: { id: state.outletId, name: state.outletName ?? undefined },
           total: subtotal,
-          paymentMethod: method,
+          paymentMethod,
           loyaltyPhone: state.phone ?? null,
           loyaltyId:    state.loyaltyId ?? null,
           // Table-QR only — the load guard redirects anyone without a fresh
@@ -555,7 +563,7 @@ export function CheckoutView() {
         // /api/orders/[id]/confirm-stripe on success then redirects to the
         // order page (where the cart is cleared). Reset `placing` so the UI
         // isn't stuck on "Placing order…" behind the payment sheet.
-        showStripeForm(data);
+        showStripeForm({ ...data, method: paymentMethod });
         return;
       }
       if (data.freeOrder) {
@@ -877,7 +885,7 @@ export function CheckoutView() {
           <StripePaymentForm
             key={activeStripe.clientSecret}
             clientSecret={activeStripe.clientSecret}
-            paymentMethod={method}
+            paymentMethod={activeStripe.method}
             orderId={activeStripe.orderId}
             stripeAccountId={activeStripe.stripeAccountId}
             onReady={(fn) => setConfirmFn(() => fn)}
@@ -917,13 +925,13 @@ export function CheckoutView() {
         ) : (
         <button
           type="button"
-          disabled={placing || !state.outletId || paymentsOff}
+          disabled={placing || !state.outletId || paymentsOff || needsMethod}
           onClick={placeOrder}
           className={`block w-full rounded-full text-white text-center py-4 font-bold active:opacity-80 ${
-            placing || !state.outletId || paymentsOff ? "bg-[#A2492C]/40" : "bg-[#A2492C]"
+            placing || !state.outletId || paymentsOff || needsMethod ? "bg-[#A2492C]/40" : "bg-[#A2492C]"
           }`}
         >
-          {placing ? "Placing order…" : paymentsOff ? "Payment unavailable" : !state.outletId ? "Select an outlet first" : openOrder ? "Continue to payment" : "Place order"}
+          {placing ? "Placing order…" : paymentsOff ? "Payment unavailable" : !state.outletId ? "Select an outlet first" : needsMethod ? "Choose a payment method" : openOrder ? "Continue to payment" : "Place order"}
         </button>
         )}
       </div>
