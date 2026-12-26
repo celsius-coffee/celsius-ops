@@ -249,11 +249,10 @@ function nonce() {
 // method name is just "FPX". Sending without the suffix returns
 // DOES_NOT_HAVE_ACTIVE_WALLET.
 //
-// Card has no documented method code in any of RM's SDKs or the public
-// payment-method appendix. Passing "CARD_MY" returns CARD_MALAYSIA_NOT_ACTIVE
-// because RM doesn't recognize the code at all. RM's own WooCommerce gateway
-// sends `method: []` and lets the hosted page surface every method the
-// merchant has enabled — card included once activated. We do the same.
+// Card stays `[]` here, which makes RM's hosted page list every method enabled
+// on the merchant. "CARD_MY" returns CARD_MALAYSIA_NOT_ACTIVE; the
+// documented code is CARD_DIRECT_METHOD below, used only for the direct link so
+// that a merchant without cards still gets a working hosted page.
 export const PAYMENT_METHOD_MAP: Record<string, string[]> = {
   tng:       ["TNG_MY"],
   grabpay:   ["GRABPAY_MY"],
@@ -266,6 +265,10 @@ export const PAYMENT_METHOD_MAP: Record<string, string[]> = {
   // enabled on the merchant account.
   all:       [],
 };
+
+// RM's only documented code for "Card (Online)". Direct Payment Checkout, Mode:
+// URL: https://doc.revenuemonster.my/docs/v2/payment/online-payment
+const CARD_DIRECT_METHOD = "MASTERCARD_MY";
 
 export interface CreatePaymentParams {
   orderId: string;
@@ -282,6 +285,9 @@ export interface CreatePaymentParams {
   // picked. Required because Direct Payment Checkout Mode: FPX needs the
   // bank pre-selected to mint the deep link.
   fpxBankCode?: string;
+  // Card only: open RM's card page instead of the page listing every method.
+  // Off by default because the native apps drive that list themselves.
+  directCard?: boolean;
 }
 
 // Wrap a signed POST to RM. Single place for the sign-and-send dance.
@@ -328,6 +334,30 @@ export interface CreatePaymentResult {
   checkoutId: string;   // RM checkout session id — needed to poll status
 }
 
+async function directCardUrl(
+  checkoutId: string,
+  params: CreatePaymentParams,
+  token: string,
+): Promise<string | null> {
+  let reason: string;
+  try {
+    const direct = await rmPost<{ code: string; item?: { url?: string }; error?: { code?: string } }>(
+      `${BASE_URL}/v3/payment/online/checkout`,
+      { checkoutId, type: "URL", method: CARD_DIRECT_METHOD },
+      token,
+    );
+    if (direct.code === "SUCCESS" && direct.item?.url) {
+      console.log(`[rm card] order=${params.orderNumber} store=${params.storeId} page=direct`);
+      return direct.item.url;
+    }
+    reason = direct.error?.code ?? direct.code ?? "no url";
+  } catch (err) {
+    reason = err instanceof Error ? err.message : String(err);
+  }
+  console.error(`[rm card] order=${params.orderNumber} store=${params.storeId} page=hosted reason=${reason}`);
+  return null;
+}
+
 export async function createPayment(params: CreatePaymentParams): Promise<CreatePaymentResult> {
   const token = await getToken();
 
@@ -369,11 +399,14 @@ export async function createPayment(params: CreatePaymentParams): Promise<Create
     throw new Error(`RM hosted checkout missing checkoutId: ${JSON.stringify(hosted.item)}`);
   }
 
-  // Card has no documented RM method code and no Direct deep-link flow.
-  // We sent method:[] in step 1 above, so RM's hosted page lists every
-  // method enabled on the merchant (including card). Return that URL
-  // and skip Direct Payment Checkout entirely.
+  // Card: go straight to RM's card page when asked to. If RM refuses (e.g.
+  // cards not active for this store) use the hosted page from step 1, so the
+  // customer can always pay some way.
   if (params.paymentMethod === "card") {
+    if (params.directCard) {
+      const cardUrl = await directCardUrl(checkoutId, params, token);
+      if (cardUrl) return { paymentUrl: cardUrl, checkoutId };
+    }
     if (!hosted.item?.url) {
       throw new Error("Card fallback failed: hosted checkout returned no url");
     }

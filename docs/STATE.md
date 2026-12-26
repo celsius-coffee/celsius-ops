@@ -11,6 +11,17 @@ current month.
 
 ## Verified facts
 
+- 2026-12-26 — **Web "Credit / Debit Card" never opened a card form (draft PR).**
+  Card was preselected and opened RM's page listing every method: all 7 paid web
+  card orders 25-26 Dec were really FPX (4) or TNG (3), and 105 of 191 card
+  orders were paid from 5 Dec. RM documents a direct card link (`MASTERCARD_MY`,
+  Direct Payment Checkout, Mode: URL), so the "no card code" note was wrong. PR:
+  the web checkout opens it (`directCard`), falls back to the listing page if RM
+  refuses, and preselects nothing. Native apps and the retry button unchanged.
+  NOT verified: whether RM has cards active for each store, and the real card
+  page. Before merging: RM's answer, one test card payment, owner's yes. After:
+  read `[rm card] page=direct|hosted` in the logs.
+
 - 2026-12-25 — **Apple/Google Pay on the web checkout broke at Putrajaya and
   Tamarind when Stripe Connect went live (#1311, 21 Dec 01:03 MYT).** Web wallet
   orders paid: Putrajaya 155/177 before, 11/52 after; Tamarind 16/23, then 0/7;

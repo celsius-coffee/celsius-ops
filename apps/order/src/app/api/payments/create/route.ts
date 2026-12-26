@@ -29,6 +29,10 @@ export async function POST(request: NextRequest) {
       // The web checkout sends the Stripe intent it is leaving when the
       // customer moves from Apple/Google Pay to a hosted method.
       supersedesPaymentIntentId,
+      // Web checkout only: open RM's card page rather than its method list.
+      // The native apps and the "Try payment again" button keep the list, so a
+      // customer whose card failed can pick another method there.
+      directCard,
     } = await request.json();
 
     if (!orderId || !paymentMethod) {
@@ -137,6 +141,7 @@ export async function POST(request: NextRequest) {
       redirectUrl:   redirectUrlOverride || `${baseUrl}/order/${order.id}?payment=done`,
       notifyUrl:     `${baseUrl}/api/payments/webhook`,
       fpxBankCode,
+      directCard:    directCard === true,
     });
 
     // Stash the checkoutId so the order detail screen can poll RM's Query

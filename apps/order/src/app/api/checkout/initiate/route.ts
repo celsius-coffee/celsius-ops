@@ -705,6 +705,7 @@ export async function POST(request: NextRequest) {
         storeId:       order.store_id,
         amountSen:     totalSen,
         paymentMethod,
+        directCard:    true,
         redirectUrl:   `${baseUrl}/order/${order.id}?payment=done`,
         notifyUrl:     `${baseUrl}/api/payments/webhook`,
       });
