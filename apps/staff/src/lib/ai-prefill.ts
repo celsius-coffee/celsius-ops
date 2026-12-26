@@ -8,6 +8,7 @@
 // Fire-and-forget: failures are logged, never blocked.
 
 import { dueDateIsBelievable, DUE_BEFORE_ISSUE_FLAG } from "@celsius/db";
+import { createServiceToken } from "@celsius/auth";
 import { prisma } from "@/lib/prisma";
 
 const BACKOFFICE_URL =
@@ -29,7 +30,10 @@ export async function aiPrefillInvoice(invoiceId: string, photoUrls: string[]): 
   try {
     const res = await fetch(`${BACKOFFICE_URL}/api/inventory/extract`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${await createServiceToken("inventory.extract-invoice")}`,
+      },
       body: JSON.stringify({ urls: photoUrls, context: "supplier_invoice" }),
       // The model can take 5-20s on multi-page PDFs.
       signal: AbortSignal.timeout(45_000),

@@ -1040,12 +1040,20 @@ export default function InvoicesPage() {
     }))) return;
     setBatchInitiating(true);
     try {
+      const refused: string[] = [];
       for (const inv of dueTodayUnpaid) {
-        await fetch(`/api/inventory/invoices/${inv.id}`, {
+        const res = await fetch(`/api/inventory/invoices/${inv.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: "INITIATED" }),
         });
+        if (!res.ok) {
+          const json = await res.json().catch(() => ({}));
+          refused.push(`${inv.invoiceNumber}: ${json.error || res.statusText}`);
+        }
+      }
+      if (refused.length > 0) {
+        toast.error(`${refused.length} of ${dueTodayUnpaid.length} not started. ${refused.join(" ")}`, { duration: 15000 });
       }
       await loadInvoices(undefined, { revalidate: true });
     } finally {

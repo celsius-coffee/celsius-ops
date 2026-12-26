@@ -370,6 +370,11 @@ async function recordPoThreadNote(order: PoForSend, reason: string): Promise<voi
   }
 }
 
+/** Leave the "sent" trace in the supplier's thread without messaging them. */
+export async function notePurchaseOrderSentByHand(order: PoForSend, by: string): Promise<void> {
+  await recordPoThreadNote(order, `sent by hand on WhatsApp by ${by}`);
+}
+
 const PENDING_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**

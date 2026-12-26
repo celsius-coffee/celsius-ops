@@ -69,9 +69,16 @@ interface ReceivingRecord {
   }[];
 }
 
-interface ReceivedQty {
-  [itemId: string]: { qty: string; hasDiscrepancy: boolean; reason?: string };
-}
+/** What staff counted, as typed. */
+type ReceivedQty = Record<string, string>;
+
+type DeliveryPaper = "DO" | "INVOICE" | "BOTH";
+
+const PAPERS: { value: DeliveryPaper; label: string }[] = [
+  { value: "DO", label: "Delivery order" },
+  { value: "INVOICE", label: "Invoice" },
+  { value: "BOTH", label: "Both" },
+];
 
 interface UserSession {
   id: string;
@@ -143,7 +150,7 @@ export default function ReceivePage() {
   const [receivedQtys, setReceivedQtys] = useState<ReceivedQty>({});
   const [invoicePhotos, setInvoicePhotos] = useState<string[]>([]);
   const [expiryDates, setExpiryDates] = useState<Record<string, string>>({});
-  const [discrepancyReasons, setDiscrepancyReasons] = useState<Record<string, string>>({});
+  const [paper, setPaper] = useState<DeliveryPaper | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -200,31 +207,18 @@ export default function ReceivePage() {
 
   const openPO = (po: Order) => {
     setSelectedPO(po);
-    // Pre-fill received qty with each line's ordered qty — the happy path is
-    // "everything came in as ordered", so the staff just taps Confirm. They
-    // can still tweak any line for a short/over delivery. Without this the
-    // Confirm button stays disabled until every input is touched, and the
-    // visible "3" was a placeholder being mistaken for an entered value.
-    const prefill: ReceivedQty = {};
-    for (const item of po.items) {
-      prefill[item.id] = { qty: String(expectedNow(item)), hasDiscrepancy: false };
-    }
-    setReceivedQtys(prefill);
+    // Counts start blank and the ordered amount isn't shown, so the count is
+    // what is on the floor and not a copy of the order.
+    setReceivedQtys({});
+    setPaper(null);
+    setSubmitError(null);
     setInvoicePhotos([]);
     setExpiryDates({});
-    setDiscrepancyReasons({});
     setSubmitSuccess(false);
   };
 
   const updateReceivedQty = (itemId: string, qty: string) => {
-    setReceivedQtys((prev) => ({
-      ...prev,
-      [itemId]: {
-        ...prev[itemId],
-        qty,
-        hasDiscrepancy: false,
-      },
-    }));
+    setReceivedQtys((prev) => ({ ...prev, [itemId]: qty }));
   };
 
   const [compressing, setCompressing] = useState(false);
@@ -247,16 +241,19 @@ export default function ReceivePage() {
     setInvoicePhotos((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const allReceived = selectedPO?.items.every(
-    (item) =>
-      receivedQtys[item.id]?.qty !== undefined &&
-      receivedQtys[item.id]?.qty !== "",
-  );
-
-  const hasDiscrepancies = selectedPO?.items.some((item) => {
-    const received = receivedQtys[item.id];
-    return received && parseFloat(received.qty) !== expectedNow(item);
+  // Every line needs a count, 0 included, so a blank is never read as "none came".
+  const allCounted = selectedPO?.items.every((item) => {
+    const n = parseFloat(receivedQtys[item.id] ?? "");
+    return Number.isFinite(n) && n >= 0;
   });
+  const missingStep =
+    invoicePhotos.length === 0
+      ? "Photo the paper first"
+      : !paper
+        ? "Choose what the paper is"
+        : !allCounted
+          ? "Count every item"
+          : null;
 
   const submitReceiving = async () => {
     if (!selectedPO || !user) return;
@@ -268,7 +265,7 @@ export default function ReceivePage() {
       outletId: user.outletId,
       supplierId: selectedPO.supplierId,
       items: selectedPO.items.map((item) => {
-        const receivedQty = parseFloat(receivedQtys[item.id]?.qty || "0") || 0;
+        const receivedQty = parseFloat(receivedQtys[item.id] ?? "") || 0;
         return {
           productId: item.productId,
           // Snapshot the ORIGINAL order target (not the overwritten cumulative)
@@ -282,11 +279,12 @@ export default function ReceivePage() {
           // delivery was being stamped "Quantity mismatch".
           discrepancyReason:
             receivedQty !== expectedNow(item)
-              ? discrepancyReasons[item.id] || "Quantity mismatch"
+              ? "Quantity mismatch"
               : undefined,
         };
       }),
       notes: null,
+      paper,
       invoicePhotos,
     };
 
@@ -305,7 +303,6 @@ export default function ReceivePage() {
           setReceivedQtys({});
           setInvoicePhotos([]);
           setExpiryDates({});
-          setDiscrepancyReasons({});
           setSubmitSuccess(false);
           fetchData(); // Refresh lists
         }, 1200);
@@ -351,8 +348,8 @@ export default function ReceivePage() {
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-ok-soft">
             <Check className="h-7 w-7 text-ok-text" />
           </div>
-          <p className="text-sm font-medium text-text">Receiving recorded</p>
-          <p className="text-xs text-text-3">Inventory will be updated shortly</p>
+          <p className="text-sm font-medium text-text">Count saved</p>
+          <p className="text-xs text-text-3">The office will check it against the order</p>
         </div>
       </>
     );
@@ -502,123 +499,96 @@ export default function ReceivePage() {
               </Button>
             </div>
 
+            {/* 1. The paper that came with it */}
+            <div>
+              <h3 className="text-sm font-medium text-text">1. Photo the paper</h3>
+              <p className="mb-2 text-xs text-text-2">
+                A delivery order is enough. The invoice can come later.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {invoicePhotos.map((photo, i) => (
+                  <div
+                    key={i}
+                    className="relative h-20 w-20 overflow-hidden rounded-lg border"
+                  >
+                    <img
+                      src={photo}
+                      alt={`Paper ${i + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      onClick={() => removePhoto(i)}
+                      className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+                {compressing ? (
+                  <div className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-brand/30 text-brand-text">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span className="text-[10px]">Compressing</span>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setCameraOpen(true)}
+                    className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-line-2 text-text-3 hover:border-ink hover:text-brand-text"
+                  >
+                    <Camera className="h-5 w-5" />
+                    <span className="text-[10px]">Add photo</span>
+                  </button>
+                )}
+              </div>
+              <p className="mb-1.5 mt-3 text-xs font-medium text-text-2">What is it?</p>
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="What paper came with the delivery">
+                {PAPERS.map((p) => (
+                  <button
+                    key={p.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={paper === p.value}
+                    onClick={() => setPaper(p.value)}
+                    className={`min-h-11 rounded-lg border px-2 py-2 text-xs font-medium ${
+                      paper === p.value ? "border-ink bg-ink text-on-ink" : "border-line bg-surface text-text"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-medium text-text">2. Count what arrived</h3>
+              <p className="text-xs text-text-2">Type 0 if an item didn&apos;t come. The office checks any difference.</p>
+            </div>
+
             {/* Items to receive */}
             <div className="space-y-2">
               {selectedPO.items.map((item) => {
-                const received = receivedQtys[item.id];
-                const receivedNum = received
-                  ? parseFloat(received.qty)
-                  : NaN;
-                const expected = expectedNow(item);
-                const priorReceived = item.receivedSoFarQty ?? 0;
-                const isShort =
-                  !isNaN(receivedNum) && receivedNum < expected;
-                const isOver =
-                  !isNaN(receivedNum) && receivedNum > expected;
-                const isMatch =
-                  !isNaN(receivedNum) && receivedNum === expected;
+                const counted = (receivedQtys[item.id] ?? "") !== "";
 
                 return (
-                  <Card
-                    key={item.id}
-                    className={`overflow-hidden ${
-                      isShort
-                        ? "border-danger/30"
-                        : isMatch
-                          ? "border-ok/30"
-                          : ""
-                    }`}
-                  >
+                  <Card key={item.id} className={`overflow-hidden ${counted ? "border-ok/30" : ""}`}>
                     <div className="px-3 py-2.5">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-sm font-medium text-text">
-                            {item.product}
-                          </p>
-                          <p className="text-xs text-text-3">
-                            {item.sku} &middot;{" "}
-                            {priorReceived > 0
-                              ? `Balance: ${expected} of ${item.orderedOriginalQty ?? item.quantity} ordered (${priorReceived} already received)`
-                              : `Ordered: ${item.quantity}`}{" "}
-                            {item.uom} &middot; RM{" "}
-                            {item.unitPrice.toFixed(2)}/{item.uom}
-                          </p>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-text">{item.product}</p>
+                          <p className="text-xs text-text-3">{item.sku}</p>
                         </div>
-                        {isMatch && (
-                          <Check className="h-5 w-5 text-ok" />
-                        )}
-                        {isShort && (
-                          <Badge
-                            variant="destructive"
-                            className="text-[10px]"
-                          >
-                            Short {expected - receivedNum} {item.uom}
-                          </Badge>
-                        )}
-                        {isOver && (
-                          <Badge
-                            variant="outline"
-                            className="border-warn text-[10px] text-warn-text"
-                          >
-                            Over by {receivedNum - expected} {item.uom}
-                            {priorReceived > 0 ? " — exceeds outstanding balance" : ""}
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div className="mt-2 flex items-center gap-2">
-                        <label className="text-xs text-text-3">
-                          Received:
-                        </label>
-                        <Input
-                          type="number"
-                          inputMode="decimal"
-                          placeholder={`${item.quantity}`}
-                          value={received?.qty ?? ""}
-                          onChange={(e) =>
-                            updateReceivedQty(item.id, e.target.value)
-                          }
-                          className="h-8 w-24 text-center"
-                        />
-                        <span className="text-xs text-text-3">
-                          {item.uom}
-                        </span>
-
-                        {/* Quick match button */}
-                        {!isMatch && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 text-xs text-ok-text"
-                            onClick={() =>
-                              updateReceivedQty(
-                                item.id,
-                                String(item.quantity),
-                              )
-                            }
-                          >
-                            <Check className="mr-1 h-3 w-3" />
-                            Match
-                          </Button>
-                        )}
-                      </div>
-
-                      {/* Discrepancy reason */}
-                      {(isShort || isOver) && (
-                        <div className="mt-2">
+                        <div className="flex shrink-0 items-center gap-2">
                           <Input
-                            placeholder="Reason for discrepancy..."
-                            value={discrepancyReasons[item.id] ?? ""}
-                            onChange={(e) =>
-                              setDiscrepancyReasons((prev) => ({
-                                ...prev,
-                                [item.id]: e.target.value,
-                              }))
-                            }
-                            className="h-8 text-xs"
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            aria-label={`Count of ${item.product}`}
+                            value={receivedQtys[item.id] ?? ""}
+                            onChange={(e) => updateReceivedQty(item.id, e.target.value)}
+                            className="h-10 w-20 text-center"
                           />
+                          <span className="max-w-24 text-xs text-text-2">{item.uom}</span>
                         </div>
-                      )}
+                      </div>
 
                       {/* Expiry date for perishables */}
                       {isPerishable(item.product) && (
@@ -645,58 +615,8 @@ export default function ReceivePage() {
               })}
             </div>
 
-            {/* Invoice photo capture */}
-            <div>
-              <h3 className="mb-1.5 text-sm font-medium text-text">
-                Invoice photo
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {invoicePhotos.map((photo, i) => (
-                  <div
-                    key={i}
-                    className="relative h-20 w-20 overflow-hidden rounded-lg border"
-                  >
-                    <img
-                      src={photo}
-                      alt={`Invoice ${i + 1}`}
-                      className="h-full w-full object-cover"
-                    />
-                    <button
-                      onClick={() => removePhoto(i)}
-                      className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))}
-                {compressing ? (
-                  <div className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-brand/30 text-brand-text">
-                    <Loader2 className="h-5 w-5 animate-spin" />
-                    <span className="text-[10px]">Compressing</span>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => setCameraOpen(true)}
-                    className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-line-2 text-text-3 hover:border-ink hover:text-brand-text"
-                  >
-                    <Camera className="h-5 w-5" />
-                    <span className="text-[10px]">Add photo</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
             {/* Submit */}
             <div className="pb-16">
-              {hasDiscrepancies && (
-                <div className="mb-2 flex items-center gap-2 rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand-text">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>
-                    Some quantities don&apos;t match. Discrepancies will be
-                    flagged for follow-up.
-                  </span>
-                </div>
-              )}
               {submitError && (
                 <div className="mb-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger-text">
                   {submitError}
@@ -704,7 +624,7 @@ export default function ReceivePage() {
               )}
               <Button
                 className="w-full bg-ink hover:bg-ink-hover"
-                disabled={!allReceived || submitting}
+                disabled={!!missingStep || submitting}
                 onClick={submitReceiving}
               >
                 {submitting ? (
@@ -712,7 +632,7 @@ export default function ReceivePage() {
                 ) : (
                   <FileText className="mr-1.5 h-4 w-4" />
                 )}
-                {submitting ? "Submitting..." : "Confirm received"}
+                {submitting ? "Saving..." : (missingStep ?? "Save count")}
               </Button>
             </div>
           </div>
@@ -726,7 +646,7 @@ export default function ReceivePage() {
       <CameraCaptureModal
         open={cameraOpen}
         facingMode="environment"
-        title="Photograph the invoice"
+        title="Photo the delivery paper"
         onCapture={handleCameraCapture}
         onClose={() => setCameraOpen(false)}
       />

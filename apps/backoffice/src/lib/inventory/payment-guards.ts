@@ -26,6 +26,35 @@ export function receiptRequirementMode(raw: string | undefined | null): ReceiptR
   return raw?.trim().toLowerCase() === "block" ? "block" : "warn";
 }
 
+/**
+ * Is there a real supplier invoice behind this bill? (Owner, 27 Dec 2026:
+ * "payments need inv".) Returns why not, or null when payment may start.
+ *
+ * Our own numbers mark a bill still waiting for its invoice: GRNI- always, and
+ * the older bare INV-1234 until someone fills in the due date from the paper.
+ * A supplier may really number its bills INV-1234, so the due date is the way
+ * through. Shapes such as INV-2026-0060 are suppliers' own and are left alone.
+ * Staff claims are backed by the shop receipt and transfers have no supplier.
+ */
+export function missingInvoiceReason(input: {
+  paymentType: string | null | undefined;
+  invoiceNumber: string | null | undefined;
+  dueDate: Date | string | null | undefined;
+  photoCount: number;
+}): "NO_DOCUMENT" | "NO_NUMBER" | null {
+  if (input.paymentType === "STAFF_CLAIM" || input.paymentType === "INTERNAL_TRANSFER") return null;
+  const number = (input.invoiceNumber ?? "").trim();
+  if (!number || /^GRNI-/i.test(number)) return "NO_NUMBER";
+  if (/^INV-\d{3,6}$/i.test(number) && !input.dueDate) return "NO_NUMBER";
+  return input.photoCount > 0 ? null : "NO_DOCUMENT";
+}
+
+export function missingInvoiceMessage(reason: "NO_DOCUMENT" | "NO_NUMBER"): string {
+  return reason === "NO_NUMBER"
+    ? "The supplier's invoice is not in yet. Attach it, with its number and due date, before paying."
+    : "No invoice file is attached. Attach the supplier's invoice before paying.";
+}
+
 /** Money has moved — the invoice's identity (number) and amount are locked. */
 export const MONEY_MOVED_STATUSES = ["PAID", "PARTIALLY_PAID", "DEPOSIT_PAID"] as const;
 
