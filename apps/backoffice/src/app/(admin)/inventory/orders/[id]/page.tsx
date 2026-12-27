@@ -1,10 +1,11 @@
 "use client";
 
-import { formatRM } from "@celsius/shared";
-
 import { useState, useEffect, useCallback, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { toast } from "sonner";
+import { SendOrderByHand } from "@/components/inventory/SendOrderByHand";
+import { buildOrderMessage } from "@/lib/inventory/order-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -17,8 +18,6 @@ import {
   X,
   Plus,
   Save,
-  MessageCircle,
-  Send,
 } from "lucide-react";
 
 type OrderItem = {
@@ -39,7 +38,7 @@ type OrderDetail = {
   totalAmount: number;
   notes: string | null;
   deliveryDate: string | null;
-  outlet: { id: string; name: string };
+  outlet: { id: string; name: string; address?: string | null };
   supplier: {
     id: string;
     name: string;
@@ -63,7 +62,8 @@ type EditItem = {
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   DRAFT: { label: "Draft", color: "bg-sunken text-text-2" },
-  APPROVED: { label: "Confirmed", color: "bg-info-soft text-info-text" },
+  PENDING_APPROVAL: { label: "Waiting for approval", color: "bg-warn-soft text-warn-text" },
+  APPROVED: { label: "To send", color: "bg-warn-soft text-warn-text" },
   SENT: { label: "Sent", color: "bg-ok-soft text-ok-text" },
   AWAITING_DELIVERY: { label: "Awaiting delivery", color: "bg-info-soft text-info-text" },
   COMPLETED: { label: "Completed", color: "bg-ok-soft text-ok-text" },
@@ -136,53 +136,34 @@ export default function EditOrderPage({ params }: { params: Promise<{ id: string
       const origDate = order.deliveryDate ? order.deliveryDate.split("T")[0] : "";
       if (deliveryDate !== origDate) payload.deliveryDate = deliveryDate || null;
 
-      if (Object.keys(payload).length > 0) {
-        await fetch(`/api/inventory/orders/${order.id}`, {
+      const patch = async (body: Record<string, unknown>) => {
+        const res = await fetch(`/api/inventory/orders/${order.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(body),
         });
-      }
+        if (res.ok) return true;
+        const json = await res.json().catch(() => ({}));
+        toast.error(json?.error || "Could not save the order. Try again.");
+        return false;
+      };
+
+      // Never approve on top of a refused edit: the approved order would not be
+      // the one on screen.
+      if (Object.keys(payload).length > 0 && !(await patch(payload))) return;
 
       if (andConfirm) {
-        await fetch(`/api/inventory/orders/${order.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "APPROVED" }),
-        });
-        // Reload to show updated status with WhatsApp button
+        if (await patch({ status: "APPROVED" })) loadOrder();
+      } else if (order.status === "APPROVED") {
         loadOrder();
       } else {
         router.push("/inventory/orders");
       }
+    } catch {
+      toast.error("Network error. Nothing more was saved.");
     } finally {
       setSaving(false);
     }
-  };
-
-  const markAsSent = async () => {
-    if (!order) return;
-    setSaving(true);
-    try {
-      await fetch(`/api/inventory/orders/${order.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "AWAITING_DELIVERY" }),
-      });
-      router.push("/inventory/orders");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const buildWhatsAppUrl = () => {
-    if (!order?.supplier?.phone) return "";
-    const items = editItems
-      .filter((i) => !i.removed)
-      .map((i) => `• ${i.product} (${i.packageLabel}) × ${i.qtyStr}`).join("\n");
-    const msg = `Hi, this is Celsius Coffee.\n\nPO: ${order.orderNumber}\nOutlet: ${order.outlet.name}\n${deliveryDate ? `Delivery: ${deliveryDate}\n` : ""}\nOrder:\n${items}\n\nTotal: ${formatRM(total)}\n\nThank you!`;
-    const phone = order.supplier.phone.replace(/[^0-9]/g, "");
-    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
   };
 
   if (loading) {
@@ -204,9 +185,28 @@ export default function EditOrderPage({ params }: { params: Promise<{ id: string
     );
   }
 
-  const isDraft = order.status === "DRAFT";
+  const isDraft = order.status === "DRAFT" || order.status === "PENDING_APPROVAL";
   const isApproved = order.status === "APPROVED";
   const statusConfig = STATUS_LABELS[order.status];
+  const savedDate = order.deliveryDate ? order.deliveryDate.split("T")[0] : "";
+  const hasUnsavedChanges =
+    deliveryDate !== savedDate ||
+    editItems.some((i) => {
+      const saved = order.items.find((o) => o.id === i.id);
+      return i.removed || !saved || parseFloat(i.qtyStr) !== Number(saved.quantity) || parseFloat(i.priceStr) !== Number(saved.unitPrice);
+    });
+  const message = buildOrderMessage({
+    orderNumber: order.orderNumber,
+    outletName: order.outlet.name,
+    outletAddress: order.outlet.address,
+    deliveryDate: order.deliveryDate,
+    notes: order.notes,
+    items: order.items.map((i) => ({
+      name: i.product.name,
+      quantity: Number(i.quantity),
+      unit: i.productPackage?.packageLabel ?? i.productPackage?.label ?? i.product.baseUom ?? "pcs",
+    })),
+  });
 
   return (
     <div className="px-4 pt-6 pb-10 md:px-8">
@@ -241,27 +241,28 @@ export default function EditOrderPage({ params }: { params: Promise<{ id: string
           {isDraft && (
             <Button onClick={() => saveOrder(true)} disabled={saving} className="bg-ink text-on-ink hover:bg-ink-hover">
               {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
-              Confirm Request
-            </Button>
-          )}
-          {isApproved && order.supplier?.phone && (
-            <a href={buildWhatsAppUrl()} target="_blank" rel="noopener noreferrer">
-              <Button className="bg-ink text-on-ink hover:bg-ink-hover">
-                <MessageCircle className="mr-1.5 h-4 w-4" />
-                WhatsApp Supplier
-              </Button>
-            </a>
-          )}
-          {isApproved && (
-            <Button onClick={markAsSent} disabled={saving} className="bg-ink text-on-ink hover:bg-ink-hover">
-              {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
-              Mark as Sent
+              Approve
             </Button>
           )}
         </div>
       </div>
 
       <div className="mx-auto max-w-3xl space-y-6">
+        {isApproved && (
+          <div className="rounded-lg border bg-surface p-4">
+            <p className="text-sm font-semibold text-text">Send this order</p>
+            <p className="mb-3 mt-0.5 text-[13px] text-text-2">Open WhatsApp, check the list, press Send there, then mark it as sent.</p>
+            <pre className="mb-3 whitespace-pre-wrap rounded-ctl bg-sunken p-3 font-sans text-[13px] text-text">{message}</pre>
+            <SendOrderByHand
+              orderId={order.id}
+              phone={order.supplier?.phone}
+              message={message}
+              blockedReason={hasUnsavedChanges ? "Save your changes first, so the message matches the order." : undefined}
+              onSent={() => router.push("/inventory/orders")}
+            />
+          </div>
+        )}
+
         {/* Deposit requirement banner — shown when supplier requires upfront deposit */}
         {order.supplier?.depositPercent != null && order.supplier.depositPercent > 0 && (
           <div className="rounded-lg border border-line bg-warn-soft p-3">

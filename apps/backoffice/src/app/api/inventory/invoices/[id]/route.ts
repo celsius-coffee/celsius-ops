@@ -9,6 +9,8 @@ import {
   amountMismatchesOrder,
   isOverpayment,
   isPayerRole,
+  missingInvoiceMessage,
+  missingInvoiceReason,
   moneyHasMoved,
   receiptRequirementMode,
 } from "@/lib/inventory/payment-guards";
@@ -59,6 +61,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         issueDate: true,
         dueDate: true,
         aiPrefilledAt: true,
+        paymentType: true,
+        photos: true,
         flags: true,
         order: {
           select: {
@@ -143,6 +147,27 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             error: "Verify the captured invoice amount before recording a payment.",
             code: "UNVERIFIED_CAPTURE",
           },
+          { status: 409 },
+        );
+      }
+    }
+
+    // 4. No supplier payment without the supplier's invoice, deposits and
+    //    pay-first included. Judged on the row as it will be after this request.
+    //    A payment already started is let through to PAID: the money may have
+    //    left the bank, and the record has to follow the bank.
+    const startsPayment =
+      isPaymentInput || (typeof status === "string" && PAYMENT_STATUSES.includes(status));
+    if (startsPayment && current.status !== "INITIATED") {
+      const missing = missingInvoiceReason({
+        paymentType: current.paymentType,
+        invoiceNumber: invoiceNumber !== undefined ? String(invoiceNumber ?? "") : current.invoiceNumber,
+        dueDate: dueDate !== undefined ? dueDate : current.dueDate,
+        photoCount: Array.isArray(photos) ? photos.length : current.photos.length,
+      });
+      if (missing) {
+        return NextResponse.json(
+          { error: missingInvoiceMessage(missing), code: "INVOICE_REQUIRED", reason: missing },
           { status: 409 },
         );
       }

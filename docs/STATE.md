@@ -11,6 +11,23 @@ current month.
 
 ## Verified facts
 
+- 2026-12-27 — **New procurement flow, part 1 (PR open, not live).** Owner's
+  decisions 25-27 Dec. Orders: Approve, then "To send" (`APPROVED`), a person
+  opens WhatsApp (supplier's chat, or the picker for a group), then Mark as
+  sent, which PATCHes `sentByHand: true` so the API number does not send the
+  same order again (7 suppliers are on ASSIST). Opening WhatsApp no longer
+  counts as sent. Deliveries (staff web): photo, say what the paper is
+  (`paper`: DO / INVOICE / BOTH), blind count; a DO never goes on the bill.
+  Whoever approved the order cannot count it (owner/admin exempt). Payments:
+  `missingInvoiceReason` refuses to start a supplier payment without a real
+  invoice number and file (409 `INVOICE_REQUIRED`); staff claims, transfers and
+  payments already INITIATED are let through. **Found: the invoice reader has
+  filled in no bill since at least August.** The staff app called
+  `/api/inventory/extract` without signing in, sent inline photos as links, and
+  skipped `GRNI-` rows; fixed with a service token, untested against the real
+  model. Not built: Maybank file, Sunday-only counts, group invoices, manager
+  app (`staff-native`) screens. Overlaps draft #1297 on the receiving files.
+
 - 2026-12-25 — **Apple/Google Pay on the web checkout broke at Putrajaya and
   Tamarind when Stripe Connect went live (#1311, 21 Dec 01:03 MYT).** Web wallet
   orders paid: Putrajaya 155/177 before, 11/52 after; Tamarind 16/23, then 0/7;

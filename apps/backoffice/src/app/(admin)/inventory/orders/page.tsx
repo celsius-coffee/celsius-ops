@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { useFetch } from "@/lib/use-fetch";
 import { KeyNumber } from "@/components/ui/key-number";
 import { EditOrderModal } from "@/components/inventory/EditOrderModal";
+import { SendOrderByHand } from "@/components/inventory/SendOrderByHand";
+import { buildOrderMessage, orderWhatsAppLinks } from "@/lib/inventory/order-message";
 import {
   Search,
   ChevronDown,
@@ -91,7 +93,7 @@ type Order = {
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: typeof Clock }> = {
   DRAFT: { label: "Draft", color: "bg-sunken text-text-2", icon: FileText },
   PENDING_APPROVAL: { label: "Waiting for approval", color: "bg-warn-soft text-warn-text", icon: Clock },
-  APPROVED: { label: "Confirmed", color: "bg-info-soft text-info-text", icon: CheckCircle2 },
+  APPROVED: { label: "To send", color: "bg-warn-soft text-warn-text", icon: MessageCircle },
   SENT: { label: "Sent", color: "bg-info-soft text-info-text", icon: MessageCircle },
   AWAITING_DELIVERY: { label: "Awaiting delivery", color: "bg-info-soft text-info-text", icon: Truck },
   PARTIALLY_RECEIVED: { label: "Short delivered", color: "bg-warn-soft text-warn-text", icon: AlertTriangle },
@@ -100,8 +102,8 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: typeof
 };
 
 const NEXT_ACTIONS: Record<string, { status: string; label: string; icon: typeof Clock; color: string }[]> = {
-  DRAFT: [],
-  PENDING_APPROVAL: [],
+  DRAFT: [{ status: "APPROVED", label: "Approve", icon: CheckCircle2, color: "bg-ink text-on-ink hover:bg-ink-hover" }],
+  PENDING_APPROVAL: [{ status: "APPROVED", label: "Approve", icon: CheckCircle2, color: "bg-ink text-on-ink hover:bg-ink-hover" }],
   APPROVED: [],
   SENT: [],
   AWAITING_DELIVERY: [],
@@ -148,7 +150,7 @@ export default function OrdersPage() {
     if (createdTo) params.set("createdTo", createdTo);
     return `/api/inventory/orders?${params.toString()}`;
   })();
-  type OrdersResponse = { orders: Order[]; summary: { total: number; draft: number; active: number; completed: number; totalValue: number } };
+  type OrdersResponse = { orders: Order[]; summary: { total: number; draft: number; active: number; completed: number; toApprove?: number; toSend?: number; totalValue: number } };
   const { data, isLoading: loading, mutate: loadOrders } = useFetch<OrdersResponse>(url);
   const orders: Order[] = data?.orders ?? [];
   const summary = data?.summary ?? { total: 0, draft: 0, active: 0, completed: 0, totalValue: 0 };
@@ -202,12 +204,15 @@ export default function OrdersPage() {
     }
   };
 
-  const buildWhatsAppUrl = (order: Order) => {
-    const items = order.items.map((i) => `• ${i.product} (${i.uom || i.package}) × ${i.quantity}`).join("\n");
-    const msg = `Hi, this is Celsius Coffee.\n\nPO: ${order.orderNumber}\nOutlet: ${order.outlet}\n${order.deliveryDate ? `Delivery: ${order.deliveryDate}\n` : ""}\nOrder:\n${items}\n\nTotal: ${formatRM(order.totalAmount)}\n\n${order.notes ? `Notes: ${order.notes}\n\n` : ""}Thank you!`;
-    const phone = order.supplierPhone.replace(/[^0-9]/g, "");
-    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
-  };
+  const messageFor = (order: Order) =>
+    buildOrderMessage({
+      orderNumber: order.orderNumber,
+      outletName: order.outlet,
+      deliveryDate: order.deliveryDate,
+      notes: order.notes,
+      items: order.items.map((i) => ({ name: i.product, quantity: i.quantity, unit: i.uom || i.package })),
+    });
+  const buildWhatsAppUrl = (order: Order) => orderWhatsAppLinks(order.supplierPhone, messageFor(order)).direct ?? "";
 
   // ── Computed from API-filtered results ───────────────────────────────────
 
@@ -222,9 +227,10 @@ export default function OrdersPage() {
     );
   }
 
-  const onTheWay = orders.filter((o) => ["APPROVED", "SENT", "AWAITING_DELIVERY"].includes(o.status));
+  const onTheWay = orders.filter((o) => ["SENT", "AWAITING_DELIVERY"].includes(o.status));
+  const toSend = summary.toSend ?? 0;
   const shortDelivered = orders.filter((o) => o.status === "PARTIALLY_RECEIVED").length;
-  const waitingApproval = orders.filter((o) => o.status === "PENDING_APPROVAL").length;
+  const waitingApproval = summary.toApprove ?? 0;
   const btn = "inline-flex h-9 items-center gap-1.5 rounded-ctl px-3 text-[13px] font-medium disabled:opacity-50";
 
   return (
@@ -241,13 +247,13 @@ export default function OrdersPage() {
 
       <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KeyNumber label="Open orders" value={String(summary.active)}
-          note={<><b className="font-semibold text-text-2">{summary.draft}</b> {summary.draft === 1 ? "draft" : "drafts"} not sent yet</>} />
+          note={<>orders in this view: <b className="font-semibold text-text-2">{formatRM(orders.reduce((a, o) => a + o.totalAmount, 0))}</b></>} />
         <KeyNumber label="On the way" value={String(onTheWay.length)}
           note={<><b className="font-semibold text-text-2">{formatRM(onTheWay.reduce((a, o) => a + o.totalAmount, 0))}</b> of stock to receive</>} />
         <KeyNumber label="Short delivered" value={String(shortDelivered)} tone={shortDelivered > 0 ? "warn" : undefined}
           note={shortDelivered > 0 ? "chase the rest or close short" : "nothing came short"} />
         <KeyNumber label="Waiting for approval" value={String(waitingApproval)} tone={waitingApproval > 0 ? "warn" : undefined}
-          note={<>orders in this view: <b className="font-semibold text-text-2">{formatRM(summary.totalValue)}</b></>} />
+          note={toSend > 0 ? <><b className="font-semibold text-text-2">{toSend}</b> approved, still to send</> : "nothing left to send"} />
       </div>
 
       <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
@@ -256,7 +262,7 @@ export default function OrdersPage() {
           <Input placeholder="Search by PO number, supplier or outlet..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {([["active", "Open"], ["completed", "Completed"], ["all", "All"]] as const).map(([value, label]) => (
+          {([["active", "Open"], ["approve", "To approve"], ["tosend", "To send"], ["completed", "Completed"], ["all", "All"]] as const).map(([value, label]) => (
             <button key={value} onClick={() => setTab(value)}
               className={`rounded-full border px-3 py-1 text-xs transition-colors ${tab === value ? "border-text bg-raised font-semibold text-text" : "border-line text-text-2 hover:bg-sunken"}`}>
               {label}
@@ -349,9 +355,15 @@ export default function OrdersPage() {
                       })}
                     </div>
                   )}
+                  {order.status === "APPROVED" && (
+                    <div className="mt-3">
+                      <p className="mb-2 text-[13px] text-text-2">Approved. Open WhatsApp, press Send there, then mark it as sent.</p>
+                      <SendOrderByHand orderId={order.id} phone={order.supplierPhone} message={messageFor(order)} onSent={() => loadOrders()} />
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Link href={`/inventory/orders/${order.id}`} className={`${btn} border border-line bg-surface text-text hover:bg-sunken`}>Open order</Link>
-                    {order.supplierPhone && ["APPROVED", "SENT", "AWAITING_DELIVERY"].includes(order.status) && (
+                    {order.supplierPhone && ["SENT", "AWAITING_DELIVERY"].includes(order.status) && (
                       <a href={buildWhatsAppUrl(order)} target="_blank" className={`${btn} border border-line bg-surface text-text hover:bg-sunken`}><MessageCircle className="h-4 w-4" />WhatsApp supplier</a>
                     )}
                     {actions.map((a) => (

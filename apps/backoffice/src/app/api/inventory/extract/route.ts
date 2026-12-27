@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
+import { verifyServiceToken } from "@celsius/auth";
 import { requireAuth } from "@/lib/auth";
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -35,8 +36,13 @@ type ExtractedInvoice = {
 };
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req);
-  if (auth.error) return auth.error;
+  // The staff app reads delivery invoices server to server with a short-lived
+  // service token; everyone else needs a back office sign-in.
+  const bearer = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!bearer || !(await verifyServiceToken(bearer, "inventory.extract-invoice"))) {
+    const auth = await requireAuth(req);
+    if (auth.error) return auth.error;
+  }
   try {
     const body = await req.json();
     const { urls, context, productNames, supplierNames, orderItems, outletNames } = body as { urls: string[]; context?: string; productNames?: string[]; supplierNames?: string[]; orderItems?: string[]; outletNames?: string[] };
@@ -70,6 +76,14 @@ export async function POST(req: NextRequest) {
         } catch {
           // Skip failed PDF fetches
         }
+      } else if (url.startsWith("data:")) {
+        // The staff web app stores its camera photos inline.
+        const m = url.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/);
+        if (!m) continue;
+        contentBlocks.push({
+          type: "image",
+          source: { type: "base64", media_type: m[1] as "image/jpeg" | "image/png" | "image/webp" | "image/gif", data: m[2] },
+        });
       } else {
         // For images, send as image URL
         contentBlocks.push({

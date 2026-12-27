@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { AuthError, getUserFromHeaders, requireRole, type SessionUser } from "@/lib/auth";
 import { computeDepositAmount } from "@/lib/inventory/deposit";
 import { mintPlaceholderNumber, placeholderIdsOnCancelledPo } from "@/lib/inventory/placeholder-number";
-import { sendPurchaseOrder } from "@/lib/inventory/procurement-po-send";
+import { notePurchaseOrderSentByHand, sendPurchaseOrder } from "@/lib/inventory/procurement-po-send";
 import { guardOrderLinePrices, type PoLineInput } from "@/lib/inventory/po-price-guard";
 import { poTransitionError } from "@/lib/inventory/po-status";
 
@@ -275,8 +275,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // Auto-send the order block to the supplier on the SENT / AWAITING_DELIVERY
     // transition (flag-gated + automationMode dial + de-duped per PO). Awaited so it
     // runs to completion before the response; it's internally guarded and never throws.
+    // `sentByHand`: a person already sent it from their own WhatsApp, so sending
+    // again from the API number would give the supplier the same order twice.
     if (status === "SENT" || status === "AWAITING_DELIVERY") {
-      await sendPurchaseOrder(order);
+      if (body.sentByHand === true) await notePurchaseOrderSentByHand(order, caller.name);
+      else await sendPurchaseOrder(order);
     }
 
     // Cascade cancel: when a PO is cancelled, drop any GRNI placeholder

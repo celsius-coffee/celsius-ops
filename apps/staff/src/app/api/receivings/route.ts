@@ -1,11 +1,14 @@
-import { NextResponse, NextRequest } from "next/server";
-import { resolveReceiptPackages } from "@celsius/db";
+import { NextResponse, NextRequest, after } from "next/server";
+import { isWaitingForInvoice, PAPER_NOTE, paperUse, parseDeliveryPaper, resolveReceiptPackages } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { adjustStockBalance } from "@/lib/stock";
 import { getSession } from "@/lib/auth";
 import { checkModuleAccess } from "@/lib/check-module-access";
 import { logActivity } from "@/lib/activity-log";
 import { aiPrefillInvoice } from "@/lib/ai-prefill";
+
+// Room for the invoice read that runs after the count is saved (45 s limit).
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -104,6 +107,7 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json();
   const { orderId, outletId, supplierId, items, notes, status, invoicePhotos } = body;
+  const paper = parseDeliveryPaper(body.paper);
 
   // Staff/managers may only record receivings for their own outlet.
   const isAdmin = session.role === "OWNER" || session.role === "ADMIN";
@@ -130,8 +134,16 @@ export async function POST(req: NextRequest) {
     // require an attached invoice at receive time.
     const order = await prisma.order.findUnique({
       where: { id: orderId },
-      select: { status: true },
+      select: { status: true, approvedById: true },
     });
+    // The person who approved the order doesn't also count what arrived.
+    // Owners and admins can, so a delivery is never stuck at the door.
+    if (order?.approvedById && order.approvedById === session.id && !isAdmin) {
+      return NextResponse.json(
+        { error: "You approved this order, so someone else at the outlet needs to count the delivery." },
+        { status: 403 },
+      );
+    }
     const RECEIVABLE = ["SENT", "AWAITING_DELIVERY", "PARTIALLY_RECEIVED"];
     if (order && !RECEIVABLE.includes(order.status)) {
       const msg =
@@ -204,7 +216,7 @@ export async function POST(req: NextRequest) {
       supplierId,
       receivedById: session.id,
       status: receivingStatus,
-      notes: notes || null,
+      notes: [paper ? PAPER_NOTE[paper] : null, notes || null].filter(Boolean).join(" ") || null,
       invoicePhotos: invoicePhotos || [],
       items: {
         create: items.map((i: { productId: string; productPackageId?: string; orderedQty?: number; receivedQty: number; expiryDate?: string; discrepancyReason?: string }, idx: number) => ({
@@ -329,22 +341,23 @@ export async function POST(req: NextRequest) {
 
       let placeholderInvoiceId: string | null = null;
       if (existing) {
-        const isPlaceholder =
-          existing.invoiceNumber.startsWith("INV-") &&
-          existing.dueDate == null &&
-          existing.status === "PENDING";
+        const isPlaceholder = isWaitingForInvoice(existing);
+        const use = paperUse(paper, existing.invoiceNumber);
         const updateData: Record<string, unknown> = {};
-        if (invoicePhotos && invoicePhotos.length > 0) {
+        if (use.attach && invoicePhotos && invoicePhotos.length > 0) {
           updateData.photos = { push: invoicePhotos };
         }
         if (isPlaceholder) updateData.amount = newTotalAmount;
         if (Object.keys(updateData).length > 0) {
           await prisma.invoice.update({ where: { id: existing.id }, data: updateData });
         }
-        if (isPlaceholder) placeholderInvoiceId = existing.id;
+        if (isPlaceholder && use.read) placeholderInvoiceId = existing.id;
       } else if (supplierId) {
         const invCount = await prisma.invoice.count();
-        const invoiceNumber = `INV-${String(invCount + 1).padStart(4, "0")}`;
+        // GRNI- marks a bill still waiting for the supplier's invoice (see
+        // apps/backoffice/src/lib/inventory/placeholder-number.ts).
+        const invoiceNumber = `GRNI-${String(invCount + 1).padStart(4, "0")}`;
+        const use = paperUse(paper, "INV-");
         const created = await prisma.invoice.create({
           data: {
             invoiceNumber,
@@ -353,11 +366,11 @@ export async function POST(req: NextRequest) {
             supplierId,
             amount: newTotalAmount,
             status: "PENDING",
-            photos: invoicePhotos || [],
+            photos: use.attach ? invoicePhotos || [] : [],
             notes: notes ? `From receiving: ${notes}` : null,
           },
         });
-        placeholderInvoiceId = created.id;
+        if (use.read) placeholderInvoiceId = created.id;
       }
 
       // Fire-and-forget AI prefill on the placeholder. Pulls invoice number,
@@ -366,7 +379,10 @@ export async function POST(req: NextRequest) {
       // Failures are logged inside aiPrefillInvoice; they don't block the
       // receiving response.
       if (placeholderInvoiceId && invoicePhotos && invoicePhotos.length > 0) {
-        void aiPrefillInvoice(placeholderInvoiceId, invoicePhotos);
+        // `after` keeps the function alive until the read finishes; a bare
+        // promise is dropped as soon as the response is sent.
+        const invoiceId = placeholderInvoiceId;
+        after(() => aiPrefillInvoice(invoiceId, invoicePhotos));
       }
     } catch (err) {
       console.error("[staff receivings] placeholder invoice attach/create failed:", err);

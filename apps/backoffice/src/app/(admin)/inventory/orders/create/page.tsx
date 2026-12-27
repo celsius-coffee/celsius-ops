@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
+import { orderWhatsAppLinks } from "@/lib/inventory/order-message";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -633,50 +634,46 @@ export default function CreateOrderPage() {
       if (!group) return;
       const deliveryDate = deliveryDates[group.supplierId] || null;
 
-      let orderId = editingDraftId;
-
+      // Approving here makes the order real; it stays "To send" until someone
+      // marks it sent, because opening WhatsApp doesn't prove Send was pressed.
+      const refused = async (res: Response) => {
+        const json = await res.json().catch(() => ({}));
+        alert(json.error || "Could not save the order. Nothing was opened in WhatsApp.");
+      };
+      // clientRequestId is stable across retries for this supplier, so a
+      // network retry returns the existing PO instead of creating a second.
+      const orderRes = await fetch("/api/inventory/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          outletId: selectedOutletId,
+          supplierId: whatsappDialog.supplierId,
+          items: group.items.map((item) => ({
+            productId: item.productId,
+            productPackageId: item.productPackageId || undefined,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+          })),
+          notes: orderNotes || null,
+          deliveryDate,
+          clientRequestId: getRequestId(whatsappDialog.supplierId),
+        }),
+      });
+      if (!orderRes.ok) return void (await refused(orderRes));
+      const created = (await orderRes.json()) as { id: string; orderNumber: string };
+      const orderId = created.id;
+      const approveRes = await fetch(`/api/inventory/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "APPROVED" }),
+      });
+      if (!approveRes.ok) return void (await refused(approveRes));
+      clearRequestId(whatsappDialog.supplierId);
+      // A saved draft being edited is replaced by the order just approved, so
+      // what the supplier reads is what is on the order.
       if (editingDraftId) {
-        // Update existing draft then mark as Awaiting Delivery (transmit step)
-        await fetch(`/api/inventory/orders/${editingDraftId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "AWAITING_DELIVERY" }),
-        });
-      } else {
-        // Create new order. clientRequestId is stable across retries
-        // for this supplier — server upserts on it so a network retry
-        // returns the existing PO instead of creating a second one.
-        const clientRequestId = getRequestId(whatsappDialog.supplierId);
-        const orderRes = await fetch("/api/inventory/orders", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            outletId: selectedOutletId,
-            supplierId: whatsappDialog.supplierId,
-            items: group.items.map((item) => ({
-              productId: item.productId,
-              productPackageId: item.productPackageId || undefined,
-              quantity: item.quantity,
-              unitPrice: item.unitPrice,
-            })),
-            notes: orderNotes || null,
-            deliveryDate,
-            clientRequestId,
-          }),
-        });
-
-        if (orderRes.ok) {
-          const order = await orderRes.json();
-          orderId = order.id;
-          // Successful create — drop the idempotency key so the next
-          // genuinely-new submit for this supplier mints a fresh one.
-          clearRequestId(whatsappDialog.supplierId);
-          await fetch(`/api/inventory/orders/${order.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ status: "AWAITING_DELIVERY" }),
-          });
-        }
+        await fetch(`/api/inventory/orders/${editingDraftId}`, { method: "DELETE" });
+        setEditingDraftId(null);
       }
 
       // mode='direct' opens chat with the supplier's saved number.
@@ -684,19 +681,16 @@ export default function CreateOrderPage() {
       // (group OR contact) from their list and the message is pre-filled.
       // WhatsApp doesn't expose group IDs in their deep-link API, so the
       // picker is the only way to send to a group with prefilled text.
-      const phone = whatsappDialog.phone.replace(/\+/g, "");
-      const text = encodeURIComponent(whatsappDialog.message);
-      const url = whatsappMode === "picker"
-        ? `https://wa.me/?text=${text}`
-        : `https://wa.me/${phone}?text=${text}`;
-      window.open(url, "_blank");
+      const message = whatsappDialog.message.replace("\nDate: ", () => `\nPO #: ${created.orderNumber}\nDate: `);
+      const links = orderWhatsAppLinks(whatsappDialog.phone, message);
+      window.open(whatsappMode === "direct" && links.direct ? links.direct : links.picker, "_blank");
 
       setCart((prev) => prev.filter((c) => c.supplierId !== whatsappDialog.supplierId));
       setWhatsappDialog({ open: false, supplier: "", supplierId: "", message: "", phone: "", items: [] });
 
-      // If cart is now empty after sending, navigate back
+      // Nothing left to order: go to the order itself, where it is marked as sent
       if (cart.filter((c) => c.supplierId !== whatsappDialog.supplierId).length === 0) {
-        router.push("/inventory/orders");
+        router.push(`/inventory/orders/${orderId}`);
       }
     } catch (err) {
       console.error("Failed to create order:", err);
@@ -1317,6 +1311,9 @@ export default function CreateOrderPage() {
             >
               Send to a group / pick chat →
             </button>
+            <p className="text-center text-[13px] text-text-2">
+              This approves the order. After you press Send in WhatsApp, mark it as sent on the order page.
+            </p>
             <p className="text-[10px] text-text-3 text-center">
               WhatsApp doesn&apos;t allow direct group links. The group option opens WhatsApp&apos;s chat picker with the message pre-filled — tap the supplier&apos;s group, hit send.
             </p>

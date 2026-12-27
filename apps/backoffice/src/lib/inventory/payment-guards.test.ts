@@ -6,6 +6,7 @@ import {
   isApprovableClaimStatus,
   isOverpayment,
   isPayerRole,
+  missingInvoiceReason,
   moneyHasMoved,
   receiptRequirementMode,
 } from "./payment-guards";
@@ -84,5 +85,29 @@ describe("role / status predicates", () => {
     expect(canReceiveOrder("PARTIALLY_RECEIVED")).toBe(true);
     expect(canReceiveOrder("COMPLETED")).toBe(false);
     expect(canReceiveOrder("DRAFT")).toBe(false);
+  });
+});
+
+describe("missingInvoiceReason", () => {
+  const bill = { paymentType: "SUPPLIER", invoiceNumber: "YSIV2611-2180", dueDate: null, photoCount: 1 };
+  it("lets a real invoice with its file through", () => {
+    expect(missingInvoiceReason(bill)).toBeNull();
+    expect(missingInvoiceReason({ ...bill, invoiceNumber: "INV-2026-0060" })).toBeNull();
+  });
+  it("stops our own waiting numbers, even with a delivery order photo", () => {
+    expect(missingInvoiceReason({ ...bill, invoiceNumber: "GRNI-CC003-3914" })).toBe("NO_NUMBER");
+    expect(missingInvoiceReason({ ...bill, invoiceNumber: "GRNI-3915", dueDate: "2027-01-10" })).toBe("NO_NUMBER");
+    expect(missingInvoiceReason({ ...bill, invoiceNumber: "INV-1844" })).toBe("NO_NUMBER");
+    expect(missingInvoiceReason({ ...bill, invoiceNumber: " " })).toBe("NO_NUMBER");
+  });
+  it("accepts INV-1234 once the due date is filled in from the paper", () => {
+    expect(missingInvoiceReason({ ...bill, invoiceNumber: "INV-1844", dueDate: "2027-01-10" })).toBeNull();
+  });
+  it("stops a number typed in without the file", () => {
+    expect(missingInvoiceReason({ ...bill, photoCount: 0 })).toBe("NO_DOCUMENT");
+  });
+  it("leaves staff claims and transfers alone", () => {
+    expect(missingInvoiceReason({ ...bill, paymentType: "STAFF_CLAIM", invoiceNumber: "GRNI-3915" })).toBeNull();
+    expect(missingInvoiceReason({ ...bill, paymentType: "INTERNAL_TRANSFER", photoCount: 0 })).toBeNull();
   });
 });

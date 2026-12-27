@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
   ];
 
   const pendingInvoiceWhere: Prisma.InvoiceWhereInput = {
-    invoiceNumber: { startsWith: "INV-" },
+    AND: [{ OR: [{ invoiceNumber: { startsWith: "GRNI-" } }, { invoiceNumber: { startsWith: "INV-" } }] }],
     dueDate: null,
     status: "PENDING",
     orderId: { not: null },

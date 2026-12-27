@@ -989,14 +989,10 @@ export function EditOrderModal({
               </Button>
             )}
             {order.status === "APPROVED" && (
-              <Button
-                onClick={() => patchStatus("SENT")}
-                disabled={statusBusy || editSaving || uploading}
-                className="bg-primary hover:bg-primary/90"
-              >
-                {statusBusy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
-                Send to supplier
-              </Button>
+              <a href={`/inventory/orders/${order.id}`} className={buttonVariants({ variant: "outline" })}>
+                <Send className="mr-1.5 h-4 w-4" />
+                Send on WhatsApp
+              </a>
             )}
             {["SENT", "CONFIRMED", "AWAITING_DELIVERY"].includes(order.status) && (
               <Button
@@ -1037,7 +1033,7 @@ export function EditOrderModal({
             {editSaving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
             {confirmOnSave ? "Upload invoice" : "Save changes"}
           </Button>
-          {order && ["SENT", "APPROVED"].includes(order.status) && (
+          {order && order.status === "SENT" && (
             <Button
               disabled={editSaving || uploading}
               variant="outline"

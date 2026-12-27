@@ -21,6 +21,8 @@ export async function GET(req: NextRequest) {
 
   const where: Record<string, unknown> = { orderType: "PURCHASE_ORDER" };
   if (tab === "active") where.status = { in: ACTIVE_STATUSES };
+  else if (tab === "approve") where.status = { in: ["DRAFT", "PENDING_APPROVAL"] };
+  else if (tab === "tosend") where.status = "APPROVED";
   else if (tab === "completed") where.status = { in: COMPLETED_STATUSES };
   else if (tab === "receivable") where.status = { in: RECEIVABLE_STATUSES };
 
@@ -172,6 +174,8 @@ export async function GET(req: NextRequest) {
     draft: 0,
     active: 0,
     completed: 0,
+    toApprove: 0,
+    toSend: 0,
     totalValue: 0,
   };
   for (const g of summaryGroups) {
@@ -179,6 +183,8 @@ export async function GET(req: NextRequest) {
     const value = Number(g._sum.totalAmount ?? 0);
     summary.total += count;
     summary.totalValue += value;
+    if (g.status === "DRAFT" || g.status === "PENDING_APPROVAL") summary.toApprove += count;
+    if (g.status === "APPROVED") summary.toSend += count;
     if ((g.status as string) === "DRAFT") summary.draft += count;
     else if (g.status === "COMPLETED") summary.completed += count;
     else if (ACTIVE_STATUSES.includes(g.status)) summary.active += count;
