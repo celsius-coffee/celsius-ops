@@ -4,7 +4,7 @@
  */
 
 import {
-  CART_MIN_PACKAGE_NOTE,
+  quoteCartBooking,
   cartOatMilkLine,
   parseCartEventDate,
   type CartPaymentPlan,
@@ -99,6 +99,34 @@ export function cartFirstName(customerName: string | null | undefined): string {
   return name.split(/\s+/)[0] ?? name;
 }
 
+/**
+ * For a party under 100 cups: why the quotation says 100, and what the same
+ * booking costs in 7 oz cups when they picked 13 oz. Empty at 100 and above.
+ */
+export function cartSmallPartyNote(quote: CartQuote): string {
+  if (!quote.minimumPackageApplied) return "";
+  const lines = [
+    `You asked for ${quote.requestedCups} cups. Our smallest booking is 100, so your guests can come back for a second drink.`,
+  ];
+  if (quote.cupSize === "13oz") {
+    const smaller = quoteCartBooking("7oz", quote.requestedCups, quote.brandingRm > 0, quote.oatMilkCups);
+    lines.push(`If you prefer a lower total, the same booking in 7 oz cups is RM ${formatCartRm(smaller.totalRm)}. Tap Adjust to change the cup size.`);
+  }
+  return lines.join("\n\n");
+}
+
+/** Sent instead of the same quotation again when a new form changes nothing we charge for. */
+export function buildCartSameQuoteReply(quote: CartQuote): string {
+  const note = cartSmallPartyNote(quote);
+  return stripCartWhatsAppCopy(
+    [
+      `Your quotation stays at RM ${formatCartRm(quote.totalRm)}.`,
+      ...(note ? [note] : []),
+      "Tap Proceed to continue, or tell us here if you have a question.",
+    ].join("\n\n"),
+  );
+}
+
 export function buildCartShortQuoteBody(opts: {
   quote: CartQuote;
   plan?: CartPaymentPlan | null;
@@ -108,11 +136,11 @@ export function buildCartShortQuoteBody(opts: {
   const totalRm = opts.plan?.totalRm ?? opts.quote.totalRm;
   const lines = [
     `${opts.quote.cups} cups (${size}) at RM ${opts.quote.perCupRm.toFixed(2)}/cup = RM ${formatCartRm(opts.quote.drinksRm)}`,
-    ...(opts.quote.minimumPackageApplied ? [CART_MIN_PACKAGE_NOTE] : []),
     `Event charge RM ${formatCartRm(opts.quote.eventChargeRm)}`,
     ...(opts.quote.brandingRm > 0 ? [`Custom cart and cup branding RM ${formatCartRm(opts.quote.brandingRm)}`] : []),
     ...(opts.quote.oatMilkRm > 0 ? [cartOatMilkLine(opts.quote)] : []),
     `Total RM ${formatCartRm(totalRm)}`,
+    ...(opts.quote.minimumPackageApplied ? [cartSmallPartyNote(opts.quote)] : []),
     "Please review the quotation.",
   ];
   if (opts.checkoutError) {
@@ -282,7 +310,9 @@ export const CART_DISCOUNT_HOLD_REPLY = stripCartWhatsAppCopy(
 export function buildCartQuoteReminder(opts: {
   customerName?: string | null;
   eventDate?: string | null;
+  quote?: CartQuote | null;
 }): string {
+  const note = opts.quote ? cartSmallPartyNote(opts.quote) : "";
   const name = cartFirstName(opts.customerName);
   const hello = name ? `Hi ${name},` : "Hi,";
   const dateBit = opts.eventDate ? ` for ${formatCartCustomerDate(opts.eventDate)}` : "";
@@ -290,6 +320,7 @@ export function buildCartQuoteReminder(opts: {
     [
       `${hello} just checking in on your coffee cart quotation${dateBit}.`,
       "",
+      ...(note ? [note, ""] : []),
       "Tap Proceed to continue, or Adjust if you would like to change a detail.",
     ].join("\n"),
   );

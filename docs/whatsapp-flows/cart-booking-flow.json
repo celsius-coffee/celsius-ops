@@ -155,9 +155,7 @@
             "label": "How many cups",
             "required": true,
             "data-source": [
-              { "id": "50", "title": "50 cups" },
-              { "id": "80", "title": "80 cups" },
-              { "id": "100", "title": "100 cups" },
+              { "id": "100", "title": "100 cups (minimum)" },
               { "id": "150", "title": "150 cups" },
               { "id": "200", "title": "200 cups" },
               { "id": "250", "title": "250 cups" },

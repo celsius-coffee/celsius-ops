@@ -74,10 +74,19 @@ current month.
   webhook ignores). Resume: after deploy, check the cron response shows no
   `problem` for each account, then test Apple Pay on an iPhone at Putrajaya.
 
+- 2026-12-29 — **Cart agent: first real enquiry (28 Dec, 11:22 PM), quoted, unpaid.**
+  The form offered 50 and 80 cups although the minimum is 100, so a small party
+  got the same RM 1,390 quotation twice, and no reminder because reminders were
+  same-day only. PR open: the form starts at 100, the quotation explains the
+  minimum and gives the 7 oz total, an unchanged quotation is not re-sent, and
+  reminders go out between 9 AM and 10 PM MYT, next morning if needed. Resume:
+  publish `docs/whatsapp-flows/cart-booking-flow.json` in WhatsApp Manager after
+  the merge (older forms sending 50 or 80 still work).
+
 - 2026-12-25 — **Cart agent: owner's first full test chat on the live number (24 Dec).**
   The published form works on a phone and returns venue and drinks, so
   `WHATSAPP_CART_BOOKING_FLOW_ID` does point at "Celsius Cart Booking v2". The
-  deposit was not paid, so payment is untested. Found and fixed (PR open): the
+  deposit was not paid, so payment is untested. Found and fixed (#1341, live): the
   model promised 4 baristas for 500 cups (the prompt only listed 100/200/300),
   answered "mahal" with fewer cups, and every question after the terms re-sent
   the full terms (now the answer carries the Pay button). No real cart customer
