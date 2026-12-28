@@ -1,7 +1,7 @@
 /**
- * Same-day WhatsApp reminders for unpaid coffee-cart quotes and deposits.
- * Sends at most once per stage, only later the same Malaysia day, and only
- * while the 24-hour customer-service window is still open.
+ * WhatsApp reminders for unpaid coffee-cart quotes and deposits.
+ * Sends at most once per stage, two hours later or the next morning when that
+ * falls at night, and only while the 24-hour customer-service window is open.
  */
 import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
@@ -9,7 +9,8 @@ import {
   buildCartDepositReminder,
   buildCartQuoteReminder,
   cartBookingBlocksNewQuote,
-  mytYmd,
+  quoteCartBooking,
+  cartOatMilkCupsFromNotes,
 } from "@celsius/shared";
 import { sendCartPayCta, sendCartQuoteActionButtons } from "./interactive";
 import { isCartWindowOpen } from "./window";
@@ -18,6 +19,10 @@ import { cartCheckoutIsFresh, readCollectedCartDetails, type CollectedCartDetail
 import { readCartNeedsHuman } from "./handoff";
 
 const REMINDER_DELAY_MS = 2 * 60 * 60 * 1000;
+const REMINDER_LATEST_MS = 23 * 60 * 60 * 1000;
+/** Malaysia hours a reminder may go out: 9 AM until 10 PM. */
+const REMINDER_FROM_HOUR = 9;
+const REMINDER_UNTIL_HOUR = 22;
 
 export function cartReminderDue(opts: {
   sentAt?: string | null;
@@ -29,8 +34,10 @@ export function cartReminderDue(opts: {
   const sent = new Date(opts.sentAt);
   if (Number.isNaN(sent.getTime())) return false;
   const now = opts.now ?? new Date();
-  if (now.getTime() - sent.getTime() < REMINDER_DELAY_MS) return false;
-  return mytYmd(now) === mytYmd(sent);
+  const age = now.getTime() - sent.getTime();
+  if (age < REMINDER_DELAY_MS || age >= REMINDER_LATEST_MS) return false;
+  const mytHour = (now.getUTCHours() + 8) % 24;
+  return mytHour >= REMINDER_FROM_HOUR && mytHour < REMINDER_UNTIL_HOUR;
 }
 
 async function saveReminderFlag(opts: {
@@ -84,6 +91,15 @@ export async function runCartClosingReminders(now: Date = new Date()): Promise<{
       const body = buildCartQuoteReminder({
         customerName: collected.customerName ?? thread.customerName,
         eventDate: collected.eventDate,
+        quote:
+          collected.cupSize && collected.cups
+            ? quoteCartBooking(
+                collected.cupSize === "13oz" ? "13oz" : "7oz",
+                Number(collected.requestedCups ?? collected.cups),
+                collected.branding === true,
+                cartOatMilkCupsFromNotes(collected.packageNotes),
+              )
+            : null,
       });
       const sent = await sendCartQuoteActionButtons({
         to: thread.phone,

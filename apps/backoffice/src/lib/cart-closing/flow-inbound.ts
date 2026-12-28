@@ -14,6 +14,7 @@ import {
   CART_SHARE_LOCATION_BUTTON_ID,
   buildCartDiscountHoldReply,
   buildCartPayCtaBody,
+  buildCartSameQuoteReply,
   buildCartShortQuoteBody,
   cartBookingBlocksNewQuote,
   cartVenueConfirmationLabel,
@@ -121,6 +122,23 @@ export function cartCheckoutIsFresh(collected: CollectedCartDetails, now: Date =
 function cartEventDatePassed(eventDate: string | null | undefined, now: Date): boolean {
   const ymd = parseCartEventDate(eventDate, now);
   return !!ymd && ymd < mytYmd(now);
+}
+
+/** True when a new form leaves everything on the current quotation as it is. */
+function cartQuoteUnchanged(previous: CollectedCartDetails, next: CollectedCartDetails, now: Date): boolean {
+  if (previous.quoteSent !== true || !cartCheckoutIsFresh(previous, now)) return false;
+  const key = (d: CollectedCartDetails) =>
+    JSON.stringify([
+      d.customerName ?? "",
+      d.eventDate ?? "",
+      d.eventTime ?? "",
+      d.cupSize ?? "",
+      resolveCartQuoteCups(Number(d.requestedCups ?? d.cups)),
+      d.branding === true,
+      cartVenueForCheckout(d.location) ?? "",
+      (d.packageNotes ?? "none").trim(),
+    ]);
+  return key(previous) === key(next);
 }
 
 async function saveCollected(opts: {
@@ -496,6 +514,34 @@ export async function handleCartBookingFlowReply(opts: {
     discountRm: 0,
     awaitingVenue: cartVenueIsPending(parsed.details.location ?? previous.location),
   };
+
+  if (
+    cartQuoteUnchanged(previous, next, opts.now ?? new Date()) &&
+    !cartBookingBlocksNewQuote((await latestCartBooking(opts.phone))?.status)
+  ) {
+    await saveCollected({
+      threadId: opts.threadId,
+      previous: opts.previousCollected,
+      next: { ...previous, requestedCups: next.requestedCups },
+      customerName: previous.customerName,
+      status: previous.termsSent === true
+        ? previous.paymentMode === "full_payment" ? "awaiting_full_payment" : "awaiting_deposit"
+        : "quoted",
+    });
+    const body = buildCartSameQuoteReply(parsed.plan.quote);
+    const sent = await sendCartQuoteActionButtons({
+      to: opts.phone,
+      from: opts.fromNumber,
+      replyToWaId: opts.replyToWaId,
+      body,
+    });
+    return {
+      handled: true,
+      reply: sent.ok ? "" : body,
+      sendLocationRequest: false,
+      checkoutUrl: previous.checkoutUrl ?? null,
+    };
+  }
 
   const quoted = await sendCartQuotationWithCheckout({
     threadId: opts.threadId,
