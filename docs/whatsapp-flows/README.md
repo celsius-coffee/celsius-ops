@@ -76,7 +76,7 @@ require full payment upfront.
 ## Publishing changes
 
 A merged change to `CART_BOOKING_FLOW_JSON` is published by
-`/api/cron/cart-form-publish` within about 10 minutes of the production deploy,
+`/api/cron/cart-closing-reminders` within about 15 minutes of the production deploy,
 once per version. The outcome is in AppConfig `cart-closer:form-publish`. If Meta
 rejects the form, the previous one is restored. The steps below are the fallback.
 

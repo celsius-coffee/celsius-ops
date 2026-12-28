@@ -68,7 +68,7 @@ current month.
   same-day only. Fixed in #1349: the form starts at 100, the quotation explains the
   minimum and gives the 7 oz total, an unchanged quotation is not re-sent, and
   reminders go out between 9 AM and 10 PM MYT, next morning if needed. The form
-  is published through the Flows API by `/api/cron/cart-form-publish` (PR open).
+  is published through the Flows API by `/api/cron/cart-closing-reminders` (#1350).
   Resume: read AppConfig `cart-closer:form-publish` for the outcome.
 
 - 2026-12-25 — **Cart agent: owner's first full test chat on the live number (24 Dec).**
