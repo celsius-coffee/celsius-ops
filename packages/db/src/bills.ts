@@ -4,12 +4,12 @@ import type { Prisma } from "@prisma/client";
 //
 // A payment request ("finance, please pay this vendor") and a staff claim ("I
 // paid, pay me back") have no purchase order. They used to get an Order row
-// anyway, purely to hold the number, the items and the claimant. New ones are
-// an Invoice with `billRef` (the PC-<outlet>-NNNN number staff quote), its own
-// `lines`, and deliveries pointing at it through Receiving.invoiceId.
+// anyway, purely to hold the number, the items and the claimant. Now each is an
+// Invoice with `billRef` (the PC-<outlet>-NNNN number staff quote), its own
+// `lines`, and deliveries pointing at it through Receiving.invoiceId. The old
+// Order rows are in archive.claim_orders.
 //
-// Bills recorded before that still have their Order row, so every reader has to
-// cope with both. These helpers are the one place that knows the difference.
+// A bill for a purchase order has `orderId` instead. These helpers read both.
 
 type Named<T> = T | null | undefined;
 
@@ -39,12 +39,11 @@ export function billOrderType(bill: {
   return bill.paymentType === "STAFF_CLAIM" ? "PAY_AND_CLAIM" : "PAYMENT_REQUEST";
 }
 
-/** Every payment request, old or new. */
+/** Every payment request. */
 export const PAYMENT_REQUEST_WHERE: Prisma.InvoiceWhereInput = {
-  OR: [
-    { order: { is: { orderType: "PAYMENT_REQUEST" } } },
-    { orderId: null, billRef: { not: null }, paymentType: "SUPPLIER" },
-  ],
+  orderId: null,
+  billRef: { not: null },
+  paymentType: "SUPPLIER",
 };
 
 /** Bills tied to an order or recorded as a request/claim, i.e. not loose imports. */
@@ -84,20 +83,15 @@ export async function billLineRows(tx: Pick<Tx, "product">, items: BillLineInput
 }
 
 /**
- * Next PC-<outlet>-NNNN. Reads old Order numbers and new bill references
- * together, so the sequence staff see carries on without a gap or a repeat.
+ * Next PC-<outlet>-NNNN, counted from the highest in use.
  */
 export async function nextBillRef(tx: Pick<Tx, "$queryRaw">, outletCode: string): Promise<string> {
   const prefix = `PC-${outletCode}-`;
   const rows = await tx.$queryRaw<Array<{ last: number | null }>>`
-    SELECT MAX(substr(ref, length(${prefix}::text) + 1)::int) AS last
-    FROM (
-      SELECT "orderNumber" AS ref FROM "Order"
-      UNION ALL
-      SELECT "billRef" FROM "Invoice" WHERE "billRef" IS NOT NULL
-    ) refs
-    WHERE starts_with(ref, ${prefix}::text)
-      AND substr(ref, length(${prefix}::text) + 1) ~ '^[0-9]{1,8}$'`;
+    SELECT MAX(substr("billRef", length(${prefix}::text) + 1)::int) AS last
+    FROM "Invoice"
+    WHERE starts_with("billRef", ${prefix}::text)
+      AND substr("billRef", length(${prefix}::text) + 1) ~ '^[0-9]{1,8}$'`;
   return `${prefix}${String((rows[0]?.last ?? 0) + 1).padStart(4, "0")}`;
 }
 

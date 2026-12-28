@@ -3,7 +3,6 @@ import {
   amountMismatchesOrder,
   canReceiveOrder,
   canReceiveTransfer,
-  isApprovableClaimStatus,
   isOverpayment,
   isPayerRole,
   missingInvoiceReason,
@@ -65,11 +64,6 @@ describe("role / status predicates", () => {
     expect(moneyHasMoved("DEPOSIT_PAID")).toBe(true);
     expect(moneyHasMoved("PENDING")).toBe(false);
     expect(moneyHasMoved("DRAFT")).toBe(false);
-  });
-  it("claims approve only from DRAFT / PENDING_APPROVAL", () => {
-    expect(isApprovableClaimStatus("DRAFT")).toBe(true);
-    expect(isApprovableClaimStatus("PENDING_APPROVAL")).toBe(true);
-    expect(isApprovableClaimStatus("COMPLETED")).toBe(false);
   });
   it("transfer receive transitions", () => {
     expect(canReceiveTransfer("IN_TRANSIT")).toBe(true);

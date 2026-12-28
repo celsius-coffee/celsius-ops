@@ -1,7 +1,6 @@
 import { NextResponse, NextRequest, after } from "next/server";
-import { isWaitingForInvoice, PAPER_NOTE, paperUse, parseDeliveryPaper, resolveReceiptPackages } from "@celsius/db";
+import { isWaitingForInvoice, PAPER_NOTE, paperUse, parseDeliveryPaper, resolveReceiptPackages, moveStock } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
-import { adjustStockBalance } from "@/lib/stock";
 import { getSession } from "@/lib/auth";
 import { checkModuleAccess } from "@/lib/check-module-access";
 import { logActivity } from "@/lib/activity-log";
@@ -210,49 +209,51 @@ export async function POST(req: NextRequest) {
   }
   const resolved = resolution.resolved;
 
-  const receiving = await prisma.receiving.create({
-    data: {
-      orderId: orderId || null,
-      outletId,
-      supplierId,
-      receivedById: session.id,
-      status: receivingStatus,
-      notes: [paper ? PAPER_NOTE[paper] : null, notes || null].filter(Boolean).join(" ") || null,
-      invoicePhotos: invoicePhotos || [],
-      items: {
-        create: items.map((i: { productId: string; productPackageId?: string; orderedQty?: number; receivedQty: number; expiryDate?: string; discrepancyReason?: string }, idx: number) => ({
-          productId: i.productId,
-          // Persist the RESOLVED package. The row historically stored only the
-          // client's explicit value, which left 71% of ReceivingItems
-          // unconvertible for costing (finance-warehouse check 21) — and left
-          // receiving and counting denominated differently, so no stock
-          // reconciliation could ever tie out.
-          productPackageId: resolved[idx].productPackageId,
-          orderedQty: resolveOrderedQty(i),
-          receivedQty: i.receivedQty,
-          expiryDate: i.expiryDate ? new Date(i.expiryDate) : null,
-          discrepancyReason: i.discrepancyReason || null,
-        })),
-      },
-    },
-  });
+  // The delivery and its stock are saved together. Goods are received in a
+  // package unit ("12 bottles") but stock is kept in base UOM, so each line is
+  // multiplied by the factor resolved above; reusing `resolved` keeps the stored
+  // row and the balance in step.
+  const receiving = await prisma.$transaction(
+    async (tx) => {
+      const created = await tx.receiving.create({
+        data: {
+          orderId: orderId || null,
+          outletId,
+          supplierId,
+          receivedById: session.id,
+          status: receivingStatus,
+          notes: [paper ? PAPER_NOTE[paper] : null, notes || null].filter(Boolean).join(" ") || null,
+          invoicePhotos: invoicePhotos || [],
+          items: {
+            create: items.map((i: { productId: string; productPackageId?: string; orderedQty?: number; receivedQty: number; expiryDate?: string; discrepancyReason?: string }, idx: number) => ({
+              productId: i.productId,
+              // Persist the RESOLVED package. The row historically stored only the
+              // client's explicit value, which left 71% of ReceivingItems
+              // unconvertible for costing (finance-warehouse check 21) — and left
+              // receiving and counting denominated differently, so no stock
+              // reconciliation could ever tie out.
+              productPackageId: resolved[idx].productPackageId,
+              orderedQty: resolveOrderedQty(i),
+              receivedQty: i.receivedQty,
+              expiryDate: i.expiryDate ? new Date(i.expiryDate) : null,
+              discrepancyReason: i.discrepancyReason || null,
+            })),
+          },
+        },
+      });
 
-  // Update stock balances. Goods are received in a package unit ("12 bottles"),
-  // but StockBalance is tracked in base UOM, so multiply each line by the
-  // factor resolved above before incrementing the canonical per-product row
-  // (productPackageId = null) — same rule as stock counts. Reusing `resolved`
-  // rather than re-deriving keeps the stored row and the balance in step.
-  const baseTotals = new Map<string, number>();
-  (items as Array<{ productId: string; receivedQty: number }>).forEach((i, idx) => {
-    const qty = Number(i.receivedQty);
-    if (!Number.isFinite(qty)) return;
-    const base = qty * resolved[idx].conversionFactor;
-    baseTotals.set(i.productId, (baseTotals.get(i.productId) ?? 0) + base);
-  });
-  await Promise.all(
-    [...baseTotals].map(([productId, baseQty]) =>
-      adjustStockBalance(outletId, productId, baseQty, null),
-    ),
+      const received = (items as Array<{ productId: string; receivedQty: number }>)
+        .map((i, idx) => ({ productId: i.productId, quantity: Number(i.receivedQty) * resolved[idx].conversionFactor }))
+        .filter((l) => Number.isFinite(l.quantity));
+      await moveStock(tx, outletId, received, {
+        reason: "RECEIVED",
+        refType: "Receiving",
+        refId: created.id,
+        actorId: session.id,
+      });
+      return created;
+    },
+    { timeout: 20_000 },
   );
 
   // PO reconciliation: hard-overwrite each PO line to reflect cumulative

@@ -1,7 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
-import { resolveReceiptPackages } from "@celsius/db";
+import { resolveReceiptPackages, moveStock } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
-import { adjustStockBalance } from "@/lib/stock";
 import { getSession } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
@@ -125,35 +124,42 @@ export async function POST(req: NextRequest) {
     conversionFactor: resolution.resolved[idx].conversionFactor,
   }));
 
-  const transfer = await prisma.stockTransfer.create({
-    data: {
-      fromOutletId,
-      toOutletId,
-      transferredById: session.id,
-      status: "PENDING",
-      notes: notes || null,
-      items: {
-        create: resolvedLines.map((i) => ({
-          productId: i.productId,
-          productPackageId: i.productPackageId,
-          quantity: i.quantity,
-        })),
-      },
-    },
-    include: {
-      fromOutlet: true,
-      toOutlet: true,
-      transferredBy: true,
-      items: { include: { product: true, productPackage: true } },
-    },
-  });
+  const transfer = await prisma.$transaction(
+    async (tx) => {
+      const created = await tx.stockTransfer.create({
+        data: {
+          fromOutletId,
+          toOutletId,
+          transferredById: session.id,
+          status: "PENDING",
+          notes: notes || null,
+          items: {
+            create: resolvedLines.map((i) => ({
+              productId: i.productId,
+              productPackageId: i.productPackageId,
+              quantity: i.quantity,
+            })),
+          },
+        },
+        include: {
+          fromOutlet: true,
+          toOutlet: true,
+          transferredBy: true,
+          items: { include: { product: true, productPackage: true } },
+        },
+      });
 
-  // Subtract from source outlet immediately when transfer is created, in base
-  // UOM via the resolved factor (no longer a silent ?? 1 default).
-  await Promise.all(
-    resolvedLines.map((i) =>
-      adjustStockBalance(fromOutletId, i.productId, -i.quantity * i.conversionFactor),
-    ),
+      // Subtract from source outlet immediately when transfer is created, in base
+      // UOM via the resolved factor (no longer a silent ?? 1 default).
+      await moveStock(
+        tx,
+        fromOutletId,
+        resolvedLines.map((i) => ({ productId: i.productId, quantity: -i.quantity * i.conversionFactor })),
+        { reason: "TRANSFER_OUT", refType: "StockTransfer", refId: created.id, actorId: session.id },
+      );
+      return created;
+    },
+    { timeout: 20_000 },
   );
 
   return NextResponse.json(transfer, { status: 201 });

@@ -4,7 +4,7 @@ import { requireAuth } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/pickup/supabase";
 
 // Reference photos live in the customer-facing catalogue (the loyalty project's
-// `products` table), keyed by product name. Pull them so each Recipe Card can
+// `products` table), keyed by till item id. Pull them so each Recipe Card can
 // show the plating reference next to its build. Best-effort: if the catalogue
 // is unreachable, cards simply render without a photo.
 type CatalogImage = { imageUrl: string; imageZoom: number };
@@ -14,13 +14,12 @@ async function loadCatalogImages(): Promise<Map<string, CatalogImage>> {
     const supabase = getSupabaseAdmin();
     const { data } = await supabase
       .from("products")
-      .select("name, image_url, image_zoom")
+      .select("id, image_url, image_zoom")
       .eq("brand_id", "brand-celsius");
-    for (const row of (data ?? []) as { name?: string; image_url?: string; image_zoom?: number }[]) {
-      const key = (row.name ?? "").trim().toLowerCase();
+    for (const row of (data ?? []) as { id: string; image_url?: string; image_zoom?: number }[]) {
       const url = (row.image_url ?? "").trim();
-      if (!key || !url || map.has(key)) continue;
-      map.set(key, { imageUrl: url, imageZoom: Number(row.image_zoom) || 100 });
+      if (!url) continue;
+      map.set(row.id, { imageUrl: url, imageZoom: Number(row.image_zoom) || 100 });
     }
   } catch {
     // Photos are optional enrichment — never fail the menus payload over them.
@@ -200,7 +199,7 @@ export async function GET(request: NextRequest) {
     const allIn = [matrix.hot.dineIn, matrix.hot.takeaway, matrix.iced.dineIn, matrix.iced.takeaway];
     const worst = allIn.reduce((a, b) => (b.cogs > a.cogs ? b : a));
 
-    const photo = catalogImages.get(m.name.trim().toLowerCase());
+    const photo = catalogImages.get(m.storehubId);
     return {
       id: m.id,
       name: m.name,

@@ -1,8 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import type { Prisma } from "@celsius/db";
-import { resolveReceiptPackages } from "@celsius/db";
+import { resolveReceiptPackages, moveStock } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
-import { adjustStockBalance } from "@/lib/stock";
 import { getUserFromHeaders } from "@/lib/auth";
 import { computeDepositAmount } from "@/lib/inventory/deposit";
 import { isPlaceholderNumber, mintPlaceholderNumber } from "@/lib/inventory/placeholder-number";
@@ -348,16 +347,15 @@ export async function POST(req: NextRequest) {
         });
 
         // ── 4. Stock — package units × factor → base UOM on the canonical row ─
-        const baseTotals = new Map<string, number>();
-        items.forEach((i, idx) => {
-          const qty = Number(i.receivedQty);
-          if (!Number.isFinite(qty)) return;
-          const base = qty * resolved[idx].conversionFactor;
-          baseTotals.set(i.productId, (baseTotals.get(i.productId) ?? 0) + base);
+        const received = items
+          .map((i, idx) => ({ productId: i.productId, quantity: Number(i.receivedQty) * resolved[idx].conversionFactor }))
+          .filter((l) => Number.isFinite(l.quantity));
+        await moveStock(tx, outletId, received, {
+          reason: transferId ? "TRANSFER_IN" : "RECEIVED",
+          refType: "Receiving",
+          refId: created.id,
+          actorId: caller.id,
         });
-        for (const [productId, baseQty] of baseTotals) {
-          await adjustStockBalance(outletId, productId, baseQty, null, tx);
-        }
 
         // ── 5. PO reconciliation ──────────────────────────────────────────
         // Hard-overwrite each PO line to the cumulative receivedQty across all

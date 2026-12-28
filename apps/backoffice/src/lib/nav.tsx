@@ -29,6 +29,7 @@ import {
   FileText,
   Receipt,
   ClipboardCheck,
+  History,
   Trash2,
   ArrowLeftRight,
   TrendingUp,
@@ -286,6 +287,7 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Counts",
         items: [
           { label: "Counts", href: "/inventory/stock-count", icon: <ClipboardCheck className={ICON_SIZE} />, moduleKey: "inventory:stock-count" },
+          { label: "Stock history", href: "/inventory/stock-history", icon: <History className={ICON_SIZE} />, moduleKey: "inventory:stock-count" },
         ],
       },
       {

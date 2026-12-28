@@ -1,8 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@celsius/db";
 import { reasonMarker, type ConsumptionResult } from "@/lib/inventory/consumption";
 import { isOpenMytDay } from "@/lib/inventory/myt-date";
-import { expandSoldLines, type RecipeLine as ExpandRecipeLine } from "@celsius/db";
+import { expandSoldLines, moveStock, type RecipeLine as ExpandRecipeLine } from "@celsius/db";
 
 // DB orchestration for the consumption engine (pure expansion in
 // @celsius/db/recipe-expand, shared with the variance tooling).
@@ -38,33 +37,6 @@ type SoldRow = {
   modifiers: unknown;
   order_type: string | null;
 };
-
-/**
- * Transaction-scoped twin of lib/stock adjustStockBalance(…, null): decrement
- * the CANONICAL per-product balance row (productPackageId null) in base units
- * and clamp at zero. Lives here because the shared helper binds the global
- * client and can't join the posting transaction.
- */
-async function decrementCanonicalBalance(tx: Prisma.TransactionClient, outletId: string, productId: string, qty: number) {
-  const existing = await tx.stockBalance.findFirst({
-    where: { outletId, productId, productPackageId: null },
-    select: { id: true },
-  });
-  if (existing) {
-    await tx.stockBalance.update({
-      where: { id: existing.id },
-      data: { quantity: { decrement: qty }, lastUpdated: new Date() },
-    });
-  } else {
-    await tx.stockBalance.create({
-      data: { outletId, productId, productPackageId: null, quantity: 0, lastUpdated: new Date() },
-    });
-  }
-  await tx.stockBalance.updateMany({
-    where: { outletId, productId, productPackageId: null, quantity: { lt: 0 } },
-    data: { quantity: 0 },
-  });
-}
 
 /** Map a channel's order_type to the recipe serviceMode gate. */
 function toServiceMode(orderType: string | null): "DINE_IN" | "TAKEAWAY" | null {
@@ -236,7 +208,12 @@ export async function postOutletConsumption(opts: {
             adjustedById: opts.systemUserId!,
           })),
         });
-        for (const l of lines) await decrementCanonicalBalance(tx, outletId, l.productId, l.quantity);
+        await moveStock(
+          tx,
+          outletId,
+          lines.map((l) => ({ productId: l.productId, quantity: -l.quantity })),
+          { reason: "USED", refType: "Usage", refId: marker, actorId: opts.systemUserId! },
+        );
         return true;
       },
       { timeout: 60_000 },

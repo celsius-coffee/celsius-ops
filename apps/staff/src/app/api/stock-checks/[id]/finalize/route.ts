@@ -1,12 +1,12 @@
 import { NextResponse, NextRequest } from "next/server";
 import {
   baseQtyByProduct,
+  countStock,
   findProductVariances,
   evaluateCountFreshness,
   evaluateCountSchedule,
 } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
-import { setStockBalance } from "@/lib/stock";
 import { checkCountCoverage } from "@/lib/stock-coverage";
 import { getSession } from "@/lib/auth";
 import { touchAgentRun } from "@celsius/agents/src/substrate";
@@ -330,16 +330,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
   }
 
-  // Run stock balance updates — chunked at 20 to bound concurrency.
-  const CHUNK = 20;
-  for (let i = 0; i < productIds.length; i += CHUNK) {
-    const chunk = productIds.slice(i, i + CHUNK);
-    await Promise.all(
-      chunk.map((productId) =>
-        setStockBalance(count.outletId, productId, baseTotals.get(productId)!, null),
-      ),
-    );
-  }
+  await countStock(
+    prisma,
+    count.outletId,
+    productIds.map((productId) => ({ productId, quantity: baseTotals.get(productId)! })),
+    { reason: "COUNTED", refType: "StockCount", refId: id, actorId: session.id },
+  );
 
   // Fleet visibility for the auto-approve agent (lives in the staff app, so it
   // was invisible to /agents). Heartbeat on every finalize; post one feed line

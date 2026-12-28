@@ -80,13 +80,6 @@ export function isOverpayment(alreadyPaid: number, payment: number, total: numbe
   return alreadyPaid + payment - total > 0.01;
 }
 
-/** Pay & Claim orders may only be approved (or rejected) while still awaiting approval. */
-export const APPROVABLE_CLAIM_STATUSES = ["DRAFT", "PENDING_APPROVAL"] as const;
-
-export function isApprovableClaimStatus(status: string | null | undefined): boolean {
-  return !!status && (APPROVABLE_CLAIM_STATUSES as readonly string[]).includes(status);
-}
-
 /** A stock transfer can be received only once it is on its way (or at least approved/pending). */
 export const RECEIVABLE_TRANSFER_STATUSES = ["PENDING", "APPROVED", "IN_TRANSIT"] as const;
 

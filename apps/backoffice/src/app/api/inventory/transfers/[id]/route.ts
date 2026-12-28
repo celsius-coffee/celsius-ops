@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { adjustStockByPackages } from "@/lib/stock";
+import type { StockMoveReason } from "@celsius/db";
+import { moveStockByPackages } from "@/lib/stock";
 import { AuthError, requireRole, type SessionUser } from "@/lib/auth";
 
 // Valid status transitions
@@ -137,13 +138,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         },
       });
 
+      const moveAll = (outletId: string, reason: StockMoveReason, sign: 1 | -1) =>
+        moveStockByPackages(
+          tx,
+          outletId,
+          updated.items.map((i) => ({ ...i, quantity: sign * Number(i.quantity) })),
+          { reason, refType: "StockTransfer", refId: id, actorId: user.id },
+        );
+
       // Stock movements based on transition
       // PENDING_APPROVAL -> APPROVED or IN_TRANSIT: subtract stock from source outlet
       if (existing.status === "PENDING_APPROVAL" && (status === "APPROVED" || status === "IN_TRANSIT")) {
-        await adjustStockByPackages(
-          updated.fromOutletId,
-          updated.items.map((i) => ({ ...i, quantity: -Number(i.quantity) })),
-        );
+        await moveAll(updated.fromOutletId, "TRANSFER_OUT", -1);
       }
 
       // IN_TRANSIT -> RECEIVED: add stock to destination outlet
@@ -153,19 +159,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           where: { transferId: id },
         });
         if (!existingReceiving) {
-          await adjustStockByPackages(
-            updated.toOutletId,
-            updated.items.map((i) => ({ ...i, quantity: Number(i.quantity) })),
-          );
+          await moveAll(updated.toOutletId, "TRANSFER_IN", 1);
         }
       }
 
       // APPROVED/IN_TRANSIT -> CANCELLED: return stock to source outlet
       if ((existing.status === "APPROVED" || existing.status === "IN_TRANSIT") && status === "CANCELLED") {
-        await adjustStockByPackages(
-          updated.fromOutletId,
-          updated.items.map((i) => ({ ...i, quantity: Number(i.quantity) })),
-        );
+        await moveAll(updated.fromOutletId, "TRANSFER_RETURNED", 1);
       }
 
       // IN_TRANSIT -> RECEIVED: auto-create internal transfer invoice
@@ -198,18 +198,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       // PENDING -> COMPLETED (legacy): add stock to destination
       if (existing.status === "PENDING" && status === "COMPLETED") {
-        await adjustStockByPackages(
-          updated.toOutletId,
-          updated.items.map((i) => ({ ...i, quantity: Number(i.quantity) })),
-        );
+        await moveAll(updated.toOutletId, "TRANSFER_IN", 1);
       }
 
       // PENDING -> CANCELLED (legacy): return stock to source
       if (existing.status === "PENDING" && status === "CANCELLED") {
-        await adjustStockByPackages(
-          updated.fromOutletId,
-          updated.items.map((i) => ({ ...i, quantity: Number(i.quantity) })),
-        );
+        await moveAll(updated.fromOutletId, "TRANSFER_RETURNED", 1);
       }
 
       return updated;

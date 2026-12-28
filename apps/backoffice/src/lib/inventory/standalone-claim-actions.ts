@@ -1,5 +1,4 @@
-// Reject, save and approve for a request or claim that stands alone (no Order
-// row). Same rules as the order-backed ones in pay-and-claim/[id]/route.ts.
+// Reject, save and approve for a payment request or staff claim.
 
 import { NextResponse } from "next/server";
 import { billLineRows, isUniqueViolation, type BillLineInput, type Prisma } from "@celsius/db";

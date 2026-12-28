@@ -91,6 +91,7 @@ model Outlet {
   stockCounts       StockCount[]
   stockBalances     StockBalance[]
   stockAdjustments  StockAdjustment[]
+  stockMovements StockMovement[]
   receivings        Receiving[]
   parLevels         ParLevel[]
   transfersFrom     StockTransfer[] @relation("TransferFrom")
@@ -173,6 +174,7 @@ model User {
   stockCountsFinalized StockCount[]     @relation("StockCountFinalizedBy")
   stockCountItemsCounted StockCountItem[] @relation("StockCountItemCountedBy")
   stockAdjustments StockAdjustment[]
+  stockMovements StockMovement[]
   receivings       Receiving[]
   transfers          StockTransfer[]
   transfersApproved  StockTransfer[] @relation("TransferApprovedBy")
@@ -277,6 +279,7 @@ model Product {
   stockCountItems   StockCountItem[]
   stockBalances     StockBalance[]
   stockAdjustments  StockAdjustment[]
+  stockMovements StockMovement[]
   receivingItems    ReceivingItem[]
   parLevels         ParLevel[]
   menuIngredients   MenuIngredient[]
@@ -518,9 +521,7 @@ model Invoice {
   order         Order?        @relation(fields: [orderId], references: [id])
   // Our own reference (PC-<outlet>-NNNN) for a payment request or staff claim
   // that has no purchase order behind it. Such a bill stands alone: orderId is
-  // null and its items are in `lines`. Bills recorded before this existed keep
-  // their PAY_AND_CLAIM / PAYMENT_REQUEST Order row instead. Read both through
-  // packages/db/src/bills.ts.
+  // null and its items are in `lines`. See packages/db/src/bills.ts.
   billRef       String?       @unique
   transferId    String?
   transfer      StockTransfer? @relation(fields: [transferId], references: [id])
@@ -841,6 +842,48 @@ model StockBalance {
   lastUpdated      DateTime        @default(now())
 
   @@unique([outletId, productId, productPackageId])
+  // Also in SQL only: one row per outlet and item where productPackageId is
+  // null ("StockBalance_one_row_per_item"). Prisma can't declare it.
+}
+
+// ─── STOCK HISTORY ──────────────────────────────────────────
+
+// Why every balance moved. Written with the balance, by packages/db/src/stock-moves.ts
+// and, for till sales, by the database function pos_apply_item_stock.
+model StockMovement {
+  id            BigInt          @id @default(autoincrement())
+  outletId      String
+  outlet        Outlet          @relation(fields: [outletId], references: [id])
+  productId     String
+  product       Product         @relation(fields: [productId], references: [id])
+  reason        StockMoveReason
+  // What should have moved, in base units. Balances stop at zero, so after can
+  // be higher than before + delta: that gap is stock the system didn't know of.
+  delta         Decimal
+  balanceBefore Decimal
+  balanceAfter  Decimal
+  refType       String
+  refId         String?
+  actorId       String?
+  actor         User?           @relation(fields: [actorId], references: [id])
+  note          String?
+  createdAt     DateTime        @default(now())
+
+  @@index([outletId, createdAt(sort: Desc)])
+  @@index([productId, outletId, createdAt(sort: Desc)])
+  @@index([refId])
+}
+
+enum StockMoveReason {
+  RECEIVED
+  SOLD
+  SALE_CANCELLED
+  USED // the daily usage engine, when it is switched on
+  WASTED
+  COUNTED
+  TRANSFER_OUT
+  TRANSFER_IN
+  TRANSFER_RETURNED
 }
 
 // ─── STOCK ADJUSTMENTS ──────────────────────────────────────
@@ -948,6 +991,9 @@ model Menu {
   name         String
   category     String?
   sellingPrice Decimal?
+  // The till item this is the recipe of: products.id (named when StoreHub was
+  // the till). A database trigger on products keeps name, price and category here
+  // in step, so change those on the till item, never on this row.
   storehubId   String   @unique
   // Plating / presentation note shown on the Recipe Card — the "this is how it
   // should look / be served" expectation for baristas. Free text, nullable.

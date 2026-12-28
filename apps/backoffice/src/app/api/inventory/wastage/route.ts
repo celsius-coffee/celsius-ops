@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { adjustStockBalance } from "@/lib/stock";
+import { moveStock } from "@celsius/db";
 import { requireAuth } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
@@ -46,25 +46,33 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const { outletId, productId, adjustmentType, quantity, costAmount, reason, adjustedById } = body;
 
-  const adjustment = await prisma.stockAdjustment.create({
-    data: {
-      outletId,
-      productId,
-      adjustmentType,
-      quantity,
-      costAmount: costAmount ?? null,
-      reason: reason || null,
-      adjustedById,
-    },
-    include: {
-      outlet: true,
-      product: true,
-      adjustedBy: true,
-    },
-  });
+  const adjustment = await prisma.$transaction(async (tx) => {
+    const saved = await tx.stockAdjustment.create({
+      data: {
+        outletId,
+        productId,
+        adjustmentType,
+        quantity,
+        costAmount: costAmount ?? null,
+        reason: reason || null,
+        adjustedById,
+      },
+      include: {
+        outlet: true,
+        product: true,
+        adjustedBy: true,
+      },
+    });
 
-  // Wastage subtracts from stock balance
-  await adjustStockBalance(outletId, productId, -quantity);
+    await moveStock(tx, outletId, [{ productId, quantity: -quantity }], {
+      reason: "WASTED",
+      refType: "StockAdjustment",
+      refId: saved.id,
+      actorId: auth.user.id,
+      note: saved.reason,
+    });
+    return saved;
+  });
 
   return NextResponse.json(adjustment, { status: 201 });
 }

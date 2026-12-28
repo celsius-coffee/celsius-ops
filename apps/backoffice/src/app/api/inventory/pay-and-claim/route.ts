@@ -18,152 +18,30 @@ export async function GET(req: NextRequest) {
 
   const outlet = req.nextUrl.searchParams.get("outlet") || "";
 
-  // Staff claims and payment requests live in two places: new ones are bills
-  // that stand alone, older ones still sit behind an Order row. Same list.
-  const billWhere: Prisma.InvoiceWhereInput = { ...STANDALONE_BILL_WHERE };
-  const where: Prisma.OrderWhereInput = { orderType: { in: ["PAY_AND_CLAIM", "PAYMENT_REQUEST"] } };
+  const where: Prisma.InvoiceWhereInput = { ...STANDALONE_BILL_WHERE };
+  if (tab === "draft") where.status = "DRAFT";
+  else if (tab === "pending") where.status = { in: ["PENDING", "OVERDUE"] };
+  else if (tab === "reimbursed") where.status = "PAID";
 
-  if (tab === "draft") {
-    where.status = "DRAFT";
-    billWhere.status = "DRAFT";
-  } else if (tab === "pending") {
-    where.status = { not: "DRAFT" };
-    where.invoices = { some: { status: { in: ["PENDING", "OVERDUE"] } } };
-    billWhere.status = { in: ["PENDING", "OVERDUE"] };
-  } else if (tab === "reimbursed") {
-    where.status = { not: "DRAFT" };
-    where.invoices = { every: { status: "PAID" } };
-    billWhere.status = "PAID";
-  }
-
-  if (outlet) {
-    where.outletId = outlet;
-    billWhere.outletId = outlet;
-  }
+  if (outlet) where.outletId = outlet;
 
   if (search) {
-    billWhere.OR = [
+    where.OR = [
       { billRef: { contains: search, mode: "insensitive" } },
       { supplier: { name: { contains: search, mode: "insensitive" } } },
       { outlet: { name: { contains: search, mode: "insensitive" } } },
       { claimedBy: { name: { contains: search, mode: "insensitive" } } },
     ];
-    where.OR = [
-      { orderNumber: { contains: search, mode: "insensitive" } },
-      { supplier: { name: { contains: search, mode: "insensitive" } } },
-      { outlet: { name: { contains: search, mode: "insensitive" } } },
-      { claimedBy: { name: { contains: search, mode: "insensitive" } } },
-    ];
   }
 
-  const orders = await prisma.order.findMany({
-    where,
-    take: 200,
-    select: {
-      id: true,
-      orderNumber: true,
-      orderType: true,
-      expenseCategory: true,
-      status: true,
-      totalAmount: true,
-      notes: true,
-      createdAt: true,
-      outletId: true,
-      outlet: { select: { id: true, name: true, code: true } },
-      supplier: { select: { id: true, name: true } },
-      createdBy: { select: { name: true } },
-      claimedById: true,
-      claimedBy: { select: { id: true, name: true, bankName: true, bankAccountNumber: true, bankAccountName: true } },
-      items: {
-        select: {
-          id: true,
-          productId: true,
-          quantity: true,
-          unitPrice: true,
-          totalPrice: true,
-          product: { select: { name: true, sku: true, baseUom: true } },
-          productPackage: { select: { packageLabel: true } },
-        },
-      },
-      invoices: {
-        select: {
-          id: true, invoiceNumber: true, amount: true, status: true, photos: true,
-          vendorName: true, vendorBankName: true, vendorBankAccountNumber: true, vendorBankAccountName: true,
-          claimBatchId: true,
-          claimBatch: { select: { id: true, batchNumber: true, status: true } },
-        },
-        take: 1,
-      },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-
   const bills = await prisma.invoice.findMany({
-    where: billWhere,
+    where,
     take: 200,
     select: claimBillSelect,
     orderBy: { createdAt: "desc" },
   });
 
-  const mapped = orders.map((o) => ({
-    id: o.id,
-    orderNumber: o.orderNumber,
-    orderType: o.orderType,
-    // Flow = REQUEST (finance pays vendor) vs CLAIM (reimburse staff) — derived from orderType
-    flow: o.orderType === "PAYMENT_REQUEST" ? "REQUEST" : "CLAIM",
-    expenseCategory: o.expenseCategory,
-    outlet: o.outlet.name,
-    outletId: o.outletId,
-    outletCode: o.outlet.code,
-    supplierId: o.supplier?.id ?? null,
-    supplier: o.supplier?.name ?? "Unknown",
-    claimedById: o.claimedById,
-    claimedBy: o.claimedBy?.name ?? null,
-    claimedByBank: o.claimedBy ? {
-      bankName: o.claimedBy.bankName ?? null,
-      bankAccountNumber: o.claimedBy.bankAccountNumber ?? null,
-      bankAccountName: o.claimedBy.bankAccountName ?? null,
-    } : null,
-    createdBy: o.createdBy.name,
-    totalAmount: Number(o.totalAmount),
-    notes: o.notes,
-    createdAt: o.createdAt.toISOString(),
-    items: o.items.map((i) => ({
-      id: i.id,
-      productId: i.productId,
-      product: i.product.name,
-      sku: i.product.sku,
-      uom: i.productPackage?.packageLabel ?? i.product.baseUom,
-      quantity: Number(i.quantity),
-      unitPrice: Number(i.unitPrice),
-      totalPrice: Number(i.totalPrice),
-    })),
-    status: o.status,
-    invoice: o.invoices[0]
-      ? {
-          id: o.invoices[0].id,
-          invoiceNumber: o.invoices[0].invoiceNumber,
-          amount: Number(o.invoices[0].amount),
-          status: o.invoices[0].status,
-          photoCount: o.invoices[0].photos.length,
-          photos: o.invoices[0].photos,
-          claimBatchId: o.invoices[0].claimBatchId,
-          claimBatch: o.invoices[0].claimBatch,
-          vendorName: o.invoices[0].vendorName ?? null,
-          vendorBank: o.invoices[0].vendorBankName ? {
-            bankName: o.invoices[0].vendorBankName,
-            accountNumber: o.invoices[0].vendorBankAccountNumber ?? null,
-            accountName: o.invoices[0].vendorBankAccountName ?? null,
-          } : null,
-        }
-      : null,
-  }));
-
-  const rows = [...bills.map(billAsClaim), ...mapped]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 200);
-
-  return NextResponse.json(rows);
+  return NextResponse.json(bills.map(billAsClaim));
 }
 
 export async function POST(req: NextRequest) {

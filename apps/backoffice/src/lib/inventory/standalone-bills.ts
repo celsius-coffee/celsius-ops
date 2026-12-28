@@ -3,7 +3,7 @@
 // packages/db/src/bills.ts; this file adds what only the back office needs.
 
 import { prisma } from "@/lib/prisma";
-import { adjustStockByPackages } from "@/lib/stock";
+import { moveStockByPackages } from "@/lib/stock";
 import { supersedePlaceholders } from "@/lib/inventory/supersede-placeholders";
 import type { InvoiceFlag } from "@/lib/inventory/flag-detector";
 import {
@@ -86,7 +86,12 @@ export async function receiveAgainstBill(
     },
     select: { id: true },
   });
-  await adjustStockByPackages(input.outletId, lines, tx);
+  await moveStockByPackages(tx, input.outletId, lines, {
+    reason: "RECEIVED",
+    refType: "Receiving",
+    refId: receiving.id,
+    actorId: input.receivedById,
+  });
   return receiving;
 }
 
