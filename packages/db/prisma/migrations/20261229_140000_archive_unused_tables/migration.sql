@@ -1,9 +1,12 @@
--- Put away tables nothing uses: 18 one-off backup copies and 16 empty tables.
+-- Put away tables nothing uses: 18 one-off backup copies and 13 empty tables.
 --
 -- They move to a schema called "archive", which the apps and the public API can't
 -- see. Nothing is deleted. Each was checked on 28 Dec 2026: no app, script,
 -- scheduled job, view or other table uses it, and the empty ones hold 0 rows.
 -- (music_daily_compliance() reads music_heartbeats and is moved with it.)
+--
+-- Three more empty tables stay where they are because a till on an old app version
+-- may still ask for them: pos_promotions, pos_register_layouts, terminal_diagnostics.
 --
 -- NOT APPLIED. Needs Ammar's go. Independent of the code.
 --
@@ -34,10 +37,7 @@ BEGIN
     'music_playlist_tracks',
     'music_playlists',
     'music_schedules',
-    'music_tracks',
-    'pos_promotions',
-    'pos_register_layouts',
-    'terminal_diagnostics'
+    'music_tracks'
   ] LOOP
     EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I)', t) INTO used;
     IF used THEN RAISE EXCEPTION '% is no longer empty. Nothing moved.', t; END IF;
@@ -78,9 +78,6 @@ ALTER TABLE public.music_playlist_tracks SET SCHEMA archive;
 ALTER TABLE public.music_playlists SET SCHEMA archive;
 ALTER TABLE public.music_schedules SET SCHEMA archive;
 ALTER TABLE public.music_tracks SET SCHEMA archive;
-ALTER TABLE public.pos_promotions SET SCHEMA archive;
-ALTER TABLE public.pos_register_layouts SET SCHEMA archive;
-ALTER TABLE public.terminal_diagnostics SET SCHEMA archive;
 ALTER FUNCTION public.music_daily_compliance(integer) SET SCHEMA archive;
 
 COMMIT;

@@ -11,7 +11,7 @@
 -- till item's id ("Menu"."storehubId" = products.id, true for all 93 items on
 -- 28 Dec 2026), with the name only as a fallback.
 --
--- A sale is never blocked: it waits at most 3 seconds for another stock change,
+-- A sale is never blocked: it waits at most 3 seconds in all for another stock change,
 -- the two trigger functions already swallow any error, and a failure to write
 -- history does not undo the stock change either.
 --
@@ -170,9 +170,18 @@ begin
   if v_outlet_ref is null then
     return NEW;
   end if;
+  -- An earlier line of this sale already waited the full 3 seconds. Don't wait
+  -- again per line: the till gives up on a sale after 8 seconds.
+  if current_setting('celsius.stock_busy', true) = '1' then
+    raise warning 'pos_order_items_stock_ins: depletion skipped for item % (order %): stock busy', NEW.id, NEW.order_id;
+    return NEW;
+  end if;
   perform public.pos_apply_item_stock(NEW.product_id, NEW.product_name, v_outlet_ref, NEW.quantity, NEW.order_id::text);
   return NEW;
 exception when others then
+  if sqlstate = '55P03' then
+    perform set_config('celsius.stock_busy', '1', true); -- this sale only
+  end if;
   raise warning 'pos_order_items_stock_ins: depletion skipped for item % (order %): %',
     NEW.id, NEW.order_id, sqlerrm;
   return NEW;
