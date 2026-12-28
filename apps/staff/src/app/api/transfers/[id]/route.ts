@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
+import { moveStock } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
-import { adjustStockBalance } from "@/lib/stock";
 import { getSession } from "@/lib/auth";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -13,7 +13,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   // Outlet scope: a non-admin may only act on a transfer they're an endpoint
   // of (source or destination outlet). Without this, any staffer could
   // complete any transfer by id and inject stock into an arbitrary outlet
-  // (adjustStockBalance(toOutletId, …) below).
+  // (the stock move below).
   // Only known statuses. An arbitrary string was accepted straight into the
   // column before.
   const ALLOWED_STATUS = ["PENDING", "COMPLETED", "CANCELLED"];
@@ -37,42 +37,53 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   // Idempotency: completing adds stock to the destination. Without this guard
-  // a repeated PATCH{status:"COMPLETED"} re-ran adjustStockBalance every call,
+  // a repeated PATCH{status:"COMPLETED"} re-ran the stock move every call,
   // inflating destination stock arbitrarily. A transfer already in its target
   // status is a no-op, not a re-run.
   if (existing.status === status) {
     return NextResponse.json({ error: `Transfer is already ${status}` }, { status: 409 });
   }
-  if (existing.status === "COMPLETED") {
+  // Cancelling gave the stock back, so a cancelled transfer can't be revived either.
+  if (existing.status === "COMPLETED" || existing.status === "CANCELLED") {
     return NextResponse.json(
-      { error: "This transfer is already completed and can't be changed" },
+      { error: `This transfer is already ${existing.status.toLowerCase()} and can't be changed` },
       { status: 409 },
     );
   }
 
-  const data: Record<string, unknown> = { status };
+  const transfer = await prisma.$transaction(
+    async (tx) => {
+      // Only one of two simultaneous taps gets through.
+      const claimed = await tx.stockTransfer.updateMany({
+        where: { id, status: existing.status },
+        data: { status, ...(status === "COMPLETED" ? { completedAt: new Date() } : {}) },
+      });
+      if (claimed.count === 0) return null;
 
-  if (status === "COMPLETED") {
-    data.completedAt = new Date();
-  }
+      const updated = await tx.stockTransfer.findUniqueOrThrow({
+        where: { id },
+        include: { items: { include: { productPackage: true } } },
+      });
 
-  const transfer = await prisma.stockTransfer.update({
-    where: { id },
-    data,
-    include: { items: { include: { productPackage: true } } },
-  });
-
-  // When transfer is completed, add stock to destination outlet — in base UOM,
-  // converting the package-unit line quantity through its factor (mirrors the
-  // deduction on creation; both used to move the raw figure).
-  if (status === "COMPLETED") {
-    for (const item of transfer.items) {
-      await adjustStockBalance(
-        transfer.toOutletId,
-        item.productId,
-        Number(item.quantity) * Number(item.productPackage?.conversionFactor ?? 1),
-      );
-    }
+      // Base UOM through each line's factor, mirroring the deduction made when
+      // the transfer was created.
+      const lines = updated.items.map((item) => ({
+        productId: item.productId,
+        quantity: Number(item.quantity) * Number(item.productPackage?.conversionFactor ?? 1),
+      }));
+      const source = { refType: "StockTransfer", refId: id, actorId: session.id };
+      if (status === "COMPLETED") {
+        await moveStock(tx, updated.toOutletId, lines, { ...source, reason: "TRANSFER_IN" });
+      } else if (status === "CANCELLED" && ["PENDING", "APPROVED", "IN_TRANSIT"].includes(existing.status)) {
+        // The sending outlet was already deducted, so it gets its stock back.
+        await moveStock(tx, updated.fromOutletId, lines, { ...source, reason: "TRANSFER_RETURNED" });
+      }
+      return updated;
+    },
+    { timeout: 20_000 },
+  );
+  if (!transfer) {
+    return NextResponse.json({ error: "This transfer was just changed by someone else" }, { status: 409 });
   }
 
   return NextResponse.json(transfer);

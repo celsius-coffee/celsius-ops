@@ -11,6 +11,18 @@ current month.
 
 ## Verified facts
 
+- 2026-12-29 — **Stock history, one menu record, clean-up (draft PR, not live, no
+  migration applied).** Stock changes only through `moveStock` / `countStock`
+  (`packages/db/src/stock-moves.ts`) or the till's `pos_apply_item_stock`; each
+  writes a `StockMovement` row with reason, before, after and who. A till item and
+  its recipe are joined by `Menu.storehubId` = `products.id` everywhere except old
+  StoreHub-era history; a trigger on `products` keeps `Menu` name, price and
+  category in step. Requests and claims are read as bills only, so their old
+  `Order` rows must be moved before the code merges. Found: 394 orders older than
+  30 days still say goods are on the way (345 fully paid), and the reorder list
+  skips any item on an open order. Found and fixed: cancelling a transfer in the
+  staff app never gave the sending outlet its stock back.
+
 - 2026-12-28 — **Payment requests and staff claims stand on their own (PR #1347,
   approved to go live).** New ones are an `Invoice` with `billRef` (PC-<outlet>-NNNN, same
   sequence), `InvoiceLine` rows and `Receiving.invoiceId`; no `Order` row is made.
@@ -3802,6 +3814,13 @@ _Format: `YYYY-MM-DD — <symptom> — <evidence> — <hypothesis/fix> — <bloc
   windows is the error bar on the conclusion.
 
 ## Resume pointer
+
+- **2026-12-29 — stock history, menu record and clean-up.** Five migrations under
+  `packages/db/prisma/migrations/20261229_*`, all waiting for the owner. Go-live
+  order: stock_history, menu_follows_till, claims_without_orders,
+  close_old_orders, archive_unused_tables, THEN merge. Read back the counts after
+  each. Undo: revert the merge first, then the undo in each folder. #1299 rewrites
+  `consumption-post.ts`, which now uses `moveStock`: rebase it on this.
 
 - 2026-12-28 — **Standalone bills go live with PR #1347 (owner's go, 28 Dec).**
   Check the first real payment request and staff claim end to end. Seen, not

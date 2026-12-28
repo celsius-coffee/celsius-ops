@@ -1,5 +1,4 @@
-// Standalone bills in the row shape the Payment requests page reads. Older
-// requests and claims sit behind an Order row and are mapped in the route.
+// Bills in the row shape the Payment requests page reads.
 
 import { billOrderType, type Prisma } from "@celsius/db";
 

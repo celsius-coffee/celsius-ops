@@ -1,7 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
-import { isCleanCount, baseQtyByProduct } from "@celsius/db";
+import { isCleanCount, baseQtyByProduct, countStock } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
-import { setStockBalance } from "@/lib/stock";
 import { checkCountCoverage } from "@/lib/stock-coverage";
 import { getSession } from "@/lib/auth";
 
@@ -173,18 +172,12 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Monthly counts can have 200+ items — firing them all in parallel exhausts
-  // the Supavisor pool and the Vercel function times out before responding.
-  // Chunked to bound concurrency.
-  const CHUNK_SIZE = 20;
-  for (let i = 0; i < productIds.length; i += CHUNK_SIZE) {
-    const chunk = productIds.slice(i, i + CHUNK_SIZE);
-    await Promise.all(
-      chunk.map((productId) =>
-        setStockBalance(outletId, productId, baseTotals.get(productId)!, null),
-      ),
-    );
-  }
+  await countStock(
+    prisma,
+    outletId,
+    productIds.map((productId) => ({ productId, quantity: baseTotals.get(productId)! })),
+    { reason: "COUNTED", refType: "StockCount", refId: stockCount.id, actorId: session.id },
+  );
 
   return NextResponse.json(stockCount, { status: 201 });
 }

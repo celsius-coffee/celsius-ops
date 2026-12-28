@@ -1,107 +1,4 @@
-import { prisma } from "./prisma";
-import type { Prisma, PrismaClient } from "@celsius/db";
-
-/**
- * Any Prisma client — the global one or an interactive-transaction client.
- * Every helper here takes one as its LAST optional argument (default: the
- * global client) so a caller inside `prisma.$transaction` can pass `tx` and the
- * stock write commits or rolls back together with the receiving / order /
- * invoice rows it belongs to. Before this, a receiving could commit while its
- * stock credit failed (or vice versa), and Pay & Claim ran its stock adjust
- * outside the transaction entirely.
- */
-export type StockDb = PrismaClient | Prisma.TransactionClient;
-
-/**
- * Update stock balance for a product+package at an outlet.
- *
- * @param outletId - Outlet ID
- * @param productId - Product ID
- * @param delta - Positive to add stock, negative to subtract
- * @param productPackageId - Optional package ID (tracks stock per SKU)
- * @param db - Prisma client or transaction client (default: global prisma)
- */
-export async function adjustStockBalance(
-  outletId: string,
-  productId: string,
-  delta: number,
-  productPackageId?: string | null,
-  db: StockDb = prisma,
-) {
-  const pkgId = productPackageId ?? null;
-
-  const existing = await db.stockBalance.findFirst({
-    where: { outletId, productId, productPackageId: pkgId },
-  });
-
-  if (existing) {
-    await db.stockBalance.update({
-      where: { id: existing.id },
-      data: {
-        quantity: { increment: delta },
-        lastUpdated: new Date(),
-      },
-    });
-  } else {
-    await db.stockBalance.create({
-      data: {
-        outletId,
-        productId,
-        productPackageId: pkgId,
-        quantity: Math.max(0, delta),
-        lastUpdated: new Date(),
-      },
-    });
-  }
-
-  // Clamp to zero (stock can't go negative)
-  await db.stockBalance.updateMany({
-    where: {
-      outletId,
-      productId,
-      productPackageId: pkgId,
-      quantity: { lt: 0 },
-    },
-    data: { quantity: 0 },
-  });
-}
-
-/**
- * Set stock balance to an absolute value (used by stock counts).
- */
-export async function setStockBalance(
-  outletId: string,
-  productId: string,
-  quantity: number,
-  productPackageId?: string | null,
-  db: StockDb = prisma,
-) {
-  const pkgId = productPackageId ?? null;
-
-  const existing = await db.stockBalance.findFirst({
-    where: { outletId, productId, productPackageId: pkgId },
-  });
-
-  if (existing) {
-    await db.stockBalance.update({
-      where: { id: existing.id },
-      data: {
-        quantity: Math.max(0, quantity),
-        lastUpdated: new Date(),
-      },
-    });
-  } else {
-    await db.stockBalance.create({
-      data: {
-        outletId,
-        productId,
-        productPackageId: pkgId,
-        quantity: Math.max(0, quantity),
-        lastUpdated: new Date(),
-      },
-    });
-  }
-}
+import { moveStock, type StockDb, type StockSource } from "@celsius/db";
 
 /**
  * Credit received goods to stock, converting package units to base UOM.
@@ -159,7 +56,11 @@ export function baseTotalsFromPackages(
   return baseTotals;
 }
 
-export async function adjustStockByPackages(outletId: string, items: PackageLine[], db: StockDb = prisma) {
+/**
+ * `db` is required: pass the transaction that saves the receiving, transfer or
+ * bill, so the stock commits or rolls back with it.
+ */
+export async function moveStockByPackages(db: StockDb, outletId: string, items: PackageLine[], source: StockSource) {
   const pkgIds = [
     ...new Set(items.map((i) => i.productPackageId ?? null).filter((id): id is string => id != null)),
   ];
@@ -174,10 +75,10 @@ export async function adjustStockByPackages(outletId: string, items: PackageLine
 
   const baseTotals = baseTotalsFromPackages(items, cfMap);
 
-  // Sequential, not Promise.all: an interactive-transaction client runs on one
-  // connection, and interleaving find/create pairs for several products on it
-  // is how a balance row gets created twice.
-  for (const [productId, baseQty] of baseTotals) {
-    await adjustStockBalance(outletId, productId, baseQty, null, db);
-  }
+  await moveStock(
+    db,
+    outletId,
+    [...baseTotals].map(([productId, quantity]) => ({ productId, quantity })),
+    source,
+  );
 }

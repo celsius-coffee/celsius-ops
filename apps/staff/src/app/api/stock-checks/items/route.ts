@@ -220,7 +220,7 @@ export async function POST(req: NextRequest) {
   //    to avoid pool exhaustion on monthly counts where 235 items get saved.
   //    Note: Prisma's typed compound-unique upsert requires a non-null
   //    productPackageId. When packageId IS null we fall back to a
-  //    findFirst+update/create dance — same pattern as setStockBalance.
+  //    findFirst+update/create dance.
   const countId = count.id;
 
   async function upsertOne(it: typeof incoming[number]) {

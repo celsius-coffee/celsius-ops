@@ -267,26 +267,18 @@ export const INBOX_SOURCES: InboxSource[] = [
   {
     key: "claims", label: "payment requests", moduleKey: "inventory:pay-and-claim",
     async load(ctx) {
-      const [orders, bills] = await Promise.all([prisma.order.findMany({
-        where: { orderType: { in: ["PAY_AND_CLAIM", "PAYMENT_REQUEST"] }, status: { in: ["DRAFT", "PENDING_APPROVAL"] }, ...outletWhere(ctx) },
-        select: { id: true, orderNumber: true, outletId: true, totalAmount: true, createdAt: true, claimedById: true, createdById: true, expenseCategory: true, notes: true },
-        orderBy: { createdAt: "asc" }, take: 50,
-      }), prisma.invoice.findMany({
+      const rows = await prisma.invoice.findMany({
         where: { ...STANDALONE_BILL_WHERE, status: "DRAFT", ...outletWhere(ctx) },
         select: { id: true, billRef: true, outletId: true, amount: true, createdAt: true, claimedById: true, createdById: true, expenseCategory: true, notes: true },
         orderBy: { createdAt: "asc" }, take: 50,
-      })]);
-      const rows = [
-        ...orders,
-        ...bills.map((b) => ({ ...b, orderNumber: b.billRef ?? "Payment request", totalAmount: b.amount })),
-      ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).slice(0, 50);
+      });
       return rows.map((o) => ({
         id: `claim:${o.id}`, source: "claims", area: "Procurement",
         when: byAge(o.createdAt, ctx.now, 5, 2),
-        title: `${o.orderNumber}: ${ctx.userName(o.claimedById ?? o.createdById)} asks to be paid`,
+        title: `${o.billRef}: ${ctx.userName(o.claimedById ?? o.createdById)} asks to be paid`,
         from: `Payment request · ${ctx.outletName(o.outletId)}`,
         why: [String(o.expenseCategory).toLowerCase(), ...(o.notes ? [o.notes] : [])],
-        amountRM: num(o.totalAmount), at: o.createdAt.toISOString(),
+        amountRM: num(o.amount), at: o.createdAt.toISOString(),
         href: "/inventory/pay-and-claim", hrefLabel: "Open payment requests",
       }) satisfies InboxItem);
     },

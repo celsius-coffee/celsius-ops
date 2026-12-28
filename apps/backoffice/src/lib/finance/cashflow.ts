@@ -619,7 +619,7 @@ async function bankFlowsPerDay(): Promise<{ inflow: number; outflow: number; sam
 // BOM" COGS basis the owner chose: the true cost of goods SOLD, not the lumpy
 // supplier-payment rate (which also carries waste, delivery, inventory build
 // and mis-categorised payments). Reads `menu_margins` (recipe cost per menu)
-// joined to the last 60 days of sold items (POS + pickup) by name, so it always
+// joined to the last 60 days of sold items (POS + pickup) by till item, so it always
 // follows the current recipes and price mix. Falls back to a sane constant when
 // the join coverage is thin or the ratio lands outside a plausible band.
 const BOM_FOOD_COST_FALLBACK = 0.365;
@@ -627,16 +627,18 @@ async function bomFoodCostPct(): Promise<number> {
   try {
     const rows = await prisma.$queryRaw<Array<{ cogs: number | null; rev: number | null }>>`
       WITH sold AS (
-        SELECT lower(trim(product_name)) AS nm, quantity::numeric AS qty, unit_price::numeric / 100 AS price
+        SELECT product_id, quantity::numeric AS qty, unit_price::numeric / 100 AS price
         FROM pos_order_items poi JOIN pos_orders po ON po.id = poi.order_id
         WHERE po.status = 'completed' AND po.created_at >= now() - interval '60 days'
         UNION ALL
-        SELECT lower(trim(product_name)), quantity::numeric, unit_price::numeric / 100
+        SELECT product_id, quantity::numeric, unit_price::numeric / 100
         FROM order_items oi JOIN orders o ON o.id = oi.order_id
         WHERE o.status = 'completed' AND o.created_at >= now() - interval '60 days'
       )
       SELECT sum(s.qty * mm.recipe_cost)::float AS cogs, sum(s.qty * s.price)::float AS rev
-      FROM sold s JOIN menu_margins mm ON lower(trim(mm.name)) = s.nm
+      FROM sold s
+      JOIN "Menu" m ON m."storehubId" = s.product_id
+      JOIN menu_margins mm ON mm.menu_id = m.id
     `;
     const cogs = Number(rows[0]?.cogs ?? 0);
     const rev = Number(rows[0]?.rev ?? 0);

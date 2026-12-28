@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { adjustStockBalance } from "@/lib/stock";
+import { moveStock } from "@celsius/db";
 import { getSession } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
@@ -85,31 +85,39 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const adjustment = await prisma.stockAdjustment.create({
-    data: {
-      outletId,
-      productId,
-      adjustmentType,
-      quantity,
-      costAmount: resolvedCost,
-      // StockAdjustment has no notes column; the native sheet collects a
-      // free-text note that was previously discarded silently. Fold it into
-      // reason so what staff typed actually reaches the reviewer.
-      reason:
-        [typeof reason === "string" ? reason.trim() : "", typeof notes === "string" ? notes.trim() : ""]
-          .filter(Boolean)
-          .join(" - ") || null,
-      adjustedById: session.id,
-    },
-    include: {
-      outlet: true,
-      product: true,
-      adjustedBy: true,
-    },
-  });
+  const adjustment = await prisma.$transaction(async (tx) => {
+    const saved = await tx.stockAdjustment.create({
+      data: {
+        outletId,
+        productId,
+        adjustmentType,
+        quantity,
+        costAmount: resolvedCost,
+        // StockAdjustment has no notes column; the native sheet collects a
+        // free-text note that was previously discarded silently. Fold it into
+        // reason so what staff typed actually reaches the reviewer.
+        reason:
+          [typeof reason === "string" ? reason.trim() : "", typeof notes === "string" ? notes.trim() : ""]
+            .filter(Boolean)
+            .join(" - ") || null,
+        adjustedById: session.id,
+      },
+      include: {
+        outlet: true,
+        product: true,
+        adjustedBy: true,
+      },
+    });
 
-  // Wastage subtracts from stock balance
-  await adjustStockBalance(outletId, productId, -quantity);
+    await moveStock(tx, outletId, [{ productId, quantity: -quantity }], {
+      reason: "WASTED",
+      refType: "StockAdjustment",
+      refId: saved.id,
+      actorId: session.id,
+      note: saved.reason,
+    });
+    return saved;
+  });
 
   return NextResponse.json(adjustment, { status: 201 });
 }

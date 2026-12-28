@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { adjustStockBalance } from "@/lib/stock";
+import { moveStock } from "@celsius/db";
 import { requireAuth } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
@@ -46,24 +46,32 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "outletId, productId, quantity, and adjustedById are required" }, { status: 400 });
   }
 
-  const adjustment = await prisma.stockAdjustment.create({
-    data: {
-      outletId,
-      productId,
-      adjustmentType: adjustmentType || "WASTAGE",
-      quantity,
-      costAmount: costAmount ?? null,
-      reason: reason || notes || null,
-      adjustedById,
-    },
-    include: {
-      product: true,
-      adjustedBy: true,
-    },
-  });
+  const adjustment = await prisma.$transaction(async (tx) => {
+    const saved = await tx.stockAdjustment.create({
+      data: {
+        outletId,
+        productId,
+        adjustmentType: adjustmentType || "WASTAGE",
+        quantity,
+        costAmount: costAmount ?? null,
+        reason: reason || notes || null,
+        adjustedById,
+      },
+      include: {
+        product: true,
+        adjustedBy: true,
+      },
+    });
 
-  // Subtract from stock balance
-  await adjustStockBalance(outletId, productId, -quantity);
+    await moveStock(tx, outletId, [{ productId, quantity: -quantity }], {
+      reason: "WASTED",
+      refType: "StockAdjustment",
+      refId: saved.id,
+      actorId: auth.user.id,
+      note: saved.reason,
+    });
+    return saved;
+  });
 
   return NextResponse.json({
     id: adjustment.id,
