@@ -78,11 +78,11 @@ current month.
 - 2026-12-29 — **Cart agent: first real enquiry (28 Dec, 11:22 PM), quoted, unpaid.**
   The form offered 50 and 80 cups although the minimum is 100, so a small party
   got the same RM 1,390 quotation twice, and no reminder because reminders were
-  same-day only. PR open: the form starts at 100, the quotation explains the
+  same-day only. Fixed in #1349: the form starts at 100, the quotation explains the
   minimum and gives the 7 oz total, an unchanged quotation is not re-sent, and
-  reminders go out between 9 AM and 10 PM MYT, next morning if needed. Resume:
-  publish `docs/whatsapp-flows/cart-booking-flow.json` in WhatsApp Manager after
-  the merge (older forms sending 50 or 80 still work).
+  reminders go out between 9 AM and 10 PM MYT, next morning if needed. The form
+  is published through the Flows API by `/api/cron/cart-closing-reminders` (#1350).
+  Resume: read AppConfig `cart-closer:form-publish` for the outcome.
 
 - 2026-12-25 — **Cart agent: owner's first full test chat on the live number (24 Dec).**
   The published form works on a phone and returns venue and drinks, so
