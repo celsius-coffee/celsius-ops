@@ -5,7 +5,11 @@
 -- This moves their number, claimant, items and deliveries onto the bill, and
 -- puts the order rows away in the "archive" schema.
 --
--- NOT APPLIED. Needs Ammar's go. Changes data. Apply BEFORE the code that goes
+-- APPLIED to production (kqdcdhpnyuwrxqhbuyfl) 29 Dec 2026, 01:17 MYT, on Ammar's go.
+-- Read back after: 1,592 orders moved, 1,590 bills, 2,036 lines, 1,033 deliveries linked; bill statuses, amounts and numbers unchanged.
+-- Copy kept at supabase/migrations/117_claims_without_orders.sql.
+--
+-- Changes data. Apply BEFORE the code that goes
 -- with it (that code no longer reads the old kind); today's code reads both.
 --
 -- No amount, status, payment, invoice number, photo or note on any bill changes.

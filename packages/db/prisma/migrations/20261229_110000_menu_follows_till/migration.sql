@@ -3,7 +3,11 @@
 -- a changed name, price or category carries over. Until now they were kept the
 -- same by hand.
 --
--- NOT APPLIED. Needs Ammar's go. Safe before or after the code.
+-- APPLIED to production (kqdcdhpnyuwrxqhbuyfl) 29 Dec 2026, 01:07 MYT, on Ammar's go.
+-- Read back after: trigger on, all 93 pairs still linked.
+-- Copy kept at supabase/migrations/116_menu_follows_till.sql.
+--
+-- Safe before or after the code.
 --
 -- What it does not do: delete a recipe (a removed till item only turns its
 -- recipe inactive), or follow is_available, which is the till's "sold out today".

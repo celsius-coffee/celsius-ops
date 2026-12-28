@@ -1,7 +1,11 @@
 -- Stock history: every change to a stock balance leaves a row saying what moved,
 -- why, from what to what, and who did it.
 --
--- NOT APPLIED. Needs Ammar's go. Apply BEFORE the code that goes with it: that
+-- APPLIED to production (kqdcdhpnyuwrxqhbuyfl) 29 Dec 2026, 01:06 MYT, on Ammar's go.
+-- Read back after: table, index, function, access closed to the public keys, balances unchanged.
+-- Copy kept at supabase/migrations/115_stock_history.sql.
+--
+-- Apply BEFORE the code that goes with it: that
 -- code writes to this table on every delivery, transfer, waste entry and count.
 -- The code running today is unaffected by this file.
 --

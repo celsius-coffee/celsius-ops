@@ -5,7 +5,11 @@
 -- look as if goods are still on the way. The reorder list skips any item with an
 -- open order, so those items are never suggested again.
 --
--- NOT APPLIED. Needs Ammar's go. Changes data. Independent of the code.
+-- APPLIED to production (kqdcdhpnyuwrxqhbuyfl) 29 Dec 2026, 01:18 MYT, on Ammar's go.
+-- Read back after: 363 orders closed (three more had qualified since 28 Dec), 55 older ones left open.
+-- Copy kept at supabase/migrations/118_close_old_orders.sql.
+--
+-- Changes data. Independent of the code.
 --
 -- Orders with an unpaid bill stay open: a person has to look at them. No stock,
 -- bill or delivery changes; the missing deliveries are not made up.

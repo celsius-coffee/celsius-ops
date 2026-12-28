@@ -8,7 +8,11 @@
 -- Three more empty tables stay where they are because a till on an old app version
 -- may still ask for them: pos_promotions, pos_register_layouts, terminal_diagnostics.
 --
--- NOT APPLIED. Needs Ammar's go. Independent of the code.
+-- APPLIED to production (kqdcdhpnyuwrxqhbuyfl) 29 Dec 2026, 01:18 MYT, on Ammar's go.
+-- Read back after: 31 tables moved, none deleted.
+-- Copy kept at supabase/migrations/119_archive_unused_tables.sql.
+--
+-- Independent of the code.
 --
 -- Undo: for each table below, ALTER TABLE archive.<name> SET SCHEMA public; and
 --   ALTER FUNCTION archive.music_daily_compliance(integer) SET SCHEMA public;
