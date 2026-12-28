@@ -71,17 +71,29 @@ export async function guardOrderLinePrices(
       WHERE sp."isActive" AND sp.price > 0 AND sp."productId" = ANY(${productIds})
       GROUP BY 1, 2
     ),
-    history AS (
-      SELECT oi."productId" AS product_id,
-             oi."productPackageId" AS package_id,
-             PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY oi."unitPrice")::float AS ref_price,
-             COUNT(*) AS n
+    bought AS (
+      SELECT oi."productId" AS product_id, oi."productPackageId" AS package_id, oi."unitPrice" AS unit_price
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"
       WHERE oi."productId" = ANY(${productIds})
         AND oi."unitPrice" > 0
         AND o.status <> 'CANCELLED'
         AND o."createdAt" >= now() - interval '12 months'
+      UNION ALL
+      -- Payment requests and claims carry their own lines, with no order.
+      SELECT il."productId", il."productPackageId", il."unitPrice"
+      FROM "InvoiceLine" il
+      JOIN "Invoice" i ON i.id = il."invoiceId"
+      WHERE il."productId" = ANY(${productIds})
+        AND il."unitPrice" > 0
+        AND i."orderId" IS NULL
+        AND i."createdAt" >= now() - interval '12 months'
+    ),
+    history AS (
+      SELECT product_id, package_id,
+             PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY unit_price)::float AS ref_price,
+             COUNT(*) AS n
+      FROM bought
       GROUP BY 1, 2
       HAVING COUNT(*) >= 3
     ),

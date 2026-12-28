@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { billLineRows, billReference, nextBillRef, nextPlaceholderNumber, withNumberRetry } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { guardOrderLinePrices } from "@/lib/po-price-guard";
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
         notes: true,
         paidAt: true,
         supplier: { select: { name: true } },
+        billRef: true,
         order: { select: { orderNumber: true } },
       },
     });
@@ -37,7 +39,7 @@ export async function GET(req: NextRequest) {
     const claims = invoices.map((i) => ({
       id: i.id,
       invoiceNumber: i.invoiceNumber,
-      orderNumber: i.order?.orderNumber ?? null,
+      orderNumber: billReference(i),
       amount: Number(i.amount),
       status: i.status,
       supplierName: i.supplier?.name ?? null,
@@ -200,84 +202,39 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join(" | ") || null;
 
-    // Generate order number: PC-{outletCode}-{count+1}. PAY_AND_CLAIM
-    // and PAYMENT_REQUEST share the PC- namespace; count across both
-    // to avoid collisions when the user creates one of each.
-    const orderCount = await prisma.order.count({
-      where: {
-        orderType: { in: ["PAY_AND_CLAIM", "PAYMENT_REQUEST"] },
-        outletId: effectiveOutletId,
-      },
+    // The claim is a bill with its own lines. It waits as a DRAFT until a
+    // manager approves it in the back office.
+    const bill = await withNumberRetry(() =>
+      prisma.$transaction(async (tx) =>
+        tx.invoice.create({
+          data: {
+            billRef: await nextBillRef(tx, outlet.code),
+            invoiceNumber: await nextPlaceholderNumber(tx, outlet.code),
+            outletId: effectiveOutletId,
+            supplierId: resolvedSupplierId,
+            amount: claimAmount,
+            status: "DRAFT",
+            paymentType: requestFlow === "REQUEST" ? "SUPPLIER" : "STAFF_CLAIM",
+            // REQUEST flow doesn't have a claimant (no one to reimburse).
+            claimedById: requestFlow === "CLAIM" ? effectiveClaimedById : null,
+            createdById: session.id,
+            issueDate: new Date(purchaseDate),
+            photos,
+            notes: fullNotes,
+            ...(requestFlow === "REQUEST" && vendorName ? { vendorName: vendorName.trim() } : {}),
+            lines: { create: await billLineRows(tx, items) },
+          },
+          select: { id: true, billRef: true, invoiceNumber: true },
+        }),
+      ),
+    );
+
+    // `order` is kept because the installed staff apps show its number. There
+    // is no Order row behind it: the id is the bill's.
+    return NextResponse.json({
+      order: { id: bill.id, orderNumber: bill.billRef },
+      invoice: { id: bill.id, invoiceNumber: bill.invoiceNumber },
     });
-    const orderNumber = `PC-${outlet.code}-${String(orderCount + 1).padStart(4, "0")}`;
-
-    // Generate invoice number: INV-{count+1}
-    const invoiceCount = await prisma.invoice.count({
-      where: { outletId },
-    });
-    const invoiceNumber = `INV-${String(invoiceCount + 1).padStart(4, "0")}`;
-
-    const orderType =
-      requestFlow === "REQUEST" ? "PAYMENT_REQUEST" : "PAY_AND_CLAIM";
-    const invoicePaymentType =
-      requestFlow === "REQUEST" ? "SUPPLIER" : "STAFF_CLAIM";
-
-    // Create Order + Invoice in a transaction
-    const result = await prisma.$transaction(async (tx) => {
-      const order = await tx.order.create({
-        data: {
-          orderNumber,
-          orderType,
-          outletId: effectiveOutletId,
-          supplierId: resolvedSupplierId!,
-          status: "DRAFT",
-          totalAmount: claimAmount,
-          notes: fullNotes,
-          // REQUEST flow doesn't have a claimant (no one to reimburse) —
-          // null is fine here.
-          claimedById: requestFlow === "CLAIM" ? effectiveClaimedById : null,
-          createdById: session.id,
-          ...(items?.length
-            ? {
-                items: {
-                  create: items.map((i) => ({
-                    productId: i.productId,
-                    productPackageId: i.productPackageId || null,
-                    quantity: i.quantity,
-                    unitPrice: i.unitPrice,
-                    totalPrice: i.quantity * i.unitPrice,
-                  })),
-                },
-              }
-            : {}),
-        },
-        select: { id: true, orderNumber: true },
-      });
-
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber,
-          orderId: order.id,
-          outletId: effectiveOutletId,
-          supplierId: resolvedSupplierId!,
-          amount: claimAmount,
-          status: "DRAFT",
-          paymentType: invoicePaymentType,
-          claimedById: requestFlow === "CLAIM" ? effectiveClaimedById : null,
-          issueDate: new Date(purchaseDate),
-          photos,
-          notes: fullNotes,
-          ...(requestFlow === "REQUEST" && vendorName
-            ? { vendorName: vendorName.trim() }
-            : {}),
-        },
-        select: { id: true, invoiceNumber: true },
-      });
-
-      return { order, invoice };
-    });
-
-    return NextResponse.json(result);
   } catch (err) {
     console.error("[claims POST]", err);
     const message = err instanceof Error ? err.message : "Failed to create claim";

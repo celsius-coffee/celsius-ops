@@ -20,6 +20,7 @@ import { activeFlags } from "@/lib/inventory/flag-detector";
 import { canAccess, type UserProfile } from "@/lib/nav";
 import type { InboxItem, InboxWhen } from "./types";
 import { isMissingTable, proposalToInboxItem, type StoredProposal } from "./agent-proposals";
+import { HAS_ORDER_OR_REF_WHERE, STANDALONE_BILL_WHERE } from "@celsius/db";
 
 export type InboxContext = {
   user: UserProfile;            // role + flattened moduleAccess, for canAccess
@@ -201,7 +202,7 @@ export const INBOX_SOURCES: InboxSource[] = [
       const cutoff = new Date(ctx.now.getTime() - 5 * DAY);
       const where = {
         OR: [{ invoiceNumber: { startsWith: "GRNI-" } }, { invoiceNumber: { startsWith: "INV-" } }, { invoiceNumber: { startsWith: "TRF-" } }],
-        dueDate: null, status: "PENDING" as const, orderId: { not: null }, paymentType: "SUPPLIER" as const,
+        dueDate: null, status: "PENDING" as const, AND: [HAS_ORDER_OR_REF_WHERE], paymentType: "SUPPLIER" as const,
         createdAt: { lt: cutoff }, amount: { gt: 0 }, ...outletWhere(ctx),
       };
       const agg = await prisma.invoice.aggregate({ where, _count: true, _sum: { amount: true }, _min: { createdAt: true } });
@@ -266,11 +267,19 @@ export const INBOX_SOURCES: InboxSource[] = [
   {
     key: "claims", label: "payment requests", moduleKey: "inventory:pay-and-claim",
     async load(ctx) {
-      const rows = await prisma.order.findMany({
+      const [orders, bills] = await Promise.all([prisma.order.findMany({
         where: { orderType: { in: ["PAY_AND_CLAIM", "PAYMENT_REQUEST"] }, status: { in: ["DRAFT", "PENDING_APPROVAL"] }, ...outletWhere(ctx) },
         select: { id: true, orderNumber: true, outletId: true, totalAmount: true, createdAt: true, claimedById: true, createdById: true, expenseCategory: true, notes: true },
         orderBy: { createdAt: "asc" }, take: 50,
-      });
+      }), prisma.invoice.findMany({
+        where: { ...STANDALONE_BILL_WHERE, status: "DRAFT", ...outletWhere(ctx) },
+        select: { id: true, billRef: true, outletId: true, amount: true, createdAt: true, claimedById: true, createdById: true, expenseCategory: true, notes: true },
+        orderBy: { createdAt: "asc" }, take: 50,
+      })]);
+      const rows = [
+        ...orders,
+        ...bills.map((b) => ({ ...b, orderNumber: b.billRef ?? "Payment request", totalAmount: b.amount })),
+      ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).slice(0, 50);
       return rows.map((o) => ({
         id: `claim:${o.id}`, source: "claims", area: "Procurement",
         when: byAge(o.createdAt, ctx.now, 5, 2),

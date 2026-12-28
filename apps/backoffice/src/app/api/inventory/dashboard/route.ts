@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
+import { STANDALONE_BILL_WHERE } from "@celsius/db";
 
 export async function GET(req: NextRequest) {
   const caller = await getUserFromHeaders(req.headers);
@@ -25,6 +26,8 @@ export async function GET(req: NextRequest) {
     lastCheck,
     weeklyOrderAgg,
     weeklyOrderCount,
+    recentBills,
+    weeklyBillAgg,
   ] = await Promise.all([
     // Recent orders (last 5)
     prisma.order.findMany({
@@ -78,9 +81,21 @@ export async function GET(req: NextRequest) {
     prisma.order.count({
       where: { createdAt: { gte: weekAgo }, ...outletFilter },
     }),
+    // Payment requests and claims: spending with no order row behind it.
+    prisma.invoice.findMany({
+      where: { ...STANDALONE_BILL_WHERE, ...outletFilter },
+      select: { id: true, billRef: true, invoiceNumber: true, status: true, amount: true, createdAt: true, supplier: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    }),
+    prisma.invoice.aggregate({
+      where: { ...STANDALONE_BILL_WHERE, createdAt: { gte: weekAgo }, ...outletFilter },
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
   ]);
 
-  const weeklySpending = Number(weeklyOrderAgg._sum.totalAmount ?? 0);
+  const weeklySpending = Number(weeklyOrderAgg._sum.totalAmount ?? 0) + Number(weeklyBillAgg._sum.amount ?? 0);
   const wasteTotal = Number(wasteAgg._sum.costAmount ?? 0);
 
   return NextResponse.json({
@@ -91,15 +106,22 @@ export async function GET(req: NextRequest) {
     deliverySuppliers: sentOrders.map((o) => o.supplier?.name ?? "Unknown"),
     weeklySpending,
     wasteTotal,
-    ordersPlaced: weeklyOrderCount,
+    ordersPlaced: weeklyOrderCount + weeklyBillAgg._count._all,
     receivingsThisWeek: recentReceivings,
-    recentOrders: recentOrders.map((o) => ({
+    recentOrders: [...recentOrders.map((o) => ({
       id: o.id,
       orderNumber: o.orderNumber,
       supplier: o.supplier?.name ?? "Unknown",
       status: o.status,
       totalAmount: Number(o.totalAmount),
       createdAt: o.createdAt.toISOString(),
-    })),
+    })), ...recentBills.map((b) => ({
+      id: b.id,
+      orderNumber: b.billRef ?? b.invoiceNumber,
+      supplier: b.supplier?.name ?? "Unknown",
+      status: b.status === "DRAFT" ? "DRAFT" : "COMPLETED",
+      totalAmount: Number(b.amount),
+      createdAt: b.createdAt.toISOString(),
+    }))].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5),
   });
 }

@@ -19,6 +19,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         select: {
           id: true, invoiceNumber: true, amount: true, status: true, notes: true,
           outlet: { select: { id: true, name: true, code: true } },
+          billRef: true, expenseCategory: true,
           order: { select: { id: true, orderNumber: true, expenseCategory: true, notes: true } },
         },
       },
@@ -31,7 +32,19 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     select: { id: true, name: true, fullName: true, bankName: true, bankAccountName: true, bankAccountNumber: true },
   });
 
-  return NextResponse.json({ batch: { ...batch, payee } });
+  return NextResponse.json({
+    batch: {
+      ...batch,
+      payee,
+      // The page reads the reference, category and note off `order`.
+      invoices: batch.invoices.map((i) => ({
+        ...i,
+        order: i.order ?? (i.billRef
+          ? { id: i.id, orderNumber: i.billRef, expenseCategory: i.expenseCategory, notes: i.notes }
+          : null),
+      })),
+    },
+  });
 }
 
 // PATCH /api/inventory/claim-batches/[id]

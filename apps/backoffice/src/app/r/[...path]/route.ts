@@ -51,6 +51,7 @@ export async function GET(
       photos: true,
       supplier: { select: { name: true } },
       vendorName: true,
+      claimedBy: { select: { name: true } },
       order: { select: { claimedBy: { select: { name: true } } } },
     },
   });

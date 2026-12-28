@@ -132,7 +132,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
         where: { supplierId, status: "DRAFT" },
         orderBy: { createdAt: "desc" },
         take: 12,
-        select: { id: true, invoiceNumber: true, amount: true, aiPrefilledAt: true, photos: true, order: { select: { orderNumber: true } } },
+        select: { id: true, invoiceNumber: true, amount: true, aiPrefilledAt: true, photos: true, billRef: true, order: { select: { orderNumber: true } } },
       }),
     ]);
     supplier = s
@@ -158,7 +158,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
         id: i.id,
         invoiceNumber: i.invoiceNumber,
         amount: Number(i.amount),
-        orderNumber: i.order?.orderNumber ?? null,
+        orderNumber: i.order?.orderNumber ?? i.billRef,
         aiPrefilled: i.aiPrefilledAt != null,
         photoUrl: i.photos?.[0] ?? null,
       })),

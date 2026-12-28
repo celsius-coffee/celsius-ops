@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { billClaimant } from "@celsius/db";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,9 @@ export async function GET(req: NextRequest) {
       createdAt: true,
       notes: true,
       claimedById: true,
+      billRef: true,
+      expenseCategory: true,
+      claimedBy: { select: { id: true, name: true, fullName: true, bankName: true, bankAccountName: true, bankAccountNumber: true } },
       outlet: { select: { id: true, name: true, code: true } },
       order: {
         select: {
@@ -79,7 +83,7 @@ export async function GET(req: NextRequest) {
       existing.invoices.push(inv);
     } else {
       byPayee.set(payeeId, {
-        payee: inv.order?.claimedBy ?? null,
+        payee: billClaimant(inv),
         total: amountNum,
         invoices: [inv],
       });
@@ -91,7 +95,13 @@ export async function GET(req: NextRequest) {
     payee: g.payee,
     total: Math.round(g.total * 100) / 100,
     invoiceCount: g.invoices.length,
-    invoices: g.invoices,
+    // The page reads the reference and note off `order`.
+    invoices: g.invoices.map((i) => ({
+      ...i,
+      order: i.order ?? (i.billRef
+        ? { id: i.id, orderNumber: i.billRef, notes: i.notes, expenseCategory: i.expenseCategory }
+        : null),
+    })),
   }));
   // Sort: most invoices first
   groups.sort((a, b) => b.invoiceCount - a.invoiceCount);

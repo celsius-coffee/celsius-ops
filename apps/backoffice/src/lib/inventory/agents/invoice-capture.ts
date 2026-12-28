@@ -236,7 +236,7 @@ export async function captureInvoice(
     ? await prisma.invoice.findFirst({
         where: { supplierId, invoiceNumber: extractedNumber },
         orderBy: { createdAt: "desc" },
-        select: { id: true, invoiceNumber: true, amount: true, status: true, amountPaid: true, createdAt: true, order: { select: { orderNumber: true } } },
+        select: { id: true, invoiceNumber: true, amount: true, status: true, amountPaid: true, createdAt: true, billRef: true, order: { select: { orderNumber: true } } },
       })
     : null;
   if (priorSameNo && isRevisable(priorSameNo) && amtChanged(Number(priorSameNo.amount))) {
@@ -248,7 +248,7 @@ export async function captureInvoice(
       revision: {
         invoiceId: priorSameNo.id,
         invoiceNumber: priorSameNo.invoiceNumber,
-        orderNumber: priorSameNo.order?.orderNumber ?? target?.orderNumber ?? "",
+        orderNumber: priorSameNo.order?.orderNumber ?? priorSameNo.billRef ?? target?.orderNumber ?? "",
         fromAmount: Number(priorSameNo.amount),
         toAmount: extractedTotal,
         fromNumber: priorSameNo.invoiceNumber,

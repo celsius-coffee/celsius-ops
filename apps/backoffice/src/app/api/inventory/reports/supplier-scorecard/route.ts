@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { isOnTimeDelivery } from "@/lib/inventory/myt-date";
+import { STANDALONE_BILL_WHERE } from "@celsius/db";
 
 /**
  * GET /api/inventory/reports/supplier-scorecard?supplierId=xxx&from=ISO&to=ISO
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
   const scorecards = await Promise.all(
     suppliers.map(async (supplier) => {
       // Fetch orders (excluding DRAFT and CANCELLED) within date range
-      const orders = await prisma.order.findMany({
+      const placedOrders = await prisma.order.findMany({
         where: {
           supplierId: supplier.id,
           status: { notIn: ["DRAFT", "CANCELLED"] },
@@ -51,6 +52,34 @@ export async function GET(req: NextRequest) {
           },
         },
       });
+
+      // Payment requests and claims count as purchases, but have no order row.
+      const bills = await prisma.invoice.findMany({
+        where: {
+          ...STANDALONE_BILL_WHERE,
+          supplierId: supplier.id,
+          status: { not: "DRAFT" },
+          createdAt: { gte: from, lte: to },
+          ...(outletId ? { outletId } : {}),
+        },
+        select: {
+          id: true,
+          amount: true,
+          issueDate: true,
+          deliveryDate: true,
+          receivings: { select: { receivedAt: true }, take: 1, orderBy: { receivedAt: "asc" } },
+        },
+      });
+      const orders = [
+        ...placedOrders,
+        ...bills.map((b) => ({
+          id: b.id,
+          status: "COMPLETED" as const,
+          totalAmount: b.amount,
+          deliveryDate: b.deliveryDate ?? b.issueDate,
+          receivings: b.receivings,
+        })),
+      ];
 
       const totalOrders = orders.length;
 

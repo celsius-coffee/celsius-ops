@@ -8,7 +8,7 @@ import { mytTodayRange } from "@/lib/inventory/myt-today";
 import { isPlaceholderNumber, mintPlaceholderNumber } from "@/lib/inventory/placeholder-number";
 import { supersedePlaceholders } from "@/lib/inventory/supersede-placeholders";
 import { syncInvoiceOverdue } from "@/lib/inventory/sync-invoice-overdue";
-import { evaluateInvoiceTiming, dueDateIsBelievable } from "@celsius/db";
+import { evaluateInvoiceTiming, dueDateIsBelievable, HAS_ORDER_OR_REF_WHERE, PAYMENT_REQUEST_WHERE, billClaimant, billOrderType, billReference } from "@celsius/db";
 
 export async function GET(req: NextRequest) {
   const caller = await getUserFromHeaders(req.headers);
@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
     ],
     dueDate: null,
     status: "PENDING",
-    orderId: { not: null },
+    AND: [HAS_ORDER_OR_REF_WHERE],
     paymentType: "SUPPLIER",
   };
 
@@ -107,7 +107,7 @@ export async function GET(req: NextRequest) {
   else if (type === "transfer") where.paymentType = "INTERNAL_TRANSFER";
   else if (type === "payment_request") {
     // Finance-pays-vendor requests (asset/maintenance/other one-offs)
-    where.order = { orderType: "PAYMENT_REQUEST" };
+    where.AND = [...((where.AND as Prisma.InvoiceWhereInput[] | undefined) ?? []), PAYMENT_REQUEST_WHERE];
   }
 
   const outletIds = req.nextUrl.searchParams.getAll("outlet").filter(Boolean);
@@ -146,6 +146,7 @@ export async function GET(req: NextRequest) {
       { supplier: { name: { contains: search, mode: "insensitive" } } },
       { outlet: { name: { contains: search, mode: "insensitive" } } },
       { order: { orderNumber: { contains: search, mode: "insensitive" } } },
+      { billRef: { contains: search, mode: "insensitive" } },
     ];
   }
 
@@ -167,6 +168,8 @@ export async function GET(req: NextRequest) {
       photos: true,
       notes: true,
       paymentType: true,
+      billRef: true,
+      claimedBy: { select: { name: true, bankName: true, bankAccountNumber: true, bankAccountName: true } },
       expenseCategory: true,
       claimedById: true,
       vendorName: true,
@@ -332,7 +335,7 @@ export async function GET(req: NextRequest) {
   const mapped = invoices.map((inv) => ({
     id: inv.id,
     invoiceNumber: inv.invoiceNumber,
-    poNumber: inv.order?.orderNumber ?? "—",
+    poNumber: billReference(inv) ?? "—",
     outlet: inv.outlet.name,
     supplier: inv.supplier?.name ?? "—",
     amount: Number(inv.amount),
@@ -343,7 +346,7 @@ export async function GET(req: NextRequest) {
     photoCount: inv.photos.length,
     photos: inv.photos,
     paymentType: inv.paymentType ?? "SUPPLIER",
-    claimedBy: inv.order?.claimedBy?.name ?? null,
+    claimedBy: billClaimant(inv)?.name ?? null,
     notes: inv.notes,
     paidAt: inv.paidAt?.toISOString() ?? null,
     paidVia: inv.paidVia,
@@ -357,10 +360,10 @@ export async function GET(req: NextRequest) {
     } : null,
     // For STAFF_CLAIM invoices, surface the claimant's bank details from
     // their User record (same fields the HR employees page reads from).
-    claimantBank: inv.order?.claimedBy?.bankName ? {
-      bankName: inv.order.claimedBy.bankName,
-      accountNumber: inv.order.claimedBy.bankAccountNumber ?? null,
-      accountName: inv.order.claimedBy.bankAccountName ?? null,
+    claimantBank: billClaimant(inv)?.bankName ? {
+      bankName: billClaimant(inv)?.bankName,
+      accountNumber: billClaimant(inv)?.bankAccountNumber ?? null,
+      accountName: billClaimant(inv)?.bankAccountName ?? null,
     } : null,
     // One-off vendor (asset/maintenance/other payment requests)
     vendorName: inv.vendorName ?? null,
@@ -370,7 +373,7 @@ export async function GET(req: NextRequest) {
       accountName: inv.vendorBankAccountName ?? null,
     } : null,
     expenseCategory: inv.expenseCategory,
-    orderType: inv.order?.orderType ?? null,
+    orderType: billOrderType(inv),
     // Invoice override wins; supplier default is the fallback so legacy
     // rows without an explicit override still render the deposit UI.
     depositPercent: inv.depositPercent ?? inv.supplier?.depositPercent ?? null,
@@ -412,7 +415,7 @@ export async function GET(req: NextRequest) {
       isPlaceholderNumber(inv.invoiceNumber) &&
       inv.dueDate == null &&
       inv.status === "PENDING" &&
-      inv.order != null &&
+      (inv.order != null || inv.billRef != null) &&
       inv.paymentType === "SUPPLIER",
     // AI-prefilled = staff submitted a receiving photo, the extractor wrote
     // supplier-side fields into this row, and procurement hasn't confirmed

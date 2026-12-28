@@ -46,6 +46,7 @@ import {
 // ── Types ─────────────────────────────────────────────────────────────────
 
 type ClaimItem = {
+  productPackageId?: string | null;
   id: string;
   productId: string;
   product: string;
@@ -75,6 +76,7 @@ type Claim = {
   notes: string | null;
   status: string;
   createdAt: string;
+  purchaseDate?: string;
   items: ClaimItem[];
   invoice: {
     id: string;
@@ -347,13 +349,13 @@ export default function PayAndClaimPage() {
     setRvSupplierId(claim.supplierId || adhocSupplier?.id || "");
     setRvStaffId(claim.claimedBy ? "" : currentUserId);
     setRvAmount(claim.totalAmount > 0 ? claim.totalAmount.toString() : (aiHints.totalAmount || ""));
-    setRvDate(aiHints.issueDate || new Date(claim.createdAt).toISOString().split("T")[0]);
+    setRvDate(aiHints.issueDate || claim.purchaseDate || new Date(claim.createdAt).toISOString().split("T")[0]);
     setRvInvoiceNum(claim.invoice?.invoiceNumber ?? (aiHints.invoiceNumber || ""));
     setRvNotes(userNotes);
     setRvCart(
       claim.items.map((i) => ({
         productId: i.productId,
-        productPackageId: null,
+        productPackageId: i.productPackageId ?? null,
         name: i.product,
         sku: i.sku,
         packageLabel: i.uom,

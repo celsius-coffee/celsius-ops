@@ -25,6 +25,7 @@ type InvoiceForNaming = {
   paidAt?: Date | string | null;
   supplier?: { name: string } | null;
   vendorName?: string | null;
+  claimedBy?: { name: string } | null;
   order?: { claimedBy?: { name: string } | null } | null;
 };
 
@@ -32,6 +33,7 @@ function getPayee(inv: InvoiceForNaming): string {
   return (
     inv.supplier?.name ||
     inv.vendorName ||
+    inv.claimedBy?.name ||
     inv.order?.claimedBy?.name ||
     "Unknown"
   );

@@ -26,6 +26,7 @@ export async function POST(
       paidAt: true,
       vendorName: true,
       supplier: { select: { name: true } },
+      claimedBy: { select: { name: true } },
       order: { select: { claimedBy: { select: { name: true } } } },
     },
   });

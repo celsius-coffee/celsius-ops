@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import * as XLSX from "xlsx";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { loadBillsAsPurchases } from "@/lib/inventory/standalone-bills";
 
 export const runtime = "nodejs"; // xlsx needs Node
 
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   const from = params.get("from") ? new Date(params.get("from")!) : defaultFrom;
   const to = params.get("to") ? new Date(params.get("to")!) : now;
 
-  const orders = await prisma.order.findMany({
+  const placedOrders = await prisma.order.findMany({
     where: {
       createdAt: { gte: from, lte: to },
       status: { notIn: ["DRAFT", "CANCELLED"] },
@@ -49,6 +50,14 @@ export async function GET(req: NextRequest) {
     },
     orderBy: { createdAt: "asc" },
   });
+
+  // Payment requests and claims are purchases too, but have no order row.
+  const bills = await loadBillsAsPurchases({
+    createdAt: { gte: from, lte: to },
+    ...(outletId ? { outletId } : {}),
+    ...(supplierId ? { supplierId } : {}),
+  });
+  const orders = [...placedOrders, ...bills].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
   const n = (v: unknown) => (typeof v === "object" && v !== null && "toNumber" in v ? (v as { toNumber: () => number }).toNumber() : Number(v ?? 0));
   const d = (v: Date | null | undefined) => (v ? v.toISOString().split("T")[0] : "");

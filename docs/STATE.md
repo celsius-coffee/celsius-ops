@@ -11,6 +11,14 @@ current month.
 
 ## Verified facts
 
+- 2026-12-28 — **Payment requests and staff claims stand on their own (draft PR,
+  not live).** New ones are an `Invoice` with `billRef` (PC-<outlet>-NNNN, same
+  sequence), `InvoiceLine` rows and `Receiving.invoiceId`; no `Order` row is made.
+  Old Order-backed rows are not moved, so every reader handles both: use the
+  helpers in `packages/db/src/bills.ts`, never `invoice.order?.…` alone. Bills for
+  real purchase orders do not repeat their lines in `InvoiceLine`. Migration
+  `20261228_130000_standalone_bills` is NOT applied to production.
+
 - 2026-12-28 — **Payment proofs no longer go to suppliers by themselves (PR
   open, not live).** Owner's decision 25 Dec. Before, ANY edit to a PAID invoice
   with a `/pop/` file and no `popSentAt` sent it on WhatsApp. Removed
@@ -3794,6 +3802,13 @@ _Format: `YYYY-MM-DD — <symptom> — <evidence> — <hypothesis/fix> — <bloc
   windows is the error bar on the conclusion.
 
 ## Resume pointer
+
+- 2026-12-28 — **Standalone bills are on a draft PR, waiting for the owner.** On
+  their go: apply `20261228_130000_standalone_bills` FIRST, then merge, then drop
+  its `KNOWN_UNAPPLIED.json` entry. Seen, not changed: `claim-batches/unbatched`
+  filters `PAY_CLAIM` but claims are saved as `STAFF_CLAIM`, so that list may be
+  empty. Later parts (stock movement history, one menu record, clean-up) are not
+  approved.
 
 - 2026-12-22 — **Store upload + compulsory update for remaining "No orders yet" paths is on a PR, not merged.** After review: merge only when the customer OTA is wanted; then cut 1.0.5 store builds from main, submit, record runtimes, and only then set min_app_version to 1.0.5. Raising the minimum before the stores approve 1.0.5 locks customers out.
 

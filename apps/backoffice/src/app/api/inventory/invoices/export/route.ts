@@ -6,6 +6,7 @@ import { getUserFromHeaders } from "@/lib/auth";
 import { mytTodayRange } from "@/lib/inventory/myt-today";
 import { isPlaceholderNumber } from "@/lib/inventory/placeholder-number";
 import { syncInvoiceOverdue } from "@/lib/inventory/sync-invoice-overdue";
+import { HAS_ORDER_OR_REF_WHERE, PAYMENT_REQUEST_WHERE, billClaimant, billOrderType, billReference } from "@celsius/db";
 
 export const runtime = "nodejs"; // xlsx needs Node
 
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
     ],
     dueDate: null,
     status: "PENDING",
-    orderId: { not: null },
+    AND: [HAS_ORDER_OR_REF_WHERE],
     paymentType: "SUPPLIER",
   };
   const notPlaceholder: Prisma.InvoiceWhereInput = { NOT: pendingInvoiceWhere };
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest) {
     where.order = { orderType: { not: "PAYMENT_REQUEST" } };
   } else if (type === "staff_claim") where.paymentType = "STAFF_CLAIM";
   else if (type === "transfer") where.paymentType = "INTERNAL_TRANSFER";
-  else if (type === "payment_request") where.order = { orderType: "PAYMENT_REQUEST" };
+  else if (type === "payment_request") where.AND = [...((where.AND as Prisma.InvoiceWhereInput[] | undefined) ?? []), PAYMENT_REQUEST_WHERE];
 
   const outletIds = sp.getAll("outlet").filter(Boolean);
   if (outletIds.length === 1) where.outletId = outletIds[0];
@@ -118,6 +119,7 @@ export async function GET(req: NextRequest) {
       { supplier: { name: { contains: search, mode: "insensitive" } } },
       { outlet: { name: { contains: search, mode: "insensitive" } } },
       { order: { orderNumber: { contains: search, mode: "insensitive" } } },
+      { billRef: { contains: search, mode: "insensitive" } },
     ];
   }
 
@@ -140,6 +142,8 @@ export async function GET(req: NextRequest) {
       paymentRef: true,
       popShortLink: true,
       paymentType: true,
+      billRef: true,
+      claimedBy: { select: { name: true, bankName: true, bankAccountNumber: true, bankAccountName: true } },
       expenseCategory: true,
       notes: true,
       vendorName: true,
@@ -175,7 +179,7 @@ export async function GET(req: NextRequest) {
     ? invoices
     : invoices.filter((inv) => {
         const bankName = (inv.paymentType === "STAFF_CLAIM"
-          ? inv.order?.claimedBy?.bankName
+          ? billClaimant(inv)?.bankName
           : inv.supplier?.bankName) ?? "";
         const has = bankName.toLowerCase().includes("maybank");
         return bankFilter === "maybank" ? has : !has;
@@ -202,9 +206,9 @@ export async function GET(req: NextRequest) {
     const useClaimantBank = inv.paymentType === "STAFF_CLAIM";
     const bank = useClaimantBank
       ? {
-          bankName: inv.order?.claimedBy?.bankName ?? "",
-          accountNumber: inv.order?.claimedBy?.bankAccountNumber ?? "",
-          accountName: inv.order?.claimedBy?.bankAccountName ?? "",
+          bankName: billClaimant(inv)?.bankName ?? "",
+          accountNumber: billClaimant(inv)?.bankAccountNumber ?? "",
+          accountName: billClaimant(inv)?.bankAccountName ?? "",
         }
       : {
           bankName: inv.supplier?.bankName ?? "",
@@ -219,12 +223,12 @@ export async function GET(req: NextRequest) {
       && inv.status === "PENDING";
     return {
       "Invoice #":     inv.invoiceNumber ?? "",
-      "PO Number":     inv.order?.orderNumber ?? "",
+      "PO Number":     billReference(inv) ?? "",
       Outlet:          inv.outlet?.name ?? "",
       Supplier:        inv.supplier?.name ?? "",
       Vendor:          inv.vendorName ?? "",
       Type:            inv.paymentType,
-      "Order Type":    inv.order?.orderType ?? "",
+      "Order Type":    billOrderType(inv) ?? "",
       "Expense Category": inv.expenseCategory,
       Status:          inv.status,
       "Pending Invoice (GRNI)": isPendingInvoice ? "Yes" : "",
@@ -237,7 +241,7 @@ export async function GET(req: NextRequest) {
       "Paid at":       d(inv.paidAt),
       "Paid via":      inv.paidVia ?? "",
       "Payment ref":   inv.paymentRef ?? "",
-      "Claimed by":    inv.order?.claimedBy?.name ?? "",
+      "Claimed by":    billClaimant(inv)?.name ?? "",
       "Deposit %":     inv.depositPercent ?? "",
       "Deposit (RM)":  inv.depositAmount == null ? "" : n(inv.depositAmount),
       "Deposit paid at": d(inv.depositPaidAt),
