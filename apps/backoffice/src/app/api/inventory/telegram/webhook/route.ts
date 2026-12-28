@@ -9,7 +9,7 @@ import { gateTelegramChat, resolveTelegramGate } from "@/lib/inventory/telegram-
 import { createShortLink } from "@/lib/shortlink";
 import { detectPaymentFlags, appendInvoiceFlags } from "@/lib/inventory/flag-detector";
 import { computeDepositAmount } from "@/lib/inventory/deposit";
-import { sendProofOfPayment } from "@/lib/inventory/procurement-whatsapp";
+import { batchSummary, pagesWithoutPayment, runPaymentBatch } from "@/lib/inventory/batch-pop";
 import { rescueNoMatch, judgeDuplicate } from "@/lib/inventory/agents/pop-verifier-run";
 import { runInternalAssistant, assistantEnabled } from "@/lib/ops-intake/assistant";
 import { resolveOwner } from "@/lib/ops-pulse/router";
@@ -31,7 +31,11 @@ import {
   deleteFromStorage,
 } from "@/lib/inventory/pdf-splitter";
 
-export const maxDuration = 60;
+// A batch POP takes roughly 8 seconds a page on top of reading the PDF, so 60s
+// silently dropped everything after page 5 of a 9-page file.
+export const maxDuration = 300;
+// Stop starting new pages here, leaving room to finish one and send the summary.
+const BATCH_BUDGET_MS = 240_000;
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -253,6 +257,7 @@ async function handleOwnerTelegramText(chatId: number, msgId: number, text: stri
 // ─── Message Processing ─────────────────────────────────────
 
 async function processMessage(message: TelegramMessage) {
+  const startedAt = Date.now();
   const chatId = message.chat.id;
   const msgId = message.message_id;
 
@@ -274,9 +279,8 @@ async function processMessage(message: TelegramMessage) {
   const buffer = await downloadFile(fileUrl);
 
   // 3. Upload to Supabase Storage. Photos go to telegram-inbox/, which
-  // moveInStorage leaves alone: a receipt photo must not land under pop/,
-  // because anything there is sent to the supplier as a PDF document
-  // (procurement-whatsapp.ts).
+  // moveInStorage leaves alone, so a receipt photo is never renamed into the
+  // pop/ PDFs.
   const { uploadToStorage, TELEGRAM_PHOTO_PREFIX } = await import("@/lib/inventory/pdf-splitter");
   let docUrl: string;
   let aiBytes = buffer;
@@ -322,19 +326,22 @@ async function processMessage(message: TelegramMessage) {
       }
     }
 
-    for (const payment of payments) {
-      const popData: PopData = { documentType: "POP", ...payment };
-      // Use per-page URL if available, otherwise fall back to full PDF
-      let pageUrl = docUrl;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
-      const pageNum = (payment as any).pageNumber;
-      if (pageNum && pageUrls[pageNum - 1]) {
-        pageUrl = pageUrls[pageNum - 1];
-      } else if (pageUrls.length === 1) {
-        pageUrl = pageUrls[0]; // Single page result
-      }
-      await handlePop(chatId, msgId, pageUrl, popData);
-    }
+    const outcome = await runPaymentBatch(
+      payments,
+      async (payment) => {
+        const popData: PopData = { documentType: "POP", ...payment };
+        // Use per-page URL if available, otherwise fall back to full PDF
+        let pageUrl = docUrl;
+        if (payment.pageNumber && pageUrls[payment.pageNumber - 1]) {
+          pageUrl = pageUrls[payment.pageNumber - 1];
+        } else if (pageUrls.length === 1) {
+          pageUrl = pageUrls[0]; // Single page result
+        }
+        await handlePop(chatId, msgId, pageUrl, popData);
+      },
+      { deadline: startedAt + BATCH_BUDGET_MS },
+    );
+    await sendMessage(chatId, batchSummary(outcome, pagesWithoutPayment(payments, pageUrls.length)), msgId);
   } else if (extracted.documentType === "POP") {
     await handlePop(chatId, msgId, docUrl, extracted);
   } else if (extracted.documentType === "INVOICE") {
@@ -371,7 +378,7 @@ type InvoiceData = {
 
 type MultiPopData = {
   documentType: "MULTI_POP";
-  payments: Omit<PopData, "documentType">[];
+  payments: (Omit<PopData, "documentType"> & { pageNumber?: number | null })[];
 };
 
 type ClassifiedDoc = PopData | InvoiceData | MultiPopData | null;
@@ -503,7 +510,9 @@ Return ONLY the JSON object, no markdown, no explanation.`,
 
   const response = await anthropic.messages.create({
     model: "claude-sonnet-4-6",
-    max_tokens: 4000,
+    // A long batch PDF returns ~200 tokens a payment; a cut-off reply is
+    // unparseable and loses the whole file.
+    max_tokens: 16000,
     messages: [{ role: "user", content: contentBlocks }],
   });
 
@@ -1361,31 +1370,11 @@ async function resolvePop(
     msgId,
   );
 
-  // Send the supplier their Proof of Payment on WhatsApp — this was missing, so paying via
-  // Telegram marked the invoice paid but never told the supplier. Full payments only (a
-  // deposit POP is a different message, handled on the Invoices tab). sendProofOfPayment is
-  // gated (PROCUREMENT_WHATSAPP_ENABLED) + idempotent (popSentAt) + never throws; report
-  // the outcome back so the team knows whether the supplier actually received it.
-  if (!isDepositMatch && invoice.supplier) {
-    try {
-      const popSend = await sendProofOfPayment(invoice.id);
-      if (popSend.sent) {
-        await sendMessage(chatId, `📤 POP sent to ${invoice.supplier?.name ?? "supplier"} on WhatsApp.`, msgId);
-      } else if (popSend.reason && popSend.reason !== "already-sent") {
-        await sendMessage(chatId, `⚠️ Supplier POP not sent (${popSend.reason}). Send it from the Invoices tab.`, msgId);
-      }
-    } catch (e) {
-      console.error("[telegram] supplier POP send failed:", e);
-    }
-  }
-
-  // Forward POP: supplier → their Telegram group; staff claim → owner chat
-  // (staff don't have a Telegram group linked).
-  const forwardChatId = !isStaffClaim && invoice.supplier?.telegramChatId
-    ? parseInt(invoice.supplier.telegramChatId, 10)
-    : process.env.TELEGRAM_OWNER_CHAT_ID
-      ? parseInt(process.env.TELEGRAM_OWNER_CHAT_ID, 10)
-      : null;
+  // Tell the owner. Suppliers are not sent proofs of payment (owner's decision,
+  // 25 Dec 2026): no WhatsApp, and no copy to a supplier's Telegram group.
+  const forwardChatId = process.env.TELEGRAM_OWNER_CHAT_ID
+    ? parseInt(process.env.TELEGRAM_OWNER_CHAT_ID, 10)
+    : null;
 
   if (forwardChatId) {
     await sendPhoto(

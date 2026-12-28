@@ -11,6 +11,18 @@ current month.
 
 ## Verified facts
 
+- 2026-12-28 — **Payment proofs no longer go to suppliers by themselves (PR
+  open, not live).** Owner's decision 25 Dec. Before, ANY edit to a PAID invoice
+  with a `/pop/` file and no `popSentAt` sent it on WhatsApp. Removed
+  `procurement-whatsapp.ts` with its three callers, and the copy to a supplier's
+  Telegram group. The manual "Send POP" buttons stay.
+  `PROCUREMENT_WHATSAPP_ENABLED` is now unread. Same PR: the Telegram bot
+  dropped pages 5-9 of a 9-page proof on 26 Dec, most likely at its 60s limit
+  (inferred from file times, logs not read). Limit is now 300s, one bad page no
+  longer stops the rest, and the bot ends each batch with a count and names any
+  page it did not finish. Resume: after merge, send a long proof PDF and check
+  the count.
+
 - 2026-12-27 — **New procurement flow, part 1 (PR open, not live).** Owner's
   decisions 25-27 Dec. Orders: Approve, then "To send" (`APPROVED`), a person
   opens WhatsApp (supplier's chat, or the picker for a group), then Mark as

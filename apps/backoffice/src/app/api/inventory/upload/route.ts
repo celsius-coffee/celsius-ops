@@ -22,10 +22,8 @@ const ALLOWED_MIME = new Set([
 
 // Storage folders a client may target, inside the `invoices` bucket. The
 // folder is part of the object path, so it is whitelisted rather than trusted
-// (a client-chosen path is a traversal / bucket-litter vector). `pop/` matters
-// beyond tidiness: the POP auto-send to suppliers only ever forwards a document
-// stored under `/pop/` (procurement-whatsapp.ts), so a payment receipt uploaded
-// anywhere else is silently never sent.
+// (a client-chosen path is a traversal / bucket-litter vector). `pop/` holds
+// payment receipts.
 const ALLOWED_FOLDERS = new Set(["invoices", "pop", "checklist-photos"]);
 
 export async function POST(req: NextRequest) {

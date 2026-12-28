@@ -479,9 +479,7 @@ export default function InvoicesPage() {
         const formData = new FormData();
         formData.append("file", file);
         // This is the PAYMENT RECEIPT (proof of payment), not a supplier invoice.
-        // It must live under `pop/` — the WhatsApp POP auto-send only forwards a
-        // document whose URL contains "/pop/" (procurement-whatsapp.ts), so a
-        // receipt filed under "invoices" was never sent to the supplier.
+        // Keep it under `pop/`, apart from the supplier invoices.
         formData.append("folder", "pop");
         const res = await fetch("/api/inventory/upload", { method: "POST", body: formData });
         if (res.ok) {
