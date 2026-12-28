@@ -27,7 +27,7 @@ import {
 export const CART_BOOKING_FLOW_CTA = "Get quotation";
 export const CART_BOOKING_FLOW_SCREEN = "DETAILS";
 export const CART_BOOKING_FLOW_VERSION = "7.3";
-export const CART_FLOW_CUP_QUANTITIES = [50, 80, 100, 150, 200, 250, 300, 400, 500] as const;
+export const CART_FLOW_CUP_QUANTITIES = [100, 150, 200, 250, 300, 400, 500] as const;
 
 export const CART_BOOKING_FLOW_MESSAGE_BODY = "Hi! Thank you for your interest in Celsius Coffee Cart.";
 
@@ -311,16 +311,8 @@ export const CART_BOOKING_FLOW_JSON = {
             required: true,
             "data-source": [
               {
-                id: "50",
-                title: "50 cups"
-              },
-              {
-                id: "80",
-                title: "80 cups"
-              },
-              {
                 id: "100",
-                title: "100 cups"
+                title: "100 cups (minimum)"
               },
               {
                 id: "150",

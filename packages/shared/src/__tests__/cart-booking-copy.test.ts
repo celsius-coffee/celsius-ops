@@ -175,6 +175,10 @@ describe("cart WhatsApp copy", () => {
       ].join("\n"),
     );
     expect(
+      buildCartQuoteReminder({ customerName: "Aina", eventDate: "2027-01-16", quote: quoteCartBooking("13oz", 50) }),
+    ).toContain("the same booking in 7 oz cups is RM 1090.00.");
+    expect(buildCartQuoteReminder({ quote: quoteCartBooking("7oz", 50) })).not.toContain("7 oz");
+    expect(
       buildCartDepositReminder({
         customerName: "Aina",
         eventDate: "2027-01-16",

@@ -141,6 +141,8 @@ export {
   formatCartRm,
   cartFirstName,
   buildCartShortQuoteBody,
+  buildCartSameQuoteReply,
+  cartSmallPartyNote,
   isCartTypedQuestion,
   looksLikeCartVenueText,
   buildCartDiscountHoldReply,

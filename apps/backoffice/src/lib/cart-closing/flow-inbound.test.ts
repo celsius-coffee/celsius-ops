@@ -378,7 +378,34 @@ describe("cart booking Flow nfm_reply and closing loop", () => {
       responseJson: JSON.stringify({ ...FLOW_SUBMIT, estimated_cups: "50" }),
     });
     expect(checkout).toHaveBeenCalledWith(expect.objectContaining({ cups: 100 }));
-    expect(String(buttonSend.mock.calls[0]?.[1]?.body ?? "")).toContain("Minimum package is 100 cups.");
+    expect(String(buttonSend.mock.calls[0]?.[1]?.body ?? "")).toContain("You asked for 50 cups. Our smallest booking is 100");
+  });
+
+  it("does not send the same quotation again when only the cups below 100 changed", async () => {
+    const now = new Date("2026-12-20T02:00:00.000Z");
+    const send = (cups: string, cup_size = "13oz") =>
+      handleCartBookingFlowReply({
+        threadId: "thread-1",
+        phone: "60123456789",
+        fromNumber: "601154595369",
+        previousCollected: db.thread.collected,
+        now,
+        responseJson: { ...FLOW_SUBMIT, cup_size, estimated_cups: cups },
+      });
+    db.thread.collected = {};
+    await send("80");
+    expect(checkout).toHaveBeenCalledTimes(1);
+
+    await send("50");
+    expect(checkout).toHaveBeenCalledTimes(1);
+    const body = String(buttonSend.mock.calls[1]?.[1]?.body ?? "");
+    expect(body).toContain("Your quotation stays at RM 1390.00.");
+    expect(body).toContain("You asked for 50 cups.");
+    expect(body).toContain("7 oz cups is RM 1090.00");
+    expect(db.thread.collected).toMatchObject({ requestedCups: 50, quoteSent: true });
+
+    await send("50", "7oz");
+    expect(checkout).toHaveBeenCalledTimes(2);
   });
 
   it("still quotes when an older published Flow omits the venue field", async () => {
