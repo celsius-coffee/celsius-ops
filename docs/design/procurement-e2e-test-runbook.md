@@ -14,8 +14,8 @@ simulator; the agent and POP send talk to the real WhatsApp Cloud API.
 - **AI agent** — inbound supplier WhatsApp → `handleSupplierMessage`: auto-edits
   the PO for clear OOS / qty / delivery-date, captures invoices (vision-extracted),
   and escalates substitutions / payment / MOQ / ambiguity.
-- **POP auto-send** — recording a payment that marks the invoice `PAID` fires
-  `proof_of_payment` to the supplier.
+- **POP auto-send** — REMOVED Dec 2026 (owner's decision). Marking an invoice
+  `PAID` sends nothing to the supplier.
 - **Automated PO-send** (`apps/backoffice/src/lib/inventory/procurement-po-send.ts`,
   wired 2026): the order block is sent to the supplier over WhatsApp when the PO
   is PATCHed to `SENT` / `AWAITING_DELIVERY` (`api/inventory/orders/[id]`), on
@@ -30,13 +30,9 @@ simulator; the agent and POP send talk to the real WhatsApp Cloud API.
 Env (on the deployed app):
 - `PROCUREMENT_AGENT_ENABLED=true`
 - `PROCUREMENT_AGENT_ALLOWLIST=<last 8 digits of the test supplier's WhatsApp number>`
-- `PROCUREMENT_WHATSAPP_ENABLED=true`
 - `ANTHROPIC_API_KEY`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
   `WHATSAPP_APP_SECRET` (⚠️ without the app secret, inbound is signature-rejected
   and the agent never runs), `WHATSAPP_VERIFY_TOKEN`.
-
-Meta templates approved:
-- `proof_of_payment` — with a **Document** header (the receipt PDF).
 
 Data:
 - **Test supplier**: status `ACTIVE`, `phone` = the WhatsApp number you'll message
@@ -141,10 +137,8 @@ Agent log line to look for: `[supplier-agent] supplier=… po=… intent=… con
    invoice's photos (must be a direct public file URL — not a redirect).
 3. Mark the invoice **PAID**.
 
-Expect: `proof_of_payment` auto-sends to the supplier (receipt document + invoice
-no / amount / ref); `popSentAt` stamped; "POP sent" pill appears; reconciliation
-stops flagging it. Best-effort — a WhatsApp failure won't fail the payment write,
-but check the log: `[invoices/[id]] POP auto-sent …` or `… POP not sent reason=…`.
+Expect: the invoice is `PAID` and nothing is sent to the supplier (auto-send removed
+Dec 2026). "Send POP" on the invoice is the only way to share the receipt.
 
 ## 5. Bonus checks (the #532 decision data)
 

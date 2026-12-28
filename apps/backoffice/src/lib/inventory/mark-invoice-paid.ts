@@ -1,17 +1,17 @@
 import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { detectPaymentFlags, mergeFlags } from "@/lib/inventory/flag-detector";
-import { sendProofOfPayment } from "@/lib/inventory/procurement-whatsapp";
 
 // Only an OPEN invoice may be paid — never re-stamp a PAID one, never a DRAFT/provisional.
 const PAYABLE = ["PENDING", "INITIATED", "OVERDUE"] as const;
 
 /**
  * Mark an invoice fully PAID from a proof-of-payment — ATOMICALLY (only if still open), attach
- * the POP receipt (to the invoice + its order), run the duplicate-payment flag detector, and
- * send the POP to the supplier. Shared so the Telegram POP resolver and the BackOffice "confirm
- * possible POP" action do the identical money-write. The messaging/flag side effects are
- * best-effort and never throw — a failure there must not fail the payment write.
+ * the POP receipt (to the invoice + its order) and run the duplicate-payment flag detector.
+ * The POP is NOT sent to the supplier (owner's decision, 25 Dec 2026). Shared so the Telegram
+ * POP resolver and the BackOffice "confirm possible POP" action do the identical money-write.
+ * The flag side effects are best-effort and never throw — a failure there must not fail the
+ * payment write.
  *
  * Returns { ok:false, alreadyPaid:true } when the invoice was already settled by another path
  * (the atomic guard's loser) so the caller can 409 + close the pending record without harm.
@@ -61,9 +61,6 @@ export async function markInvoicePaidWithPop(
   } catch (e) {
     console.warn("[mark-invoice-paid] flag detect failed:", e instanceof Error ? e.message : e);
   }
-
-  // POP to the supplier (gated by PROCUREMENT_WHATSAPP_ENABLED, idempotent via popSentAt).
-  await sendProofOfPayment(invoiceId).catch(() => {});
 
   return { ok: true, alreadyPaid: false };
 }

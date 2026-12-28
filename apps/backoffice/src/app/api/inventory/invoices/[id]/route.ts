@@ -4,7 +4,6 @@ import { dueDateIsBelievable } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { detectPaymentFlags, mergeFlags, type InvoiceFlag } from "@/lib/inventory/flag-detector";
-import { sendProofOfPayment } from "@/lib/inventory/procurement-whatsapp";
 import {
   amountMismatchesOrder,
   isOverpayment,
@@ -417,7 +416,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // Make the full-PAID transition ATOMIC. The early guard above is a read-then-write
     // (TOCTOU): two concurrent mark-paid requests (double-click / stale client / a second
     // tab, or a paymentAmount that completes the invoice with no status param) could both
-    // pass it and both write PAID — resetting paidAt and firing the POP auto-send twice.
+    // pass it and both write PAID — resetting paidAt.
     // Gate the write on the row still NOT being PAID so exactly one wins; the loser gets the
     // same 409. Non-payment edits keep the plain update. (Mirrors the Telegram path's guard.)
     let invoice: Awaited<ReturnType<typeof prisma.invoice.update>>;
@@ -448,22 +447,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           where: { id },
           data: { flags: merged as unknown as Prisma.InputJsonValue },
         });
-      }
-    }
-
-    // Auto-send Proof of Payment to the supplier once the invoice is fully
-    // PAID (gated by PROCUREMENT_WHATSAPP_ENABLED; idempotent via popSentAt).
-    // Best-effort — a WhatsApp failure must never fail the payment write.
-    if (invoice.status === "PAID" && !invoice.popSentAt) {
-      try {
-        const pop = await sendProofOfPayment(id);
-        if (pop.sent) {
-          console.log(`[invoices/[id]] POP auto-sent invoice=${id} msg=${pop.messageId}`);
-        } else if (pop.reason && pop.reason !== "disabled") {
-          console.log(`[invoices/[id]] POP not sent invoice=${id} reason=${pop.reason}`);
-        }
-      } catch (e) {
-        console.warn(`[invoices/[id]] POP auto-send error invoice=${id}:`, e instanceof Error ? e.message : e);
       }
     }
 

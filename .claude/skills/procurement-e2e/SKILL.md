@@ -1,6 +1,6 @@
 ---
 name: procurement-e2e
-description: Exercise or debug the procurement loop end-to-end (inventory-driven PO → WhatsApp supplier-chat agent → POP auto-send). Use when testing procurement changes, investigating supplier-agent misbehaviour, or verifying the loop after deploys.
+description: Exercise or debug the procurement loop end-to-end (inventory-driven PO → WhatsApp supplier-chat agent). Use when testing procurement changes, investigating supplier-agent misbehaviour, or verifying the loop after deploys.
 ---
 
 # Procurement loop — E2E test
@@ -16,7 +16,7 @@ no local simulator.
 
 - Automated: reorder recommendation (`ai-decisions`), inbound supplier-message
   handling (`handleSupplierMessage` — auto-edits PO for clear OOS/qty/date,
-  vision-captures invoices, escalates the rest), POP auto-send on invoice PAID.
+  vision-captures invoices, escalates the rest).
 - **Wired — automated PO-send** (`lib/inventory/procurement-po-send.ts`). The
   order block goes to the supplier over WhatsApp when: a PO is PATCHed to
   `SENT` / `AWAITING_DELIVERY` (`api/inventory/orders/[id]`), on
@@ -30,8 +30,7 @@ no local simulator.
 ## Phases (details in the runbook)
 
 1. **Prereqs** — env flags (`PROCUREMENT_AGENT_ENABLED`, allowlist by last 8
-   digits, `PROCUREMENT_WHATSAPP_ENABLED`, WhatsApp creds incl.
-   `WHATSAPP_APP_SECRET`), approved `proof_of_payment` Meta template, ACTIVE
+   digits, WhatsApp creds incl. `WHATSAPP_APP_SECRET`), ACTIVE
    test supplier, webhook subscribed to `/api/whatsapp/webhook`.
 2. **Force a reorder recommendation** — below-par condition on test
    outlet+product: supplier price set, par level set, stock ≤ reorderPoint, no
@@ -43,19 +42,15 @@ no local simulator.
    time; verify reply, Supplier Chats thread, and PO state after each. Clear
    intents auto-apply; substitutions/MOQ/payment/ambiguity must ESCALATE with
    no PO change.
-5. **POP flow** — attach invoice, record payment, mark PAID → `proof_of_payment`
-   auto-sends; check `popSentAt` and the "POP sent" pill.
+5. **POP flow** — attach invoice, record payment, mark PAID. Nothing goes to the
+   supplier by itself (auto-send removed Dec 2026, owner's decision); the
+   "Send POP" button is the only way out.
 
 ## Debugging handles
 
 - Agent log line: `[supplier-agent] supplier=… po=… intent=… conf=… action=… escalate=…`
-- POP log: `[invoices/[id]] POP auto-sent …` or `… POP not sent reason=…`
 - No inbound reaching the agent at all → almost always a missing/wrong
   `WHATSAPP_APP_SECRET` (signature-rejected before the agent runs).
-- POP receipt must be the **last** photo on the invoice and a direct public
-  file URL, not a redirect.
-- POP send is best-effort: a WhatsApp failure won't fail the payment write —
-  absence of an error in the UI proves nothing; check the log line.
 
 ## Known gaps (don't chase these as bugs)
 
