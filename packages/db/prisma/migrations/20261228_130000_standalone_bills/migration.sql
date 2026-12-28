@@ -5,9 +5,10 @@
 -- claimant. New ones are an "Invoice" with its own reference and its own lines,
 -- linked straight to the delivery it came with.
 --
--- NOT YET APPLIED to production. Apply only after owner approval, and BEFORE
--- deploying the code: Prisma selects the new columns by name.
--- Captured for reproducibility per docs/database-migrations.md (never auto-run).
+-- APPLIED to production (kqdcdhpnyuwrxqhbuyfl) 28 Dec 2026, 20:48 MYT, on Ammar's
+-- go, in one transaction, before the code. Verified after: columns, table, keys
+-- and RLS in place, no existing row filled in or changed.
+-- Copy kept at supabase/migrations/114_standalone_bills.sql (applied-history trail).
 --
 -- Additive: three nullable columns on "Invoice", one on "Receiving", one new
 -- table. No existing row is changed or moved.
