@@ -50,6 +50,7 @@ export async function loadOpenBills(db: Db): Promise<OpenBill[]> {
     select: {
       id: true, invoiceNumber: true, amount: true, amountPaid: true, issueDate: true, createdAt: true, dueDate: true, vendorName: true,
       supplier: { select: { name: true } }, outlet: { select: { name: true } }, order: { select: { _count: { select: { receivings: true } } } },
+      _count: { select: { receivings: true } },
     },
   });
   const linked = rows.length ? new Set((await db.bankStatementLine.findMany({
@@ -61,7 +62,7 @@ export async function loadOpenBills(db: Db): Promise<OpenBill[]> {
     return {
       id: r.id, number: r.invoiceNumber, supplier: supplierName(r), outlet: r.outlet.name,
       amount: Math.max(0, n(r.amount) - n(r.amountPaid)), issued: mytDay(issued), due: r.dueDate ? mytDay(r.dueDate) : null,
-      bankLinked: linked.has(r.id), received: (r.order?._count.receivings ?? 0) > 0,
+      bankLinked: linked.has(r.id), received: (r.order?._count.receivings ?? 0) + r._count.receivings > 0,
     };
   });
 }

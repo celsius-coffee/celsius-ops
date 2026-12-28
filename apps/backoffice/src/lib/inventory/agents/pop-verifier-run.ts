@@ -64,6 +64,7 @@ async function popVerifierMode(): Promise<AgentMode> {
 const POP_INCLUDE = {
   supplier: { select: { id: true, name: true, telegramChatId: true, bankAccountNumber: true, bankName: true, depositTermsDays: true } },
   outlet: { select: { name: true, code: true } },
+  claimedBy: { select: { id: true, name: true, bankAccountNumber: true, bankName: true } },
   order: { select: { orderNumber: true, claimedBy: { select: { id: true, name: true, bankAccountNumber: true, bankName: true } } } },
 } as const;
 
@@ -89,10 +90,10 @@ function todayMyt(): string {
 }
 
 function payeeName(inv: any): string {
-  return inv.supplier?.name ?? inv.order?.claimedBy?.name ?? inv.vendorName ?? "?";
+  return inv.supplier?.name ?? (inv.claimedBy ?? inv.order?.claimedBy)?.name ?? inv.vendorName ?? "?";
 }
 function payeeAccount(inv: any): string {
-  return digits(inv.supplier?.bankAccountNumber ?? inv.order?.claimedBy?.bankAccountNumber);
+  return digits(inv.supplier?.bankAccountNumber ?? (inv.claimedBy ?? inv.order?.claimedBy)?.bankAccountNumber);
 }
 
 function toCandidate(inv: any): CandidateInvoice {

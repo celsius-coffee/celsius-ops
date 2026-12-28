@@ -79,6 +79,7 @@ export async function GET(req: NextRequest) {
   if (search) {
     where.OR = [
       { order: { orderNumber: { contains: search, mode: "insensitive" } } },
+      { invoice: { billRef: { contains: search, mode: "insensitive" } } },
       { supplier: { name: { contains: search, mode: "insensitive" } } },
       { outlet: { name: { contains: search, mode: "insensitive" } } },
     ];
@@ -96,6 +97,7 @@ export async function GET(req: NextRequest) {
       invoicePhotos: true,
       receivedAt: true,
       order: { select: { orderNumber: true } },
+      invoice: { select: { billRef: true } },
       transfer: { select: { fromOutlet: { select: { name: true } } } },
       outlet: { select: { name: true } },
       supplier: { select: { name: true } },
@@ -119,7 +121,7 @@ export async function GET(req: NextRequest) {
     id: r.id,
     orderId: r.orderId,
     transferId: r.transferId,
-    orderNumber: r.order?.orderNumber ?? (r.transferId ? "Transfer" : "Ad-hoc"),
+    orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? (r.transferId ? "Transfer" : "Ad-hoc"),
     outlet: r.outlet.name,
     supplier: r.supplier?.name ?? r.transfer?.fromOutlet?.name ?? "Transfer",
     receivedBy: r.receivedBy.name,

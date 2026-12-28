@@ -12,9 +12,10 @@ async function canAccessInvoice(session: SessionUser, invoiceId: string): Promis
   if (isManagerRole(session.role)) return true;
   const inv = await prisma.invoice.findUnique({
     where: { id: invoiceId },
-    select: { order: { select: { outletId: true } } },
+    select: { outletId: true, billRef: true, order: { select: { outletId: true } } },
   });
   if (!inv) return true; // let the handler return its own 404
+  if (!inv.order && inv.billRef) return inv.outletId === session.outletId;
   if (!inv.order) return true; // ad-hoc / staff-claim invoice, no outlet to scope by
   return inv.order.outletId === session.outletId;
 }
@@ -67,7 +68,7 @@ export async function GET(
       invoice.depositAmount != null ? Number(invoice.depositAmount) : null,
     order: invoice.order
       ? { ...invoice.order, totalAmount: Number(invoice.order.totalAmount) }
-      : invoice.order,
+      : null,
   });
 }
 

@@ -162,6 +162,8 @@ model User {
   ordersCreated    Order[]           @relation("OrderCreatedBy")
   ordersApproved   Order[]           @relation("OrderApprovedBy")
   ordersClaimed    Order[]           @relation("OrderClaimedBy")
+  invoicesCreated  Invoice[]         @relation("InvoiceCreatedBy")
+  invoicesClaimed  Invoice[]         @relation("InvoiceClaimedBy")
   sopsCreated      Sop[]             @relation("SopCreatedBy")
   checklistsCompleted Checklist[]    @relation("ChecklistCompletedBy")
   checklistItems   ChecklistItem[]   @relation("ChecklistItemCompletedBy")
@@ -271,6 +273,7 @@ model Product {
   outletProducts    OutletProduct[]
   supplierProducts  SupplierProduct[]
   orderItems        OrderItem[]
+  invoiceLines      InvoiceLine[]
   stockCountItems   StockCountItem[]
   stockBalances     StockBalance[]
   stockAdjustments  StockAdjustment[]
@@ -304,6 +307,7 @@ model ProductPackage {
 
   supplierProducts SupplierProduct[]
   orderItems       OrderItem[]
+  invoiceLines     InvoiceLine[]
   stockCountItems  StockCountItem[]
   receivingItems   ReceivingItem[]
   transferItems    StockTransferItem[]
@@ -512,6 +516,12 @@ model Invoice {
   invoiceNumber String
   orderId       String?
   order         Order?        @relation(fields: [orderId], references: [id])
+  // Our own reference (PC-<outlet>-NNNN) for a payment request or staff claim
+  // that has no purchase order behind it. Such a bill stands alone: orderId is
+  // null and its items are in `lines`. Bills recorded before this existed keep
+  // their PAY_AND_CLAIM / PAYMENT_REQUEST Order row instead. Read both through
+  // packages/db/src/bills.ts.
+  billRef       String?       @unique
   transferId    String?
   transfer      StockTransfer? @relation(fields: [transferId], references: [id])
   outletId      String
@@ -523,6 +533,9 @@ model Invoice {
   paymentType   PaymentType?  @default(SUPPLIER)
   expenseCategory ExpenseCategory @default(INGREDIENT)
   claimedById   String?
+  claimedBy     User?         @relation("InvoiceClaimedBy", fields: [claimedById], references: [id])
+  createdById   String?
+  createdBy     User?         @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
   issueDate     DateTime      @default(now())
   dueDate       DateTime?
   photos        String[]      @default([])
@@ -577,8 +590,14 @@ model Invoice {
   // (so the UI knows what to surface for review).
   aiPrefilledAt     DateTime?
   aiPrefilledFields String?
+  // What the reader pulled off the receipt when a claim was uploaded, kept for
+  // the person who reviews it. (Order-backed claims hold this as JSON in notes.)
+  aiExtracted       Json?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
+
+  lines         InvoiceLine[]
+  receivings    Receiving[]
 
   @@unique([supplierId, invoiceNumber])
   @@index([aiPrefilledAt])
@@ -588,6 +607,27 @@ model Invoice {
   // paidAt IS NOT NULL) that Prisma's schema language can't express.
   @@index([outletId])
   @@index([status, dueDate])
+}
+
+// What was bought on a bill that has no purchase order. A bill for a purchase
+// order does not repeat its lines here: they are the order's OrderItem rows.
+model InvoiceLine {
+  id               String          @id @default(uuid())
+  invoiceId        String
+  invoice          Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  lineNo           Int
+  description      String
+  productId        String?
+  product          Product?        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productPackageId String?
+  productPackage   ProductPackage? @relation(fields: [productPackageId], references: [id])
+  quantity         Decimal
+  unitPrice        Decimal
+  amount           Decimal
+  createdAt        DateTime        @default(now())
+
+  @@unique([invoiceId, lineNo])
+  @@index([productId])
 }
 
 // Groups staff-claim invoices for single-transfer reimbursement.
@@ -688,6 +728,9 @@ model Receiving {
   id            String          @id @default(uuid())
   orderId       String?
   order         Order?          @relation(fields: [orderId], references: [id])
+  // The standalone bill these goods came with (no purchase order).
+  invoiceId     String?
+  invoice       Invoice?        @relation(fields: [invoiceId], references: [id])
   transferId    String?
   transfer      StockTransfer?  @relation(fields: [transferId], references: [id])
   outletId      String
@@ -703,6 +746,8 @@ model Receiving {
   createdAt     DateTime        @default(now())
 
   items ReceivingItem[]
+
+  @@index([invoiceId])
 }
 
 enum ReceivingStatus {

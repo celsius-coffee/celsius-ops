@@ -30,6 +30,9 @@ import {
   readJsonFromStorage,
   deleteFromStorage,
 } from "@/lib/inventory/pdf-splitter";
+import { billClaimant, billReference } from "@celsius/db";
+
+type PopClaimant = { id: string; name: string; bankAccountNumber: string | null; bankName: string | null };
 
 // A batch POP takes roughly 8 seconds a page on top of reading the PDF, so 60s
 // silently dropped everything after page 5 of a 9-page file.
@@ -579,6 +582,7 @@ async function processCallback(cb: TelegramCallbackQuery) {
   const invoiceInclude = {
     supplier: { select: { id: true, name: true, telegramChatId: true, bankAccountNumber: true, bankName: true, depositTermsDays: true } },
     outlet: { select: { name: true, code: true } },
+    claimedBy: { select: { id: true, name: true, bankAccountNumber: true, bankName: true } },
     order: {
       select: {
         orderNumber: true,
@@ -801,7 +805,7 @@ async function handlePop(chatId: number, msgId: number, photoUrl: string, pop: P
         const amtOk =
           Math.abs(Number(inv.amount) - amount) <= 0.5 ||
           (inv.depositAmount != null && Math.abs(Number(inv.depositAmount) - amount) <= 0.5);
-        const name = inv.supplier?.name ?? inv.vendorName ?? inv.order?.claimedBy?.name;
+        const name = inv.supplier?.name ?? inv.vendorName ?? billClaimant<PopClaimant>(inv)?.name;
         const payeeOk = name ? tok(name).some((t) => popTokens.has(t)) : false;
         return amtOk || payeeOk;
       });
@@ -833,7 +837,7 @@ async function handlePop(chatId: number, msgId: number, photoUrl: string, pop: P
       const payeeTokens = new Set(tokens(pop.recipientName));
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
       const byPayee = byInvoiceRef.filter((inv: any) => {
-        const name = inv.supplier?.name ?? inv.vendorName ?? inv.order?.claimedBy?.name;
+        const name = inv.supplier?.name ?? inv.vendorName ?? billClaimant<PopClaimant>(inv)?.name;
         return name ? tokens(name).some((t) => payeeTokens.has(t)) : false;
       });
       if (byPayee.length > 0 && byPayee.length < byInvoiceRef.length) byInvoiceRef = byPayee;
@@ -883,7 +887,7 @@ async function handlePop(chatId: number, msgId: number, photoUrl: string, pop: P
         where: {
           status: { in: ["PENDING", "INITIATED", "OVERDUE"] },
           paymentType: "STAFF_CLAIM",
-          order: { claimedById: staffByBank.id },
+          OR: [{ claimedById: staffByBank.id }, { order: { claimedById: staffByBank.id } }],
           amount: { gte: amount - 0.5, lte: amount + 0.5 },
         },
         include: invoiceInclude,
@@ -951,7 +955,7 @@ async function handlePop(chatId: number, msgId: number, photoUrl: string, pop: P
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
       const byAccount = candidates.filter((inv: any) => {
         const sup = inv.supplier?.bankAccountNumber?.replace(/\D/g, "");
-        const staff = inv.order?.claimedBy?.bankAccountNumber?.replace(/\D/g, "");
+        const staff = billClaimant<PopClaimant>(inv)?.bankAccountNumber?.replace(/\D/g, "");
         return sup === digits || staff === digits;
       });
       if (byAccount.length > 0) narrowed = byAccount;
@@ -962,7 +966,7 @@ async function handlePop(chatId: number, msgId: number, photoUrl: string, pop: P
       const byName = narrowed.filter((inv: any) => {
         return (
           inv.supplier?.name?.toLowerCase().includes(needle) ||
-          inv.order?.claimedBy?.name?.toLowerCase().includes(needle)
+          billClaimant<PopClaimant>(inv)?.name?.toLowerCase().includes(needle)
         );
       });
       if (byName.length > 0) narrowed = byName;
@@ -1100,13 +1104,13 @@ async function resolvePop(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
     const allStaffClaim = candidates.every((c: any) => c.paymentType === "STAFF_CLAIM");
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
-    const claimantIds = new Set(candidates.map((c: any) => c.order?.claimedBy?.id));
+    const claimantIds = new Set(candidates.map((c: any) => billClaimant<PopClaimant>(c)?.id));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
     const outletIds = new Set(candidates.map((c: any) => c.outletId));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
     const exact = candidates.filter((c: any) => Math.abs(Number(c.amount) - amount) < 0.005);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
-    const exactClaimantIds = new Set(exact.map((c: any) => c.order?.claimedBy?.id));
+    const exactClaimantIds = new Set(exact.map((c: any) => billClaimant<PopClaimant>(c)?.id));
     const exactAllStaffOneClaimant =
       exact.length >= 1 &&
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy untyped DB row (ratchet: reduce, never add)
@@ -1168,7 +1172,7 @@ async function resolvePop(
       const keyboard: InlineKeyboardMarkup = {
         inline_keyboard: offered.map((inv, idx) => {
           const payee = inv.paymentType === "STAFF_CLAIM"
-            ? inv.order?.claimedBy?.name ?? "Staff"
+            ? billClaimant<PopClaimant>(inv)?.name ?? "Staff"
             : inv.supplier?.name ?? inv.vendorName ?? "?";
           const payeeShort = payee.length > 14 ? payee.slice(0, 13) + "…" : payee;
           const outletCode = inv.outlet?.code ?? "?";
@@ -1348,7 +1352,7 @@ async function resolvePop(
 
   const isStaffClaim = invoice.paymentType === "STAFF_CLAIM";
   const payeeLabel = isStaffClaim
-    ? `Staff: ${invoice.order?.claimedBy?.name ?? "Unknown"}`
+    ? `Staff: ${billClaimant<PopClaimant>(invoice)?.name ?? "Unknown"}`
     : invoice.supplier?.name
       ? `Supplier: ${invoice.supplier.name}`
       : invoice.vendorName
@@ -1356,7 +1360,7 @@ async function resolvePop(
         : "Payee: Unknown";
   const outletName = invoice.outlet?.name ?? "";
   const outletCode = invoice.outlet?.code ?? "";
-  const poRef = invoice.order?.orderNumber ? `\nPO: ${invoice.order.orderNumber}` : "";
+  const poRef = billReference(invoice) ? `\nPO: ${billReference(invoice)}` : "";
   const outletRef = outletName ? `\nOutlet: ${outletName}${outletCode ? ` (${outletCode})` : ""}` : "";
   const receiptLink = shortLink ? `\n🔗 ${shortLink}` : "";
   const balanceLine = isDepositMatch

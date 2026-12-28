@@ -7,6 +7,7 @@ import { adjustStockByPackages } from "@/lib/stock";
 import { guardReceiptPackages } from "@/lib/inventory/receipt-guard";
 import { guardOrderLinePrices } from "@/lib/inventory/po-price-guard";
 import { assertNoDuplicateInvoice } from "@/lib/inventory/invoice-dedupe";
+import { actOnStandaloneClaim } from "@/lib/inventory/standalone-claim-actions";
 import type { InvoiceFlag } from "@/lib/inventory/flag-detector";
 import { isApprovableClaimStatus, isPayerRole, moneyHasMoved } from "@/lib/inventory/payment-guards";
 
@@ -45,8 +46,14 @@ export async function PATCH(
     },
   });
 
+  // Not an order: a request or claim that stands alone, found by its bill id.
   if (!order) {
-    return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    try {
+      return await actOnStandaloneClaim(id, body, caller);
+    } catch (err) {
+      console.error("[pay-and-claim/[id] PATCH bill]", err);
+      return NextResponse.json({ error: err instanceof Error ? err.message : "Failed to update claim" }, { status: 500 });
+    }
   }
   const primaryInvoice = order.invoices[0];
 

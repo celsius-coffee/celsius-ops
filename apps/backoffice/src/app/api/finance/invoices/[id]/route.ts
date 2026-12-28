@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { billReference } from "@celsius/db";
 
 export const dynamic = "force-dynamic";
 
@@ -46,8 +47,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       paymentRef: true,
       supplier: { select: { name: true } },
       outlet: { select: { name: true } },
-      // Line items live on the linked purchase order (OrderItem). Stock-transfer
-      // invoices and header-only imports have no order, so lines can be empty.
+      billRef: true,
+      // Line items live on the linked purchase order (OrderItem), or on the bill
+      // itself when it stands alone. Stock-transfer invoices and header-only
+      // imports have neither, so lines can be empty.
+      lines: {
+        select: { id: true, description: true, quantity: true, unitPrice: true, amount: true },
+        orderBy: { lineNo: "asc" },
+      },
       order: {
         select: {
           orderNumber: true,
@@ -82,7 +89,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     orderBy: { txnDate: "asc" },
   });
 
-  const lines = (invoice.order?.items ?? []).map((it) => ({
+  const ownLines = invoice.lines.map((l) => ({
+    id: l.id,
+    description: l.description,
+    quantity: round2(Number(l.quantity)),
+    unitPrice: round2(Number(l.unitPrice)),
+    lineTotal: round2(Number(l.amount)),
+  }));
+  const lines = ownLines.length > 0 ? ownLines : (invoice.order?.items ?? []).map((it) => ({
     id: it.id,
     description: it.product?.name ?? "(unnamed product)",
     quantity: round2(Number(it.quantity)),
@@ -114,7 +128,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       status: invoice.status,
       vendor: invoice.supplier?.name ?? invoice.vendorName ?? null,
       outlet: invoice.outlet?.name ?? null,
-      orderNumber: invoice.order?.orderNumber ?? null,
+      orderNumber: billReference(invoice),
       deliveryCharge: invoice.order ? round2(Number(invoice.order.deliveryCharge)) : 0,
       notes: invoice.notes ?? null,
       // Out-of-band paid state (POP / migration) when there is no bank line.

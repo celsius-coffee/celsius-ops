@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
         invoicePhotos: true,
         receivedAt: true,
         order: { select: { orderNumber: true } },
+        invoice: { select: { billRef: true } },
         outlet: { select: { name: true } },
         supplier: { select: { name: true } },
         receivedBy: { select: { name: true } },
@@ -73,7 +74,7 @@ export async function GET(req: NextRequest) {
   const mapped = receivings.map((r) => ({
     id: r.id,
     orderId: r.orderId,
-    orderNumber: r.order?.orderNumber ?? "Ad-hoc",
+    orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? "Ad-hoc",
     outlet: r.outlet.name,
     supplier: r.supplier?.name ?? "Unknown",
     receivedBy: r.receivedBy.name,

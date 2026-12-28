@@ -27,15 +27,15 @@ export async function POST(
   const isManager = ["OWNER", "ADMIN", "MANAGER"].includes(session.role);
   const invoice = await prisma.invoice.findUnique({
     where: { id },
-    select: { id: true, order: { select: { outletId: true } } },
+    select: { id: true, outletId: true, billRef: true, order: { select: { outletId: true } } },
   });
   if (!invoice) {
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
   if (
     !isManager &&
-    invoice.order?.outletId &&
-    invoice.order.outletId !== session.outletId
+    (invoice.order || invoice.billRef) &&
+    (invoice.order?.outletId ?? invoice.outletId) !== session.outletId
   ) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

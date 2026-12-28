@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { billReference } from "@celsius/db";
 
 // GET /api/inventory/invoices/[id]/recon
 // Returns the data the Attach Supplier Invoice dialog uses to reconcile
@@ -15,8 +16,21 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     where: { id },
     select: {
       id: true,
-      orderId: true,
       amount: true,
+      billRef: true,
+      // A bill with no purchase order carries its own lines.
+      lines: {
+        select: {
+          productId: true,
+          productPackageId: true,
+          description: true,
+          quantity: true,
+          unitPrice: true,
+          product: { select: { name: true, baseUom: true } },
+          productPackage: { select: { packageLabel: true } },
+        },
+        orderBy: { lineNo: "asc" },
+      },
       order: {
         select: {
           id: true,
@@ -25,6 +39,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
             select: {
               id: true,
               productId: true,
+              productPackageId: true,
               quantity: true,
               unitPrice: true,
               product: { select: { name: true, baseUom: true } },
@@ -38,16 +53,17 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!invoice) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  if (!invoice.order) {
-    // Ad-hoc / staff-claim / payment-request invoices have no PO to
-    // reconcile against — return empty so the UI can hide the panel.
+  const billedItems = invoice.order?.items ?? invoice.lines;
+  if (!invoice.order && billedItems.length === 0) {
+    // Nothing itemised to reconcile against — return empty so the UI can
+    // hide the panel.
     return NextResponse.json({ hasOrder: false, lines: [], poTotal: 0, receivedTotal: 0, billedTotal: Number(invoice.amount) });
   }
 
   // Sum receivedQty per (productId, productPackageId) across every receiving
-  // for this order. Multiple receivings happen on partial deliveries.
+  // for this order or bill. Multiple receivings happen on partial deliveries.
   const receivings = await prisma.receiving.findMany({
-    where: { orderId: invoice.order.id },
+    where: invoice.order ? { orderId: invoice.order.id } : { invoiceId: invoice.id },
     select: {
       items: {
         select: { productId: true, productPackageId: true, receivedQty: true },
@@ -64,17 +80,17 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   let poTotal = 0;
   let receivedTotal = 0;
-  const lines = invoice.order.items.map((oi) => {
+  const lines = billedItems.map((oi) => {
     const ordered = Number(oi.quantity);
     const unitPrice = Number(oi.unitPrice);
-    const received = receivedByLine.get(`${oi.productId}::${(oi as { productPackageId?: string | null }).productPackageId ?? ""}`) ?? ordered;
+    const received = receivedByLine.get(`${oi.productId}::${oi.productPackageId ?? ""}`) ?? ordered;
     const orderedTotal = ordered * unitPrice;
     const receivedLineTotal = received * unitPrice;
     poTotal += orderedTotal;
     receivedTotal += receivedLineTotal;
     return {
       productId: oi.productId,
-      product: oi.product?.name ?? "—",
+      product: oi.product?.name ?? ("description" in oi ? oi.description : "—"),
       uom: oi.productPackage?.packageLabel ?? oi.product?.baseUom ?? "",
       ordered,
       received,
@@ -87,7 +103,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   return NextResponse.json({
     hasOrder: true,
-    orderNumber: invoice.order.orderNumber,
+    orderNumber: billReference(invoice),
     lines,
     poTotal: Math.round(poTotal * 100) / 100,
     receivedTotal: Math.round(receivedTotal * 100) / 100,

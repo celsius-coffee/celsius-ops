@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { loadBillsAsPurchases } from "@/lib/inventory/standalone-bills";
 import { parseMytRangeParam } from "@/lib/inventory/myt-date";
 
 /**
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
   const to = parseMytRangeParam(params.get("to"), "end") ?? now;
 
   // Fetch orders (not DRAFT or CANCELLED) within date range
-  const orders = await prisma.order.findMany({
+  const placedOrders = await prisma.order.findMany({
     where: {
       createdAt: { gte: from, lte: to },
       status: { notIn: ["DRAFT", "CANCELLED"] },
@@ -51,6 +52,14 @@ export async function GET(req: NextRequest) {
       invoices: { select: { amount: true } },
     },
   });
+
+  // Payment requests and claims are purchases too, but have no order row.
+  const bills = await loadBillsAsPurchases({
+    createdAt: { gte: from, lte: to },
+    ...(outletId ? { outletId } : {}),
+    ...(supplierId ? { supplierId } : {}),
+  });
+  const orders = [...placedOrders, ...bills];
 
   // Fetch outlets and suppliers for filter dropdowns
   const [outlets, suppliers] = await Promise.all([

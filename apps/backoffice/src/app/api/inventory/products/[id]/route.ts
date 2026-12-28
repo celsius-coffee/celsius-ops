@@ -35,20 +35,21 @@ async function packageDeleteBlockers(
   pkgId: string,
   hasSameFactorReplacement: boolean,
 ): Promise<string[]> {
-  const [receiving, countItems, balances, transferItems, orderItems] = await Promise.all([
+  const [receiving, countItems, balances, transferItems, orderItems, billLines] = await Promise.all([
     prisma.receivingItem.count({ where: { productPackageId: pkgId } }),
     prisma.stockCountItem.count({ where: { productPackageId: pkgId } }),
     prisma.stockBalance.count({ where: { productPackageId: pkgId } }),
     prisma.stockTransferItem.count({ where: { productPackageId: pkgId } }),
     prisma.orderItem.count({ where: { productPackageId: pkgId } }),
+    prisma.invoiceLine.count({ where: { productPackageId: pkgId } }),
   ]);
   const blockers: string[] = [];
   if (receiving > 0) blockers.push(`${receiving} receiving line(s)`);
   if (countItems > 0) blockers.push(`${countItems} stock-count line(s)`);
   if (balances > 0) blockers.push(`${balances} stock balance row(s)`);
   if (transferItems > 0) blockers.push(`${transferItems} transfer line(s)`);
-  if (orderItems > 0 && !hasSameFactorReplacement) {
-    blockers.push(`${orderItems} order line(s) with no same-size package to move them to`);
+  if (orderItems + billLines > 0 && !hasSameFactorReplacement) {
+    blockers.push(`${orderItems + billLines} order or bill line(s) with no same-size package to move them to`);
   }
   return blockers;
 }
@@ -176,6 +177,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           where: { productPackageId: existing.id },
           data: { productPackageId: replacementId },
         });
+        await prisma.invoiceLine.updateMany({
+          where: { productPackageId: existing.id },
+          data: { productPackageId: replacementId },
+        });
         // Reassign containsPackageId refs from other packages
         await prisma.productPackage.updateMany({
           where: { containsPackageId: existing.id },
@@ -275,8 +280,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
     // Check if referenced by orders, receivings, or stock (can't delete)
     const orderRefs = await prisma.orderItem.count({ where: { productId: id } });
+    const billRefs = await prisma.invoiceLine.count({ where: { productId: id } });
     const stockRefs = await prisma.stockBalance.count({ where: { productId: id } });
-    if (orderRefs > 0 || stockRefs > 0) {
+    if (orderRefs > 0 || billRefs > 0 || stockRefs > 0) {
       return NextResponse.json({ error: "Cannot delete product: it is referenced by existing orders or stock records" }, { status: 409 });
     }
 

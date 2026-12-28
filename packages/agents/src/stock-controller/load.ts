@@ -70,8 +70,11 @@ export async function loadCountChecks(db: Db, reads: StockReads, now: Date, days
         select: { productId: true, quantity: true, reason: true },
       }),
       db.invoice.findMany({
-        where: { outletId: c.outletId, orderId: { not: null }, issueDate: { gt: from, lte: to }, order: { receivings: { none: {} } } },
-        select: { order: { select: { items: { select: { productId: true } } } } },
+        where: {
+          outletId: c.outletId, issueDate: { gt: from, lte: to },
+          OR: [{ order: { is: { receivings: { none: {} } } } }, { orderId: null, billRef: { not: null }, receivings: { none: {} } }],
+        },
+        select: { order: { select: { items: { select: { productId: true } } } }, lines: { select: { productId: true } } },
       }),
       reads.recipeUse(c.outletId, mytDay(from), mytDay(to)),
     ]);
@@ -80,7 +83,7 @@ export async function loadCountChecks(db: Db, reads: StockReads, now: Date, days
     for (const t of tin) addTo(tIn, t.productId, n(t.quantity) * conv(t.productPackage));
     for (const t of tout) addTo(tOut, t.productId, n(t.quantity) * conv(t.productPackage));
     for (const a of adjs) if (!(a.reason ?? "").startsWith(AUTO_CONSUMPTION)) addTo(losses, a.productId, Math.abs(n(a.quantity)));
-    for (const b of bills) for (const i of b.order?.items ?? []) addTo(billed, i.productId, 1);
+    for (const b of bills) for (const i of b.order?.items ?? b.lines) if (i.productId) addTo(billed, i.productId, 1);
     const last = new Map<string, number>();
     for (const i of prev.items) if (i.countedQty != null) addTo(last, i.productId, n(i.countedQty) * conv(i.productPackage));
     const counted = new Map<string, { item: string; baseUom: string; qty: number }>();

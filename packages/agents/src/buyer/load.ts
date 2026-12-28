@@ -45,21 +45,22 @@ export async function loadPriceLines(db: Db, from: Date): Promise<PriceLine[]> {
   })));
 }
 
-/** Deliveries received against an order since `from`, with each line's ordered quantity and price. */
+/** Deliveries received against an order or a standalone bill since `from`, with each line's ordered quantity and price. */
 export async function loadDeliveries(db: Db, from: Date): Promise<Delivery[]> {
   const rows = await db.receiving.findMany({
-    where: { receivedAt: { gte: from }, orderId: { not: null } },
+    where: { receivedAt: { gte: from }, OR: [{ orderId: { not: null } }, { invoiceId: { not: null } }] },
     select: {
       id: true, receivedAt: true, outlet: { select: { name: true } }, supplier: { select: { name: true } },
       order: { select: { orderNumber: true, supplier: { select: { name: true } }, items: { select: { productId: true, productPackageId: true, quantity: true, unitPrice: true } } } },
+      invoice: { select: { billRef: true, lines: { select: { productId: true, productPackageId: true, quantity: true, unitPrice: true } } } },
       items: { select: { productId: true, productPackageId: true, orderedQty: true, receivedQty: true, discrepancyReason: true, product: { select: { name: true } } } },
     },
   });
   return rows.map((r) => ({
-    receivingId: r.id, orderNumber: r.order?.orderNumber ?? "", outlet: r.outlet.name, supplier: r.supplier?.name ?? r.order?.supplier?.name ?? "Supplier",
+    receivingId: r.id, orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? "", outlet: r.outlet.name, supplier: r.supplier?.name ?? r.order?.supplier?.name ?? "Supplier",
     receivedAt: r.receivedAt.toISOString(),
     lines: r.items.map((i) => {
-      const ol = r.order?.items.find((x) => x.productId === i.productId && (x.productPackageId ?? null) === (i.productPackageId ?? null));
+      const ol = (r.order?.items ?? r.invoice?.lines ?? []).find((x) => x.productId === i.productId && (x.productPackageId ?? null) === (i.productPackageId ?? null));
       return { item: i.product.name, ordered: n(i.orderedQty ?? ol?.quantity), received: n(i.receivedQty), unitPrice: n(ol?.unitPrice), reason: i.discrepancyReason };
     }),
   }));

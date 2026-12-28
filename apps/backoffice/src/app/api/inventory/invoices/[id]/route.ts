@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import type { Prisma } from "@celsius/db";
-import { dueDateIsBelievable } from "@celsius/db";
+import { dueDateIsBelievable, isStandaloneBill } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { detectPaymentFlags, mergeFlags, type InvoiceFlag } from "@/lib/inventory/flag-detector";
@@ -63,6 +63,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         paymentType: true,
         photos: true,
         flags: true,
+        orderId: true,
+        billRef: true,
         order: {
           select: {
             orderType: true,
@@ -73,6 +75,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       },
     });
     if (!current) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+
+    // A request or claim leaves DRAFT only through its approval, which checks
+    // who is asking and books the goods into stock. Flipping the status here
+    // would make it payable with neither.
+    const awaitingApproval = current.status === "DRAFT" && isStandaloneBill(current);
+    if (awaitingApproval && ((status !== undefined && status !== "DRAFT") || isPaymentInput)) {
+      return NextResponse.json(
+        { error: `Approve ${current.billRef} in Payment requests first.`, code: "NEEDS_APPROVAL" },
+        { status: 409 },
+      );
+    }
 
     // Flags this request itself raises (in addition to body.addFlag and the
     // post-write payment detector). Merged into the same write as the change.
@@ -241,7 +254,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // payment guard blocks DRAFT), so confirming/editing it must move it to
     // PENDING — otherwise it's stranded in DRAFT forever with no way out. Only
     // from DRAFT, and only when the caller didn't set an explicit status itself.
-    if (confirmingCapture && status === undefined && current.status === "DRAFT") {
+    if (confirmingCapture && status === undefined && current.status === "DRAFT" && !awaitingApproval) {
       data.status = "PENDING";
     }
 
@@ -479,11 +492,21 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
   try {
     const { id } = await params;
-    const invoice = await prisma.invoice.findUnique({ where: { id }, select: { id: true, status: true } });
+    const invoice = await prisma.invoice.findUnique({ where: { id }, select: { id: true, status: true, orderId: true, billRef: true, _count: { select: { receivings: true } } } });
     if (!invoice) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     if (!["DRAFT", "PENDING"].includes(invoice.status)) {
       return NextResponse.json({ error: "Only draft or pending invoices can be deleted" }, { status: 400 });
+    }
+
+    // For a request or claim the bill IS the record: deleting it is rejecting it.
+    if (isStandaloneBill(invoice)) {
+      if (!isPayerRole(caller.role)) {
+        return NextResponse.json({ error: "Only a manager, admin or owner can delete a payment request or claim." }, { status: 403 });
+      }
+      if (invoice._count.receivings > 0) {
+        return NextResponse.json({ error: "The goods on this bill are already in stock, so it cannot be deleted." }, { status: 409 });
+      }
     }
 
     await prisma.invoice.delete({ where: { id } });

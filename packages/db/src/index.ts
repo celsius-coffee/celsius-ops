@@ -14,3 +14,4 @@ export * from "./invoice-timing";
 export * from "./recipe-expand";
 export * from "./receipt-package";
 export * from "./receiving-paper";
+export * from "./bills";

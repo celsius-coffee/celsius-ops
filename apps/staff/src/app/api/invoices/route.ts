@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { checkModuleAccess } from "@/lib/check-module-access";
+import { STANDALONE_BILL_WHERE, billReference, HAS_ORDER_OR_REF_WHERE } from "@celsius/db";
 
 // Native staff app — invoice list. Scoped to the caller's outlet for
 // non-managers (managers/owners/admins see all). Mirrors backoffice
@@ -57,10 +58,12 @@ export async function GET(req: NextRequest) {
   ];
 
   const pendingInvoiceWhere: Prisma.InvoiceWhereInput = {
-    AND: [{ OR: [{ invoiceNumber: { startsWith: "GRNI-" } }, { invoiceNumber: { startsWith: "INV-" } }] }],
+    AND: [
+      { OR: [{ invoiceNumber: { startsWith: "GRNI-" } }, { invoiceNumber: { startsWith: "INV-" } }] },
+      HAS_ORDER_OR_REF_WHERE,
+    ],
     dueDate: null,
     status: "PENDING",
-    orderId: { not: null },
     paymentType: "SUPPLIER",
   };
 
@@ -102,12 +105,13 @@ export async function GET(req: NextRequest) {
   // so a stale UI doesn't break the list).
   const isManager = ["OWNER", "ADMIN", "MANAGER"].includes(session.role);
   if (isManager && filterOutletId) {
-    where.order = { outletId: filterOutletId };
+    where.outletId = filterOutletId;
   } else if (!isManager && session.outletId) {
     where.OR = [
       ...((where.OR as Prisma.InvoiceWhereInput[] | undefined) ?? []),
       { order: { outletId: session.outletId } },
-      { orderId: null }, // ad-hoc / staff-claim invoices have no order
+      { ...STANDALONE_BILL_WHERE, outletId: session.outletId },
+      { orderId: null, billRef: null }, // ad-hoc invoices: no order, not a request or claim
     ];
   }
 
@@ -155,6 +159,7 @@ export async function GET(req: NextRequest) {
               orderNumber: { contains: search, mode: "insensitive" },
             },
           },
+          { billRef: { contains: search, mode: "insensitive" } },
         ],
       },
     ];
@@ -185,6 +190,8 @@ export async function GET(req: NextRequest) {
       photos: true,
       // supplierPhone needed for the wa.me deeplink target on the list.
       supplier: { select: { id: true, name: true, phone: true } },
+      billRef: true,
+      outlet: { select: { name: true } },
       order: {
         select: {
           id: true,
@@ -217,8 +224,8 @@ export async function GET(req: NextRequest) {
       supplierName: i.supplier?.name ?? null,
       supplierPhone: i.supplier?.phone ?? null,
       orderId: i.order?.id ?? null,
-      orderNumber: i.order?.orderNumber ?? null,
-      outletName: i.order?.outlet?.name ?? null,
+      orderNumber: billReference(i),
+      outletName: i.order?.outlet?.name ?? i.outlet.name,
     })),
   });
 }

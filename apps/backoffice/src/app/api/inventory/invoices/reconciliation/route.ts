@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { activeFlags, flagLabel, type InvoiceFlag } from "@/lib/inventory/flag-detector";
 import { mytTodayRange } from "@/lib/inventory/myt-today";
+import { PAYMENT_REQUEST_WHERE, billReference } from "@celsius/db";
 
 // GET /api/inventory/invoices/reconciliation
 //
@@ -75,7 +76,7 @@ export async function GET(req: NextRequest) {
       supplierId: supplierIds.length ? { in: supplierIds } : { not: null },
       // Exclude finance one-off vendor payment requests (also paymentType
       // SUPPLIER) but keep ad-hoc supplier invoices with no PO attached.
-      NOT: { order: { is: { orderType: "PAYMENT_REQUEST" } } },
+      NOT: PAYMENT_REQUEST_WHERE,
     },
     select: {
       id: true,
@@ -90,6 +91,7 @@ export async function GET(req: NextRequest) {
       flags: true,
       supplierId: true,
       supplier: { select: { id: true, name: true, paymentTerms: true } },
+      billRef: true,
       order: { select: { orderNumber: true, totalAmount: true } },
     },
     orderBy: { issueDate: "asc" },
@@ -195,7 +197,7 @@ export async function GET(req: NextRequest) {
       row.exceptions.push({
         invoiceId: inv.id,
         invoiceNumber: inv.invoiceNumber,
-        poNumber: inv.order?.orderNumber ?? null,
+        poNumber: billReference(inv),
         status: inv.status,
         amount: Math.round(amount * 100) / 100,
         amountPaid: Math.round(amountPaid * 100) / 100,
