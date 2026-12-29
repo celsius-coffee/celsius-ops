@@ -1,16 +1,19 @@
 "use client";
 
 // ⌘K command palette — opens with Cmd/Ctrl+K from anywhere in the backoffice.
-// Two result groups:
+// What it finds:
 //   Pages     — every nav destination the user can access (from lib/nav.tsx),
 //               searched by page name, section, or subgroup. The fastest way
 //               to reach a page without hunting through the sidebar.
+//   Agents and suppliers — an agent's chat, a supplier's details.
 //   Employees — jump to an HR profile by name, phone, or IC.
 
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Loader2, CornerDownLeft } from "lucide-react";
+import { Search, Loader2, CornerDownLeft, MessageCircle, Truck } from "lucide-react";
 import { useFetch } from "@/lib/use-fetch";
+import { ROLES } from "@celsius/agents/src/roles";
+import { agentRooms, supplierHits } from "@/lib/palette";
 import { NAV_SECTIONS, canAccess, type NavItem, type UserProfile } from "@/lib/nav";
 
 type Employee = {
@@ -94,17 +97,27 @@ export function CommandPalette() {
     if (open) inputRef.current?.focus();
   }, [open]);
 
+  // Suppliers are read once, the first time something is typed.
+  const seesSuppliers = !!user && canAccess(user, "inventory:suppliers");
+  const { data: suppliers } = useFetch<{ id: string; name: string; status: string }[]>(open && seesSuppliers && q.trim().length > 1 ? "/api/inventory/suppliers?names=1" : null);
+
   // Pages the current user can open. Only shown once they start typing —
   // the empty state stays a browse-able employee list, matching old behavior.
   const pages = useMemo(() => {
     if (!q.trim() || !user) return [];
     const needle = q.toLowerCase();
-    return PAGE_INDEX.filter(
+    const found = PAGE_INDEX.filter(
       (p) =>
         canAccess(user, p.moduleKey) &&
         (p.label.toLowerCase().includes(needle) || p.crumb.toLowerCase().includes(needle)),
     ).slice(0, 6);
-  }, [q, user]);
+    const agents = canAccess(user, "settings:system") ? agentRooms(ROLES, needle) : [];
+    return [
+      ...found,
+      ...agents.map((a) => ({ ...a, icon: <MessageCircle className="h-4 w-4" /> })),
+      ...supplierHits(suppliers ?? [], needle).map((s) => ({ ...s, icon: <Truck className="h-4 w-4" /> })),
+    ];
+  }, [q, user, suppliers]);
 
   // Match name / fullName / phone / IC. Case-insensitive substring.
   const filtered = useMemo(() => {
@@ -159,7 +172,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/40 px-4 pt-[15vh]"
+      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/40 px-4 pt-[15vh] max-md:px-2 max-md:pt-3"
       onClick={() => setOpen(false)}
     >
       <div
@@ -173,19 +186,20 @@ export function CommandPalette() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onInputKey}
-            placeholder="Search pages, or employees by name, phone, or IC…"
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-text-3"
+            placeholder="Page, person, supplier or agent"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none max-md:h-9 max-md:text-base placeholder:text-text-3"
           />
           <kbd className="hidden rounded border bg-sunken px-1.5 py-0.5 text-[10px] font-mono text-text-2 sm:inline">
             ESC
           </kbd>
+          <button type="button" onClick={() => setOpen(false)} className="h-9 px-1 text-sm font-medium text-brand-text sm:hidden">Cancel</button>
         </div>
 
         <div className="max-h-[50vh] overflow-y-auto">
           {pages.length > 0 && (
             <>
               <p className="px-4 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-3">
-                Pages
+                Go to
               </p>
               <ul className="pb-1">
                 {pages.map((p, i) => {
@@ -278,7 +292,7 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t px-4 py-2 text-[10px] text-text-3">
+        <div className="flex items-center justify-between border-t px-4 py-2 text-[10px] text-text-3 max-md:hidden">
           <span>
             <kbd className="rounded border bg-sunken px-1 font-mono">↑</kbd>{" "}
             <kbd className="rounded border bg-sunken px-1 font-mono">↓</kbd> navigate ·{" "}

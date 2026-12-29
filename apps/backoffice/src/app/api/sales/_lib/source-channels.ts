@@ -20,7 +20,7 @@ export type SalesSourceKey =
   | "consignment"; // Gyro Gastro (Nilai) & Kiddytopia (IOI Mall) settlements
 
 export const SOURCE_LABELS: Record<SalesSourceKey, string> = {
-  till: "In-store (Till)",
+  till: "POS",
   grabfood: "GrabFood",
   // Owner-facing name: almost all of this bucket is the retired StoreHub
   // Beep online-ordering channel (May 2026 and earlier); foodpanda/shopee

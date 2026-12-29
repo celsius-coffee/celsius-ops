@@ -25,7 +25,7 @@ export default function LoginPage() {
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error || "Login failed"); return; }
-      window.location.href = "/dashboard";
+      window.location.href = "/";
     } catch { setError("Connection error. Please try again."); }
     finally { setLoading(false); }
   };

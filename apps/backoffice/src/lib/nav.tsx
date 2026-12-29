@@ -113,47 +113,36 @@ export type NavSection = {
   // Rail group label shown above the first section of each group
   // ("Sell", "Make and supply", "Run the business").
   group?: string;
-  // "footer" = not listed in the rail; reached from the gear in the sidebar
-  // footer (Settings). Defaults to the rail.
+  // "footer" = Settings: the last row of the rail, opening one searchable page.
+  // Defaults to the rail.
   placement?: "rail" | "footer";
 };
 
 const ICON_SIZE = "h-4 w-4";
 
-// Structure (2026-11-11 restructure, docs/design/backoffice-structure.md):
-// the rail lists ONE entry per section and the open section's pages nest under
-// it (components/office-shell.tsx, Celsius UI step 2, 12 Nov). Each subgroup is
-// one page (link = its first view the user can open); a subgroup with more than
-// one view shows them as underline tabs under the header. Keep it to 6 pages.
-//
-// Sections follow the life of each thing the business runs (declutter,
-// 17 Nov 2026, docs/design/backoffice-structure.md §2c): a customer is sold to
-// and kept; an ingredient is made into an item, held, bought and paid for; a
-// person is rostered, paid and scored; an outlet is held to standard.
-//   sell             → Sales · Customers · Marketing
-//   make and supply  → Menu · Stock · Procurement
-//   run the business → Team · Money · Standards
-//   Agents, then Settings (behind the gear in the sidebar footer).
-// Floor work (counts, wastage, receiving, checklists, claims) is done in the
-// staff apps (lib/staff-access-presets.ts); the backoffice is for HQ to
-// review and decide.
+// Structure (owner, 30 Dec 2026: "ok build the new office", from the approved
+// mockup; docs/design/backoffice-structure.md §2g). Same shape as Gosamē Office:
+//   Today · Inbox · Agents
+//   Sell             → Sales · Customers
+//   Make and supply  → Menu · Stock · Orders
+//   Run the business → Team · Money · Standards
+//   Settings         → one searchable page
+// Each subgroup is one PAGE in the menu (link = its first view the user can
+// open); its items are the views, shown as underline tabs under the header.
+// Every page that existed before is still here as a view, so nothing is lost.
 //
 // Page URLs and moduleKeys never change here; only labels/grouping do, so deep
 // links, bookmarks and grants always survive a reshuffle.
 export const NAV_SECTIONS: NavSection[] = [
-  // Structure follows Gosamē Office's menu (owner, 18 Nov 2026: "only follow
-  // the ones gosame did"): Agents on top, then Sell (Sales, Customers), Make and
-  // supply (Food, Stock, Orders), Run the business (Team, Money, Standards).
-  // Celsius-only pages with no Gosamē home are hidden (still open by URL / ⌘K).
-  // Agents — what the AI agents are doing and why (Gosamē: Colony).
+  // Agents: what the AI agents are doing and why (Gosamē: Colony). The page draws its own tabs.
   {
     label: "Agents",
     icon: <Bot className={ICON_SIZE} />,
     items: [
-      { label: "AI agents", href: "/agents", icon: <Bot className={ICON_SIZE} />, moduleKey: "settings:system" },
+      { label: "Agents", href: "/agents", icon: <Bot className={ICON_SIZE} />, moduleKey: "settings:system" },
     ],
   },
-  // Sales — how much did we sell? One page; its views are tabs.
+  // Sales: how much did we sell, and through what?
   {
     label: "Sales",
     group: "Sell",
@@ -162,166 +151,168 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         label: "Sales",
         items: [
-          { label: "Sales",               href: "/sales/dashboard",         icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "sales:dashboard" },
-          { label: "Compare",             href: "/sales/compare",           icon: <Scale className={ICON_SIZE} />,           moduleKey: "sales:dashboard" },
-          { label: "Orders",              href: "/pickup/orders",           icon: <ClipboardList className={ICON_SIZE} />,   moduleKey: "pickup:orders" },
-          { label: "Reports",             href: "/pos/reports",             icon: <BarChart3 className={ICON_SIZE} />,       moduleKey: "sales:reports" },
-          // Per-cashier till numbers (docs/design/cashier-performance-dashboard.md).
-          { label: "Cashier performance", href: "/pos/cashier-performance", icon: <Users className={ICON_SIZE} />,           moduleKey: "sales:reports" },
-          // Pickup app orders, revenue and engagement (the old /pickup dashboard redirects here).
-          { label: "Pickup app",          href: "/pickup/analytics",        icon: <ShoppingBag className={ICON_SIZE} />,     moduleKey: "sales:reports" },
+          { label: "Sales", href: "/sales/dashboard", icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "sales:dashboard" },
+          { label: "Rounds and targets", href: "/sales/targets", icon: <Target className={ICON_SIZE} />, moduleKey: "sales:dashboard" },
+          { label: "Compare", href: "/sales/compare", icon: <Scale className={ICON_SIZE} />, moduleKey: "sales:dashboard" },
+          { label: "Reports", href: "/pos/reports", icon: <BarChart3 className={ICON_SIZE} />, moduleKey: "sales:reports" },
+          { label: "Cashiers", href: "/pos/cashier-performance", icon: <Users className={ICON_SIZE} />, moduleKey: "sales:reports" },
+          { label: "Pickup app", href: "/pickup/analytics", icon: <ShoppingBag className={ICON_SIZE} />, moduleKey: "sales:reports" },
+        ],
+      },
+      {
+        label: "Orders",
+        items: [
+          { label: "Orders", href: "/pickup/orders", icon: <ClipboardList className={ICON_SIZE} />, moduleKey: "pickup:orders" },
         ],
       },
     ],
   },
-  // Customers — who are they, are they happy, do they come back?
+  // Customers: who are they, are they happy, do they come back?
   {
     label: "Customers",
     group: "Sell",
     icon: <Users className={ICON_SIZE} />,
     subgroups: [
       {
-        label: "Profiles",
+        label: "Customers",
         items: [
-          { label: "Profiles",     href: "/loyalty/members",      icon: <Users className={ICON_SIZE} />,     moduleKey: "loyalty:members" },
+          { label: "Customers", href: "/loyalty/members", icon: <Users className={ICON_SIZE} />, moduleKey: "loyalty:members" },
           { label: "Manual grant", href: "/loyalty/manual-grant", icon: <HandCoins className={ICON_SIZE} />, moduleKey: "loyalty:manual-grant" },
+          { label: "Redemptions", href: "/loyalty/redemptions", icon: <Receipt className={ICON_SIZE} />, moduleKey: "loyalty:redemptions" },
+          { label: "Points log", href: "/loyalty/points-log", icon: <Coins className={ICON_SIZE} />, moduleKey: "loyalty:redemptions" },
         ],
       },
       {
         label: "Rewards",
         items: [
-          { label: "Rewards",     href: "/loyalty/vouchers",    icon: <TicketPercent className={ICON_SIZE} />, moduleKey: "loyalty:redemptions" },
-          { label: "Redemptions", href: "/loyalty/redemptions", icon: <Receipt className={ICON_SIZE} />,       moduleKey: "loyalty:redemptions" },
-          // Raw per-transaction points ledger — audit-grade, reached via ⌘K.
-          { label: "Points log",  href: "/loyalty/points-log",  icon: <Coins className={ICON_SIZE} />,         moduleKey: "loyalty:redemptions", hidden: true },
+          { label: "Rewards", href: "/loyalty/vouchers", icon: <TicketPercent className={ICON_SIZE} />, moduleKey: "loyalty:redemptions" },
         ],
       },
       {
         label: "Reviews",
         items: [
-          { label: "Reviews",         href: "/reviews",            icon: <Star className={ICON_SIZE} />,          moduleKey: "reviews:list" },
-          { label: "Feedback",        href: "/reviews/feedback",   icon: <MessageSquare className={ICON_SIZE} />, moduleKey: "reviews:list" },
-          { label: "Search position", href: "/reviews/geogrid",    icon: <MapPinned className={ICON_SIZE} />,     moduleKey: "reviews:list" },
-          { label: "Scoreboard",      href: "/reviews/scoreboard", icon: <Target className={ICON_SIZE} />,        moduleKey: "reviews:list" },
+          { label: "Reviews", href: "/reviews", icon: <Star className={ICON_SIZE} />, moduleKey: "reviews:list" },
+          { label: "Feedback", href: "/reviews/feedback", icon: <MessageSquare className={ICON_SIZE} />, moduleKey: "reviews:list" },
+          { label: "Search position", href: "/reviews/geogrid", icon: <MapPinned className={ICON_SIZE} />, moduleKey: "reviews:list" },
+          { label: "Scoreboard", href: "/reviews/scoreboard", icon: <Target className={ICON_SIZE} />, moduleKey: "reviews:list" },
         ],
       },
       {
-        // Gosamē: WhatsApp. Celsius sends SMS and push; campaigns are the
-        // automated sends (the legacy /loyalty/campaigns editor redirects there).
-        label: "Messages",
+        label: "Messages and ads",
         items: [
-          { label: "Messages",  href: "/loyalty/engage", icon: <MessageSquare className={ICON_SIZE} />, moduleKey: "loyalty:engage" },
-          { label: "Campaigns", href: "/loyalty/loops",  icon: <Repeat className={ICON_SIZE} />,        moduleKey: "loyalty:campaigns" },
+          { label: "Messages", href: "/loyalty/engage", icon: <MessageSquare className={ICON_SIZE} />, moduleKey: "loyalty:engage" },
+          { label: "Campaigns", href: "/loyalty/loops", icon: <Repeat className={ICON_SIZE} />, moduleKey: "loyalty:campaigns" },
+          { label: "Google ads", href: "/ads", icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "ads:overview" },
+          { label: "Google campaigns", href: "/ads/campaigns", icon: <BarChart3 className={ICON_SIZE} />, moduleKey: "ads:campaigns" },
+          { label: "Optimizer", href: "/ads/optimizer", icon: <Scissors className={ICON_SIZE} />, moduleKey: "ads:campaigns" },
+          { label: "GrabFood", href: "/ads/grab", icon: <Megaphone className={ICON_SIZE} />, moduleKey: "ads:grab" },
+          { label: "Ad invoices", href: "/ads/invoices", icon: <Receipt className={ICON_SIZE} />, moduleKey: "ads:invoices" },
         ],
       },
       {
-        // Ads have no Gosamē home, but the owner keeps them in the menu
-        // (19 Nov 2026: "ads: keep").
-        label: "Ads",
+        label: "Cart enquiries",
         items: [
-          { label: "Google",           href: "/ads",           icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "ads:overview" },
-          { label: "Google campaigns", href: "/ads/campaigns", icon: <BarChart3 className={ICON_SIZE} />,       moduleKey: "ads:campaigns" },
-          { label: "Optimizer",        href: "/ads/optimizer", icon: <Scissors className={ICON_SIZE} />,        moduleKey: "ads:campaigns" },
-          { label: "GrabFood",         href: "/ads/grab",      icon: <Megaphone className={ICON_SIZE} />,       moduleKey: "ads:grab" },
-          { label: "Ad invoices",      href: "/ads/invoices",  icon: <Receipt className={ICON_SIZE} />,         moduleKey: "ads:invoices" },
+          { label: "Cart enquiries", href: "/ops/cart-inbox", icon: <MessageCircle className={ICON_SIZE} />, moduleKey: "ops:cart-inbox" },
         ],
       },
     ],
   },
-  // Food — what do we sell, how is it made, what does it earn? Celsius has no
-  // central kitchen, so Gosamē's CK section has no counterpart.
+  // Menu: what do we sell and how is it made? Shared by the POS, the pickup app, table QR and Grab.
   {
-    label: "Food",
+    label: "Menu",
     group: "Make and supply",
     icon: <UtensilsCrossed className={ICON_SIZE} />,
     subgroups: [
       {
-        label: "Menu",
+        label: "Menu items",
         items: [
-          // Shared by POS, the pickup app and Grab.
-          { label: "Menu",        href: "/pickup/menu",           icon: <UtensilsCrossed className={ICON_SIZE} />, moduleKey: "pickup:menu" },
-          // Store open/closed and items switched off, per outlet and channel.
-          { label: "Menu status", href: "/pos/store-menu-status", icon: <Power className={ICON_SIZE} />,           moduleKey: "pickup:settings" },
+          { label: "Menu items", href: "/pickup/menu", icon: <UtensilsCrossed className={ICON_SIZE} />, moduleKey: "pickup:menu" },
+          { label: "On and off", href: "/pos/store-menu-status", icon: <Power className={ICON_SIZE} />, moduleKey: "pickup:settings" },
         ],
       },
       {
         label: "Recipes",
         items: [
-          { label: "Recipes",      href: "/inventory/menus",        icon: <BookOpen className={ICON_SIZE} />,    moduleKey: "inventory:menus" },
-          // Printable per-item BOM — linked from the Recipes page.
-          { label: "Recipe cards", href: "/inventory/menus/cards",  icon: <Printer className={ICON_SIZE} />,     moduleKey: "inventory:menus", hidden: true },
-          // Prep sub-recipes made at the outlets (raw → prepped).
-          { label: "Prep recipes", href: "/inventory/prep-recipes", icon: <ChefHat className={ICON_SIZE} />,     moduleKey: "inventory:menus" },
-          { label: "Packaging",    href: "/inventory/packaging",    icon: <PackageOpen className={ICON_SIZE} />, moduleKey: "inventory:packaging" },
+          { label: "Recipes", href: "/inventory/menus", icon: <BookOpen className={ICON_SIZE} />, moduleKey: "inventory:menus" },
+          { label: "Recipe cards", href: "/inventory/menus/cards", icon: <Printer className={ICON_SIZE} />, moduleKey: "inventory:menus" },
+          { label: "Prep recipes", href: "/inventory/prep-recipes", icon: <ChefHat className={ICON_SIZE} />, moduleKey: "inventory:menus" },
+          { label: "Packaging", href: "/inventory/packaging", icon: <PackageOpen className={ICON_SIZE} />, moduleKey: "inventory:packaging" },
         ],
       },
     ],
   },
-  // Stock — what do we hold, where, and where does it leak? Counts, waste and
-  // transfers are done on the floor in the staff app; this is the HQ view.
+  // Stock: what do we hold, where, and where does it leak? Counting is done in the Staff app.
   {
     label: "Stock",
     group: "Make and supply",
     icon: <Boxes className={ICON_SIZE} />,
     subgroups: [
       {
-        label: "Food cost",
+        label: "Stock now",
         items: [
-          { label: "Food cost", href: "/inventory/dashboard", icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "inventory:products" },
-          { label: "Reports",   href: "/inventory/reports",   icon: <LineChart className={ICON_SIZE} />,       moduleKey: "inventory:reports" },
+          { label: "Stock now", href: "/inventory/products", icon: <Package className={ICON_SIZE} />, moduleKey: "inventory:products" },
+          { label: "Reserve levels", href: "/inventory/par-levels", icon: <TrendingUp className={ICON_SIZE} />, moduleKey: "inventory:par-levels" },
+          { label: "Perishables", href: "/inventory/perishables", icon: <Box className={ICON_SIZE} />, moduleKey: "inventory:perishables" },
         ],
       },
       {
-        label: "Items",
+        label: "Sunday count",
         items: [
-          { label: "Items",          href: "/inventory/products",    icon: <Package className={ICON_SIZE} />,        moduleKey: "inventory:products" },
-          { label: "Reserve levels", href: "/inventory/par-levels",  icon: <TrendingUp className={ICON_SIZE} />,     moduleKey: "inventory:par-levels" },
-          // Same item list, filtered to itemType PERISHABLE.
-          { label: "Perishables",    href: "/inventory/perishables", icon: <Box className={ICON_SIZE} />,            moduleKey: "inventory:perishables" },
-          // Outlet-to-outlet moves (Gosamē moves stock only from its CK).
-          { label: "Transfers",      href: "/inventory/transfers",   icon: <ArrowLeftRight className={ICON_SIZE} />, moduleKey: "inventory:transfers" },
+          { label: "Sunday count", href: "/inventory/stock-count", icon: <ClipboardCheck className={ICON_SIZE} />, moduleKey: "inventory:stock-count" },
         ],
       },
       {
-        label: "Counts",
+        label: "Stock history",
         items: [
-          { label: "Counts", href: "/inventory/stock-count", icon: <ClipboardCheck className={ICON_SIZE} />, moduleKey: "inventory:stock-count" },
           { label: "Stock history", href: "/inventory/stock-history", icon: <History className={ICON_SIZE} />, moduleKey: "inventory:stock-count" },
         ],
       },
       {
-        label: "Waste",
+        label: "Waste and transfers",
         items: [
           { label: "Waste", href: "/inventory/wastage", icon: <Trash2 className={ICON_SIZE} />, moduleKey: "inventory:wastage" },
+          { label: "Transfers", href: "/inventory/transfers", icon: <ArrowLeftRight className={ICON_SIZE} />, moduleKey: "inventory:transfers" },
         ],
       },
     ],
   },
-  // Orders (was Procurement) — right items, right price, paid correctly?
+  // Orders: right items, right price, paid correctly? The order flow itself is unchanged (owner, 29 Dec 2026).
   {
     label: "Orders",
     group: "Make and supply",
     icon: <Truck className={ICON_SIZE} />,
     subgroups: [
       {
-        label: "Supplier chats",
+        label: "Orders",
         items: [
-          { label: "Supplier chats", href: "/inventory/supplier-chats", icon: <MessageCircle className={ICON_SIZE} />, moduleKey: "inventory:orders" },
+          { label: "Orders", href: "/inventory/orders", icon: <FileText className={ICON_SIZE} />, moduleKey: "inventory:orders" },
         ],
       },
       {
-        label: "Supplier orders",
+        label: "Deliveries",
         items: [
-          { label: "Supplier orders", href: "/inventory/orders",     icon: <FileText className={ICON_SIZE} />, moduleKey: "inventory:orders" },
-          { label: "Deliveries",      href: "/inventory/receivings", icon: <Receipt className={ICON_SIZE} />,  moduleKey: "inventory:receivings" },
+          { label: "Deliveries", href: "/inventory/receivings", icon: <Receipt className={ICON_SIZE} />, moduleKey: "inventory:receivings" },
         ],
       },
       {
-        label: "Invoices",
+        label: "Bills",
         items: [
-          { label: "Invoices",      href: "/inventory/invoices",       icon: <ClipboardList className={ICON_SIZE} />, moduleKey: "inventory:invoices" },
-          // Invoice ↔ PO matching (not bank matching: that is Money → Bank inbox).
-          { label: "Invoice match", href: "/inventory/reconciliation", icon: <Scale className={ICON_SIZE} />,         moduleKey: "inventory:invoices" },
+          { label: "Bills", href: "/inventory/invoices", icon: <ClipboardList className={ICON_SIZE} />, moduleKey: "inventory:invoices" },
+          { label: "Bill match", href: "/inventory/reconciliation", icon: <Scale className={ICON_SIZE} />, moduleKey: "inventory:invoices" },
+        ],
+      },
+      {
+        label: "Payments",
+        items: [
+          { label: "Payments", href: "/inventory/pay-and-claim", icon: <HandCoins className={ICON_SIZE} />, moduleKey: "inventory:pay-and-claim" },
+        ],
+      },
+      {
+        label: "Usage",
+        items: [
+          { label: "Usage", href: "/inventory/reports/ingredient-variance", icon: <Scale className={ICON_SIZE} />, moduleKey: "inventory:reports" },
+          { label: "Food cost", href: "/inventory/dashboard", icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "inventory:products" },
+          { label: "Stock reports", href: "/inventory/reports", icon: <LineChart className={ICON_SIZE} />, moduleKey: "inventory:reports" },
         ],
       },
       {
@@ -330,118 +321,107 @@ export const NAV_SECTIONS: NavSection[] = [
           { label: "Suppliers", href: "/inventory/suppliers", icon: <Truck className={ICON_SIZE} />, moduleKey: "inventory:suppliers" },
         ],
       },
+      {
+        label: "Supplier chats",
+        items: [
+          { label: "Supplier chats", href: "/inventory/supplier-chats", icon: <MessageCircle className={ICON_SIZE} />, moduleKey: "inventory:orders" },
+        ],
+      },
     ],
   },
-  // Team (was HR) — right people, on time, paid right, performing. The rail
-  // shows four pages; the in-module tab strip (components/hr/module-tabs.tsx)
-  // reaches every sibling, so those are `hidden` here (⌘K + route gate +
-  // grants intact). URLs unchanged.
+  // Team: right people, on time, paid right, performing.
   {
     label: "Team",
     group: "Run the business",
     icon: <Users className={ICON_SIZE} />,
-    items: [
-      // Roster: the week's shifts, clock-ins, leave, swaps and overtime in one
-      // place; its tab strip reaches schedules, clock-ins, overtime, swaps, leave.
-      { label: "Roster",      href: "/hr/roster",    icon: <CalendarDays className={ICON_SIZE} />,    moduleKey: "hr:schedules" },
-      { label: "Schedules",   href: "/hr/schedules", icon: <CalendarDays className={ICON_SIZE} />,    moduleKey: "hr:schedules", hidden: true },
-      { label: "Attendance",  href: "/hr/attendance", icon: <Clock className={ICON_SIZE} />,          moduleKey: "hr:attendance", hidden: true },
-      { label: "Overtime",    href: "/hr/overtime",   icon: <Clock className={ICON_SIZE} />,          moduleKey: "hr:overtime", hidden: true },
-      { label: "Shift swaps", href: "/hr/shift-swaps", icon: <ArrowLeftRight className={ICON_SIZE} />, moduleKey: "hr:schedules", hidden: true },
-      { label: "Leave",       href: "/hr/leave",     icon: <CalendarOff className={ICON_SIZE} />,     moduleKey: "hr:leave", hidden: true },
-      { label: "Roster attendance", href: "/hr/roster-attendance", icon: <Clock className={ICON_SIZE} />, moduleKey: "hr:schedules", hidden: true },
-      { label: "PT hours",    href: "/hr/pt-hours",  icon: <Clock className={ICON_SIZE} />,           moduleKey: "hr:attendance", hidden: true },
-      { label: "Availability",   href: "/hr/availability", icon: <Clock className={ICON_SIZE} />,     moduleKey: "hr:schedules", hidden: true },
-      { label: "Coverage rules", href: "/hr/coverage",     icon: <Flame className={ICON_SIZE} />,     moduleKey: "hr:schedules", hidden: true },
-      { label: "Payroll",     href: "/hr/payroll",   icon: <Banknote className={ICON_SIZE} />,        moduleKey: "hr:payroll" },
-      // Read-only view of what the levers scored. Corrections live on
-      // /hr/performance; this stays as the plain company-wide readout.
-      { label: "Allowances",  href: "/hr/allowances", icon: <Banknote className={ICON_SIZE} />,       moduleKey: "hr:allowances", hidden: true },
-      { label: "Statutory calendar", href: "/hr/compliance", icon: <CalendarClock className={ICON_SIZE} />, moduleKey: "hr:payroll", hidden: true },
-      // One screen, two tabs: Allowance (levers, deductions, corrections) and
-      // Scorecard (attendance/ops/reviews). Deliberately NOT keyed on
-      // hr:allowances, which canAccess hard-restricts to OWNER/ADMIN — a
-      // staffing manager needs to waive a wrongly-docked absence for their own
-      // team, and the API scopes them to their subtree and to line waivers.
-      { label: "Performance", href: "/hr/performance", icon: <TrendingUp className={ICON_SIZE} />,    moduleKey: "hr:performance" },
-      { label: "Review penalties", href: "/hr/review-penalties", icon: <AlertTriangle className={ICON_SIZE} />, moduleKey: "hr:review-penalties", hidden: true },
-      // People: the staff list; its tab strip holds the HR overview, PT rates,
-      // app access, certificates and memos.
-      { label: "People",      href: "/hr/employees", icon: <UserCog className={ICON_SIZE} />,         moduleKey: "hr:employees" },
-      { label: "Overview",    href: "/hr",           icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "hr:dashboard", hidden: true },
-      { label: "Analytics",   href: "/hr/analytics", icon: <BarChart3 className={ICON_SIZE} />,       moduleKey: "hr:dashboard", hidden: true },
-      // Keyed on hr:employees, not hr:payroll — a PT staffing manager sets hourly
-      // rates without getting the payroll module (runs, payslips, bank files).
-      { label: "PT rates",    href: "/hr/pt-rates",  icon: <Banknote className={ICON_SIZE} />,        moduleKey: "hr:employees", hidden: true },
-      { label: "App access",  href: "/hr/access-presets", icon: <ShieldCheck className={ICON_SIZE} />, moduleKey: "hr:employees", hidden: true },
-      { label: "Certifications", href: "/hr/certifications", icon: <ShieldCheck className={ICON_SIZE} />, moduleKey: "hr:employees", hidden: true },
-      { label: "Memos",       href: "/hr/memos",     icon: <FileText className={ICON_SIZE} />,        moduleKey: "hr:memos", hidden: true },
+    subgroups: [
+      {
+        label: "Roster",
+        items: [
+          { label: "Roster", href: "/hr/roster", icon: <CalendarDays className={ICON_SIZE} />, moduleKey: "hr:schedules" },
+          { label: "Edit schedules", href: "/hr/schedules", icon: <CalendarDays className={ICON_SIZE} />, moduleKey: "hr:schedules" },
+          { label: "Shift swaps", href: "/hr/shift-swaps", icon: <ArrowLeftRight className={ICON_SIZE} />, moduleKey: "hr:schedules" },
+          { label: "Availability", href: "/hr/availability", icon: <Clock className={ICON_SIZE} />, moduleKey: "hr:schedules" },
+          { label: "Coverage rules", href: "/hr/coverage", icon: <Flame className={ICON_SIZE} />, moduleKey: "hr:schedules" },
+        ],
+      },
+      {
+        label: "Hours",
+        items: [
+          { label: "Clock-ins", href: "/hr/attendance", icon: <Clock className={ICON_SIZE} />, moduleKey: "hr:attendance" },
+          { label: "Overtime", href: "/hr/overtime", icon: <Clock className={ICON_SIZE} />, moduleKey: "hr:overtime" },
+          { label: "Part-timer hours", href: "/hr/pt-hours", icon: <Clock className={ICON_SIZE} />, moduleKey: "hr:attendance" },
+          { label: "Rostered vs clocked", href: "/hr/roster-attendance", icon: <Clock className={ICON_SIZE} />, moduleKey: "hr:schedules" },
+        ],
+      },
+      {
+        label: "Leave",
+        items: [
+          { label: "Leave", href: "/hr/leave", icon: <CalendarOff className={ICON_SIZE} />, moduleKey: "hr:leave" },
+        ],
+      },
+      {
+        label: "Payroll",
+        items: [
+          { label: "Monthly", href: "/hr/payroll", icon: <Banknote className={ICON_SIZE} />, moduleKey: "hr:payroll" },
+          { label: "Weekly", href: "/hr/payroll/weekly", icon: <CalendarDays className={ICON_SIZE} />, moduleKey: "hr:payroll" },
+          { label: "Allowances", href: "/hr/allowances", icon: <Banknote className={ICON_SIZE} />, moduleKey: "hr:allowances" },
+          { label: "Statutory calendar", href: "/hr/compliance", icon: <CalendarClock className={ICON_SIZE} />, moduleKey: "hr:payroll" },
+        ],
+      },
+      {
+        label: "People",
+        items: [
+          { label: "People", href: "/hr/employees", icon: <UserCog className={ICON_SIZE} />, moduleKey: "hr:employees" },
+          { label: "Performance", href: "/hr/performance", icon: <TrendingUp className={ICON_SIZE} />, moduleKey: "hr:performance" },
+          { label: "Review penalties", href: "/hr/review-penalties", icon: <AlertTriangle className={ICON_SIZE} />, moduleKey: "hr:review-penalties" },
+          { label: "Part-timer rates", href: "/hr/pt-rates", icon: <Banknote className={ICON_SIZE} />, moduleKey: "hr:employees" },
+          { label: "App access", href: "/hr/access-presets", icon: <ShieldCheck className={ICON_SIZE} />, moduleKey: "hr:employees" },
+          { label: "Certifications", href: "/hr/certifications", icon: <ShieldCheck className={ICON_SIZE} />, moduleKey: "hr:employees" },
+          { label: "Memos", href: "/hr/memos", icon: <FileText className={ICON_SIZE} />, moduleKey: "hr:memos" },
+          { label: "Overview", href: "/hr", icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "hr:dashboard" },
+          { label: "Analytics", href: "/hr/analytics", icon: <BarChart3 className={ICON_SIZE} />, moduleKey: "hr:dashboard", hidden: true },
+        ],
+      },
     ],
   },
-
-
-  // Money (was Finance) — where is our cash, and are the books right?
-  // moduleKeys start with "finance:", which canAccess hard-restricts to
-  // OWNER/ADMIN regardless of moduleAccess.
+  // Money: where is our cash, and are the books right? Owner and admin only (canAccess, finance:*).
   {
     label: "Money",
     group: "Run the business",
     icon: <Coins className={ICON_SIZE} />,
     subgroups: [
       {
-        // Gosamē's Money starts with Today (owner, 20 Nov 2026): one list of
-        // money decisions, Tax & close under it.
-        label: "Today",
-        items: [
-          { label: "Today",       href: "/finance/today",      icon: <ListChecks className={ICON_SIZE} />,      moduleKey: "finance:reports" },
-          { label: "Tax & close", href: "/finance/compliance", icon: <CalendarClock className={ICON_SIZE} />,   moduleKey: "finance:reports" },
-        ],
-      },
-      {
         label: "Overview",
         items: [
-          { label: "Overview",    href: "/finance",            icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Overview", href: "/finance", icon: <LayoutDashboard className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "To decide", href: "/finance/today", icon: <ListChecks className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Cash flow", href: "/finance/cashflow", icon: <LineChart className={ICON_SIZE} />, moduleKey: "finance:cashflow" },
+          { label: "Regular bills", href: "/finance/recurring-expenses", icon: <Repeat className={ICON_SIZE} />, moduleKey: "finance:cashflow" },
+          { label: "Tax & close", href: "/finance/compliance", icon: <CalendarClock className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Cash tracking", href: "/finance/cash-tracking", icon: <TableProperties className={ICON_SIZE} />, moduleKey: "finance:cash-tracking", hidden: true },
+          { label: "Monthly cash flow", href: "/finance/monthly-cashflow", icon: <CalendarDays className={ICON_SIZE} />, moduleKey: "finance:cashflow", hidden: true },
         ],
       },
       {
-        label: "Bank inbox",
+        label: "Bank feed",
         items: [
-          // Bank ↔ books.
-          { label: "Bank inbox", href: "/finance/recon", icon: <Scale className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Bank feed", href: "/finance/recon", icon: <Scale className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Bank statements", href: "/finance/bank-statements", icon: <FileText className={ICON_SIZE} />, moduleKey: "finance:cashflow" },
           { label: "Stripe settlements", href: "/finance/stripe-settlements", icon: <CreditCard className={ICON_SIZE} />, moduleKey: "finance:reports" },
-        ],
-      },
-      {
-        label: "Cash flow",
-        items: [
-          { label: "Cash flow",       href: "/finance/cashflow",           icon: <LineChart className={ICON_SIZE} />,       moduleKey: "finance:cashflow" },
-          { label: "Bank statements", href: "/finance/bank-statements",    icon: <FileText className={ICON_SIZE} />,        moduleKey: "finance:cashflow" },
-          { label: "Regular bills",   href: "/finance/recurring-expenses", icon: <Repeat className={ICON_SIZE} />,          moduleKey: "finance:cashflow" },
-          // Not in Gosamē's Money (owner 19 Nov 2026: "follow exactly how
-          // gosame did"): off the menu, still open by URL and ⌘K.
-          { label: "Cash tracking",   href: "/finance/cash-tracking",      icon: <TableProperties className={ICON_SIZE} />, moduleKey: "finance:cash-tracking", hidden: true },
-          { label: "Monthly",         href: "/finance/monthly-cashflow",   icon: <CalendarDays className={ICON_SIZE} />,    moduleKey: "finance:cashflow", hidden: true },
-        ],
-      },
-      {
-        // Gosamē: Bills (with Staff claims). Celsius has one page for both:
-        // supplier payment requests and staff claims.
-        label: "Bills",
-        items: [
-          { label: "Bills", href: "/inventory/pay-and-claim", icon: <HandCoins className={ICON_SIZE} />, moduleKey: "inventory:pay-and-claim" },
         ],
       },
       {
         label: "Reports",
         items: [
-          { label: "Reports",      href: "/finance/reports",      icon: <TrendingUp className={ICON_SIZE} />, moduleKey: "finance:reports" },
-          { label: "Ledger",       href: "/finance/transactions", icon: <FileText className={ICON_SIZE} />,   moduleKey: "finance:transactions" },
-          { label: "Fixed assets", href: "/finance/fixed-assets", icon: <Landmark className={ICON_SIZE} />,   moduleKey: "finance:reports" },
+          { label: "Reports", href: "/finance/reports", icon: <TrendingUp className={ICON_SIZE} />, moduleKey: "finance:reports" },
+          { label: "Ledger", href: "/finance/transactions", icon: <FileText className={ICON_SIZE} />, moduleKey: "finance:transactions" },
+          { label: "Fixed assets", href: "/finance/fixed-assets", icon: <Landmark className={ICON_SIZE} />, moduleKey: "finance:reports" },
         ],
       },
     ],
   },
-  // Standards (was Ops) — is every outlet running to standard?
+  // Standards: is every outlet running to standard?
   {
     label: "Standards",
     group: "Run the business",
@@ -450,27 +430,16 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         label: "Checklists",
         items: [
-          // Recurring SOP checklists per outlet and staff, with Coverage on top
-          // (the old /ops/compliance page redirects here).
           { label: "Checklists", href: "/ops/schedules", icon: <CalendarClock className={ICON_SIZE} />, moduleKey: "ops:checklists" },
-        ],
-      },
-      {
-        label: "What happened",
-        items: [
-          // Incidents, messages and reminders.
           { label: "What happened", href: "/ops/chat-inbox", icon: <MessageSquare className={ICON_SIZE} />, moduleKey: "ops:chat-inbox" },
-          { label: "Cart WhatsApp", href: "/ops/cart-inbox", icon: <MessageCircle className={ICON_SIZE} />, moduleKey: "ops:cart-inbox" },
         ],
       },
       {
         label: "Audits",
         items: [
-          { label: "Audits",           href: "/ops/audit",         icon: <ClipboardCheck className={ICON_SIZE} />, moduleKey: "ops:audit" },
-          // Both outlet scores; the old /ops/dashboard redirects here.
-          { label: "Outlet scorecard", href: "/ops/performance",   icon: <BarChart3 className={ICON_SIZE} />,      moduleKey: "ops:performance" },
-          // The scores the ops scoreboard job sends out (/api/scorecard).
-          { label: "Area scorecard",   href: "/loyalty/dashboard", icon: <Trophy className={ICON_SIZE} />,         moduleKey: "loyalty:dashboard" },
+          { label: "Audits", href: "/ops/audit", icon: <ClipboardCheck className={ICON_SIZE} />, moduleKey: "ops:audit" },
+          { label: "Outlet scorecard", href: "/ops/performance", icon: <BarChart3 className={ICON_SIZE} />, moduleKey: "ops:performance" },
+          { label: "Area scorecard", href: "/loyalty/dashboard", icon: <Trophy className={ICON_SIZE} />, moduleKey: "loyalty:dashboard" },
         ],
       },
       {
@@ -481,66 +450,61 @@ export const NAV_SECTIONS: NavSection[] = [
       },
     ],
   },
-  // ── Settings — rendered behind the gear in the sidebar footer, not in the
-  // rail (placement: "footer"). Set-up you touch rarely, grouped by domain.
-  // RBAC is per-item; empty groups auto-hide.
+  // Settings: one searchable page (/settings) instead of a long list.
   {
     label: "Settings",
-    icon: <SlidersHorizontal className={ICON_SIZE} />,
     placement: "footer",
+    icon: <SlidersHorizontal className={ICON_SIZE} />,
     subgroups: [
       {
-        label: "Outlet",
+        label: "Outlets",
         items: [
-          { label: "POS settings",    href: "/pos/settings",          icon: <CreditCard className={ICON_SIZE} />,  moduleKey: "pickup:settings" },
-          { label: "Printers",        href: "/pos/printers",          icon: <Printer className={ICON_SIZE} />,     moduleKey: "pickup:settings" },
-          { label: "Table QR codes",  href: "/pos/table-qr",          icon: <QrCode className={ICON_SIZE} />,      moduleKey: "pickup:settings" },
-          { label: "Pickup settings", href: "/pickup/settings",       icon: <ShoppingBag className={ICON_SIZE} />, moduleKey: "pickup:settings" },
-          { label: "Splash posters",  href: "/pickup/splash-posters", icon: <ImagePlus className={ICON_SIZE} />,   moduleKey: "pickup:menu" },
+          { label: "Outlet details", href: "/settings/outlets", icon: <Building2 className={ICON_SIZE} />, moduleKey: "settings:outlets" },
+          { label: "POS settings", href: "/pos/settings", icon: <CreditCard className={ICON_SIZE} />, moduleKey: "pickup:settings" },
+          { label: "Printers", href: "/pos/printers", icon: <Printer className={ICON_SIZE} />, moduleKey: "pickup:settings" },
+          { label: "Table QR codes", href: "/pos/table-qr", icon: <QrCode className={ICON_SIZE} />, moduleKey: "pickup:settings" },
+          { label: "Pickup app", href: "/pickup/settings", icon: <ShoppingBag className={ICON_SIZE} />, moduleKey: "pickup:settings" },
+          { label: "Splash posters", href: "/pickup/splash-posters", icon: <ImagePlus className={ICON_SIZE} />, moduleKey: "pickup:menu" },
         ],
       },
       {
-        label: "Company and people",
+        label: "People",
         items: [
-          { label: "Outlet details",    href: "/settings/outlets", icon: <Building2 className={ICON_SIZE} />,   moduleKey: "settings:outlets" },
-          { label: "Staff access",      href: "/settings/staff",   icon: <UserCog className={ICON_SIZE} />,     moduleKey: "settings:staff" },
-          { label: "Approvals",         href: "/settings/rules",   icon: <ShieldCheck className={ICON_SIZE} />, moduleKey: "settings:rules" },
-          { label: "HR policies",       href: "/hr/settings",      icon: <UserCog className={ICON_SIZE} />,     moduleKey: "hr:settings" },
-          { label: "Accounts",          href: "/finance/coa",      icon: <BookOpen className={ICON_SIZE} />,    moduleKey: "finance:reports" },
+          { label: "Staff access", href: "/settings/staff", icon: <UserCog className={ICON_SIZE} />, moduleKey: "settings:staff" },
+          { label: "Approvals", href: "/settings/rules", icon: <ShieldCheck className={ICON_SIZE} />, moduleKey: "settings:rules" },
+          { label: "HR rules", href: "/hr/settings", icon: <UserCog className={ICON_SIZE} />, moduleKey: "hr:settings" },
         ],
       },
       {
-        label: "Stock",
+        label: "Stock and money",
         items: [
-          { label: "Item groups",      href: "/inventory/groups",     icon: <Tags className={ICON_SIZE} />,           moduleKey: "inventory:categories" },
-          { label: "Count days",       href: "/settings/stock-count", icon: <ClipboardCheck className={ICON_SIZE} />, moduleKey: "settings:stock-count" },
+          { label: "Item groups", href: "/inventory/groups", icon: <Tags className={ICON_SIZE} />, moduleKey: "inventory:categories" },
+          { label: "Count days", href: "/settings/stock-count", icon: <ClipboardCheck className={ICON_SIZE} />, moduleKey: "settings:stock-count" },
+          { label: "Accounts", href: "/finance/coa", icon: <BookOpen className={ICON_SIZE} />, moduleKey: "finance:reports" },
         ],
       },
       {
-        // Ordered to mirror the pickup app's rewards screen first, then the
-        // programme rules.
         label: "Customers",
         items: [
-          { label: "Reviews",    href: "/reviews/settings", icon: <MessageCircle className={ICON_SIZE} />, moduleKey: "reviews:settings" },
-          { label: "Google ads", href: "/ads/settings",     icon: <Megaphone className={ICON_SIZE} />,     moduleKey: "ads:settings" },
-          { label: "Challenges",       href: "/loyalty/missions",         icon: <Target className={ICON_SIZE} />,   moduleKey: "loyalty:rewards" },
-          { label: "Mystery pool",     href: "/loyalty/mystery",          icon: <Sparkles className={ICON_SIZE} />, moduleKey: "loyalty:rewards" },
-          { label: "Admin claimables", href: "/loyalty/admin-claimables", icon: <Gift className={ICON_SIZE} />,     moduleKey: "loyalty:rewards" },
-          { label: "All rewards",      href: "/loyalty/all-rewards",      icon: <Ticket className={ICON_SIZE} />,   moduleKey: "loyalty:rewards" },
-          { label: "Tiers",            href: "/loyalty/tiers",            icon: <Crown className={ICON_SIZE} />,    moduleKey: "loyalty:rewards" },
-          { label: "Discount engine",  href: "/loyalty/promotions",       icon: <Tag className={ICON_SIZE} />,      moduleKey: "loyalty:rewards" },
-          // Code-bound reward shapes; rarely edited — hidden, reachable via ⌘K.
-          { label: "Outcome types",    href: "/loyalty/reward-kinds",     icon: <Layers className={ICON_SIZE} />,   moduleKey: "loyalty:rewards", hidden: true },
-          { label: "Earn rate",        href: "/loyalty/settings",         icon: <Coins className={ICON_SIZE} />,    moduleKey: "loyalty:rewards" },
+          { label: "Points", href: "/loyalty/settings", icon: <Coins className={ICON_SIZE} />, moduleKey: "loyalty:rewards" },
+          { label: "Tiers", href: "/loyalty/tiers", icon: <Crown className={ICON_SIZE} />, moduleKey: "loyalty:rewards" },
+          { label: "Discounts", href: "/loyalty/promotions", icon: <Tag className={ICON_SIZE} />, moduleKey: "loyalty:rewards" },
+          { label: "Challenges", href: "/loyalty/missions", icon: <Target className={ICON_SIZE} />, moduleKey: "loyalty:rewards" },
+          { label: "Mystery pool", href: "/loyalty/mystery", icon: <Sparkles className={ICON_SIZE} />, moduleKey: "loyalty:rewards" },
+          { label: "Admin claimables", href: "/loyalty/admin-claimables", icon: <Gift className={ICON_SIZE} />, moduleKey: "loyalty:rewards" },
+          { label: "All rewards", href: "/loyalty/all-rewards", icon: <Ticket className={ICON_SIZE} />, moduleKey: "loyalty:rewards" },
+          { label: "Outcome types", href: "/loyalty/reward-kinds", icon: <Layers className={ICON_SIZE} />, moduleKey: "loyalty:rewards", hidden: true },
+          { label: "Reviews", href: "/reviews/settings", icon: <MessageCircle className={ICON_SIZE} />, moduleKey: "reviews:settings" },
+          { label: "Google ads", href: "/ads/settings", icon: <Megaphone className={ICON_SIZE} />, moduleKey: "ads:settings" },
         ],
       },
       {
-        label: "Office",
+        label: "System",
         items: [
-          { label: "SOP categories", href: "/ops/categories",        icon: <Tags className={ICON_SIZE} />,   moduleKey: "ops:categories" },
-          { label: "Integrations",   href: "/settings/integrations", icon: <Plug className={ICON_SIZE} />,   moduleKey: "settings:integrations" },
-          { label: "Office usage",   href: "/settings/usage",        icon: <BarChart3 className={ICON_SIZE} />, moduleKey: "settings:staff" },
-          { label: "System",         href: "/settings/system",       icon: <Wrench className={ICON_SIZE} />, moduleKey: "settings:system" },
+          { label: "Integrations", href: "/settings/integrations", icon: <Plug className={ICON_SIZE} />, moduleKey: "settings:integrations" },
+          { label: "SOP categories", href: "/ops/categories", icon: <Tags className={ICON_SIZE} />, moduleKey: "ops:categories" },
+          { label: "Office usage", href: "/settings/usage", icon: <BarChart3 className={ICON_SIZE} />, moduleKey: "settings:staff" },
+          { label: "System", href: "/settings/system", icon: <Wrench className={ICON_SIZE} />, moduleKey: "settings:system" },
         ],
       },
     ],
@@ -691,7 +655,7 @@ export function firstAccessibleHref(user: UserProfile): string | undefined {
 // the current URL sits in: its PAGES nested under the section in the rail,
 // and the current page's related views as underline tabs under the header.
 // A subgroup is one page (link = its first page the user can open) and its
-// items are the tabs; in a flat section (HR, Agents) every visible item is a
+// items are the tabs; in a flat section every visible item is a
 // page with no tabs. Longest-prefix matching over ALL items, hidden included,
 // so a hidden deep page still lights up the page it belongs to.
 

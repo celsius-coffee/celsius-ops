@@ -8,9 +8,7 @@ import { KeyNumber } from "@/components/ui/key-number";
 
 const when12 = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-// Module hub cards — mirror the sidebar IA ((admin)/layout.tsx HR section) and
-// the in-module tab strips (components/hr/module-tabs.tsx) so all three
-// surfaces present the same BrioHR-style structure.
+// Module hub cards: the same pages as the Team section in lib/nav.tsx.
 const MODULES = [
   {
     label: "People",

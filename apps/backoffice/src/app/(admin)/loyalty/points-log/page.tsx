@@ -120,7 +120,7 @@ export default function PointsLogPage() {
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">
-            Points Log
+            Points log
           </h1>
           <p className="mt-1 text-sm text-text-2">
             Complete history of all points awarded, redeemed, and adjusted

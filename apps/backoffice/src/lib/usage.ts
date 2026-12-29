@@ -12,11 +12,16 @@ export type Viewport = "phone" | "desktop";
 
 type Entry = { href: string; label: string; where: string; hidden: boolean };
 
-// Every registered view, plus the two pages that sit above the sections.
+// Every registered view, plus the pages that sit above the sections.
 function entries(): Entry[] {
   const out: Entry[] = [
     { href: "/dashboard", label: "Today", where: "Today", hidden: false },
     { href: "/inbox", label: "Inbox", where: "Inbox", hidden: false },
+    // The phone's tabs: reached there only, so never "nobody opened".
+    { href: "/chats", label: "Chats", where: "Phone", hidden: true },
+    { href: "/workspaces", label: "Workspaces", where: "Phone", hidden: true },
+    { href: "/you", label: "You", where: "Phone", hidden: true },
+    { href: "/settings", label: "Settings", where: "Settings", hidden: false },
   ];
   for (const s of NAV_SECTIONS) {
     if (s.subgroups) {

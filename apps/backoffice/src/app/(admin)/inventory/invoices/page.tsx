@@ -1177,7 +1177,7 @@ export default function InvoicesPage() {
       <ConfirmDialog />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Invoices</h1>
+          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Bills</h1>
           <p className="mt-0.5 text-sm text-text-2">What we owe suppliers, what is due, and what is late.</p>
         </div>
         <Button

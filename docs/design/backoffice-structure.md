@@ -353,7 +353,7 @@ access keys did not change, so bookmarks and staff grants still work.
 | Gosamē section | Celsius pages (tabs inside) |
 | --- | --- |
 | Today, Inbox, Agents (Gosamē: Colony) | home, inbox, AI agents |
-| Sell › Sales | Sales (Compare, Orders, Reports, Cashier performance, Pickup app) |
+| Sell › Sales | Sales (Rounds and targets, Compare, Reports, Cashiers, Pickup app), Orders |
 | Sell › Customers | Profiles (Manual grant), Rewards (Redemptions), Reviews (Feedback, Search position, Scoreboard), Messages (Campaigns) |
 | Make and supply › Food | Menu (Menu status), Recipes (Prep recipes, Packaging) |
 | Make and supply › Stock | Food cost (Reports), Items (Reserve levels, Perishables, Transfers), Counts, Waste |
@@ -401,6 +401,42 @@ Review opens Bills), and the Bank inbox's unsure matches and possible double pay
 (Match is the Bank inbox's own confirm endpoint, behind a confirmation; double payments
 open the Bank inbox). Reads: `GET /api/finance/today` (new, read only),
 `GET /api/finance/ap-match` and `GET /api/finance/home` (existing).
+
+## 2g. The new Office (owner, 30 Dec 2026: "ok build the new office")
+
+Built from the mockup the owner reviewed. It replaces 2f's menu. Page URLs and access
+keys did not change, so bookmarks and staff grants still work.
+
+| Section | Pages (views inside) |
+| --- | --- |
+| Today, Inbox, Agents | home, inbox, the AI agents (`/agents`) |
+| Sell › Sales | Sales (Rounds and targets, Compare, Reports, Cashiers, Pickup app), Orders |
+| Sell › Customers | Customers, Rewards, Reviews, Messages and ads, Cart enquiries |
+| Make and supply › Menu | Menu items (On and off), Recipes (Recipe cards, Prep recipes, Packaging) |
+| Make and supply › Stock | Stock now (Reserve levels, Perishables), Sunday count, Stock history, Waste and transfers |
+| Make and supply › Orders | Orders, Deliveries, Bills (Bill match), Payments, Usage (Food cost, Stock reports), Suppliers, Supplier chats |
+| Run the business › Team | Roster, Hours, Leave, Payroll, People |
+| Run the business › Money | Overview (To decide, Cash flow, Regular bills, Tax & close), Bank feed, Reports |
+| Run the business › Standards | Checklists, Audits, SOPs |
+| Settings | one searchable page, last row of the menu |
+
+`lib/nav.tsx` is the source; `nav-structure.test.ts` pins this list. The order flow's own
+screens are unchanged (owner, 29 Dec 2026: the latest one is great already).
+
+- **Today** (`GET /api/today`): twelve numbers against the same weekday, sales through the
+  day, shifts by outlet, orders by channel, outlet by outlet. The database adds the sales
+  up (`lib/sales/cells.ts`), so a visit reads about 150 rows, not the orders. Food cost,
+  people cost and waste are on their own pages; "Needs you" is only in the Inbox.
+- **Sales** (`GET /api/sales/analysis`): Overview, Customers and hours, Spend and menu,
+  Growth, Table. The old page is Sales › Rounds and targets.
+- `cells.ts` counts the same orders as `api/sales/_lib/unified-sales.ts`. Checked on
+  production for 28 Dec, 10 Jun and 10 Jan 2026. Change one, change the other.
+- **Phone:** four tabs, Today, Chats, Workspaces, You (`lib/phone-tabs.ts`). Every other page is
+  pushed over them with Back. Chats lists each agent with what it has waiting, and the
+  suppliers' WhatsApp chats. An agent's room has no message box yet: nothing answers there.
+- **Suppliers:** a list with what is missing, then one page per supplier. The list shows only
+  the last four digits of a bank account; the whole number is on Edit.
+- Words: POS, never till, on screens (owner, 30 Dec 2026).
 
 ## 3. Every page, sorted into its section
 

@@ -737,7 +737,7 @@ export default function SupplierChatsPage() {
   }
 
   return (
-    <div className="flex h-[calc(100dvh-64px)] gap-3 text-text lg:min-h-[560px] px-4 pt-6 pb-10 md:px-8">
+    <div className="flex h-[calc(100dvh-101px)] gap-3 px-3 py-3 text-text md:h-[calc(100dvh-64px)] md:px-8 md:pt-6 md:pb-10 lg:min-h-[560px]">
       {/* ── Thread list ─────────────────────────────── */}
       <div className={`${selected ? "hidden lg:flex" : "flex"} w-full lg:w-72 shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-sm`}>
         <div className="border-b border-line p-3">

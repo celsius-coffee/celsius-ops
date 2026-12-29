@@ -70,7 +70,7 @@ export default function PtHoursPage() {
     <div className="space-y-4 px-4 pt-6 pb-10 md:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Confirm PT Hours</h1>
+          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Part-timer hours</h1>
           <p className="text-sm text-muted-foreground">
             Sign off every part-timer&apos;s clocked shifts for the week — payroll can&apos;t generate the payment
             file until everything here is confirmed. Rates: weekday / weekend / public-holiday 2×.

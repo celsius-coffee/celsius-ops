@@ -1,21 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Lock, Eye, EyeOff, Check, Loader2 } from "lucide-react";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail } from "@/components/ui/sidebar";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { CommandPalette } from "@/components/command-palette";
-import { OfficeHeader, PageTabs, PhoneTabBar, Rail } from "@/components/office-shell";
+import { OfficeHeader, PageTabs, PhoneTabBar, Rail, signOut } from "@/components/office-shell";
 import { useUsageTracking } from "@/components/usage-tracker";
+import { isTabPage } from "@/lib/phone-tabs";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { PasswordChangeDialog } from "@/components/password-dialog";
 import { useFetch } from "@/lib/use-fetch";
 import {
   NAV_SECTIONS,
@@ -28,129 +22,6 @@ import {
 // Nav structure, RBAC (canAccess), and active-state helpers live in
 // lib/nav.tsx — shared with the ⌘K palette's page index. This file is just
 // the chrome: auth/redirect guards and the page shell (components/office-shell.tsx).
-
-// ─── Password Change Dialog ─────────────────────────────────────────────
-
-function PasswordChangeDialog({ hasPassword }: { hasPassword?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [currentPw, setCurrentPw] = useState("");
-  const [newPw, setNewPw] = useState("");
-  const [confirmPw, setConfirmPw] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-  const [showCurrent, setShowCurrent] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-
-  const reset = () => {
-    setCurrentPw("");
-    setNewPw("");
-    setConfirmPw("");
-    setError("");
-    setSuccess(false);
-    setShowCurrent(false);
-    setShowNew(false);
-  };
-
-  const handleSave = async () => {
-    setError("");
-    if (newPw.length < 8) { setError("Password must be at least 8 characters"); return; }
-    if (newPw !== confirmPw) { setError("Passwords do not match"); return; }
-
-    setSaving(true);
-    try {
-      const res = await fetch("/api/auth/set-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentPassword: hasPassword ? currentPw : undefined,
-          newPassword: newPw,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setError(data.error || "Failed to save"); setSaving(false); return; }
-
-      setSuccess(true);
-      setTimeout(() => { setOpen(false); reset(); }, 1500);
-    } catch {
-      setError("Network error");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); }}>
-      <DialogTrigger
-        className="flex w-full cursor-pointer items-center gap-2 rounded-ctl px-2 py-1.5 text-[11px] text-rail-text-2 transition-colors hover:bg-rail-2 hover:text-rail-text max-md:py-3 max-md:text-[13px]"
-      >
-        <Lock className="h-3 w-3" />
-        {hasPassword ? "Change Password" : "Set Password"}
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>{hasPassword ? "Change Password" : "Set Password"}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3">
-          {hasPassword && (
-            <div className="relative">
-              <input
-                type={showCurrent ? "text" : "password"}
-                placeholder="Current password"
-                value={currentPw}
-                onChange={(e) => setCurrentPw(e.target.value)}
-                className="w-full rounded-lg border border-border bg-transparent px-3 py-2 pr-9 text-sm outline-none focus:ring-2 focus:ring-ring/50"
-              />
-              <button
-                type="button"
-                onClick={() => setShowCurrent(!showCurrent)}
-                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
-              >
-                {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-          )}
-          <div className="relative">
-            <input
-              type={showNew ? "text" : "password"}
-              placeholder="New password"
-              value={newPw}
-              onChange={(e) => setNewPw(e.target.value)}
-              className="w-full rounded-lg border border-border bg-transparent px-3 py-2 pr-9 text-sm outline-none focus:ring-2 focus:ring-ring/50"
-            />
-            <button
-              type="button"
-              onClick={() => setShowNew(!showNew)}
-              className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
-            >
-              {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-          <input
-            type={showNew ? "text" : "password"}
-            placeholder="Confirm new password"
-            value={confirmPw}
-            onChange={(e) => setConfirmPw(e.target.value)}
-            className="w-full rounded-lg border border-border bg-transparent px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/50"
-          />
-          {error && <p className="text-xs text-destructive">{error}</p>}
-          {success && (
-            <p className="flex items-center gap-1 text-xs text-green-600">
-              <Check className="h-3 w-3" /> Password saved
-            </p>
-          )}
-          <button
-            onClick={handleSave}
-            disabled={saving || !newPw || !confirmPw}
-            className="flex w-full items-center justify-center rounded-lg bg-ink py-2 text-sm font-medium text-on-ink hover:bg-ink-hover disabled:opacity-50 transition-colors"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save Password"}
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 // ─── Admin Layout ───────────────────────────────────────────────────────
 
@@ -217,10 +88,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   }, [user, pathname, router]);
 
-  const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-  };
+  const handleLogout = () => signOut(router.push);
 
   // Loading state
   if (isLoading) {
@@ -248,7 +116,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <SidebarInset className="min-w-0 bg-bg print:overflow-visible">
         <PullToRefresh
           onRefresh={async () => { window.location.reload(); }}
-          className="flex-1 overflow-y-auto overflow-x-hidden pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-0 print:overflow-visible print:h-auto print:pb-0"
+          className={"flex-1 overflow-y-auto overflow-x-hidden md:pb-0 print:overflow-visible print:h-auto print:pb-0 " + (isTabPage(pathname ?? "") ? "pb-[calc(76px+env(safe-area-inset-bottom))]" : "pb-[env(safe-area-inset-bottom)]")}
           disabled={pathname?.startsWith("/inventory/supplier-chats") ?? false}
         >
           <OfficeHeader user={user} />

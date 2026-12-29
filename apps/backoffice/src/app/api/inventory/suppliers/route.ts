@@ -5,6 +5,10 @@ import { requireAuth } from "@/lib/auth";
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request);
   if (auth.error) return auth.error;
+  // Names only, for ⌘K: no bank details or price lists.
+  if (request.nextUrl.searchParams.get("names")) {
+    return NextResponse.json(await prisma.supplier.findMany({ select: { id: true, name: true, status: true }, orderBy: { name: "asc" } }));
+  }
   const suppliers = await prisma.supplier.findMany({
     select: {
       id: true,
@@ -21,6 +25,10 @@ export async function GET(request: NextRequest) {
       bankAccountName: true,
       depositPercent: true,
       depositTermsDays: true,
+      deliveryDays: true,
+      moq: true,
+      paymentTerms: true,
+      notes: true,
       supplierProducts: {
         select: {
           id: true,
@@ -50,6 +58,10 @@ export async function GET(request: NextRequest) {
     bankAccountName: s.bankAccountName ?? null,
     depositPercent: s.depositPercent ?? null,
     depositTermsDays: s.depositTermsDays ?? null,
+    deliveryDays: s.deliveryDays,
+    moq: s.moq ?? "",
+    paymentTerms: s.paymentTerms ?? "",
+    notes: s.notes ?? "",
     products: s.supplierProducts.map((sp) => ({
       id: sp.id,
       productId: sp.productId,
@@ -71,7 +83,7 @@ export async function POST(req: NextRequest) {
   const {
     name, supplierCode, phone, email, location, leadTimeDays,
     bankName, bankAccountNumber, bankAccountName,
-    depositPercent, depositTermsDays,
+    depositPercent, depositTermsDays, tags, deliveryDays, moq, paymentTerms, notes,
   } = body;
 
   const supplier = await prisma.supplier.create({
@@ -87,6 +99,11 @@ export async function POST(req: NextRequest) {
       bankAccountName: bankAccountName || null,
       depositPercent: depositPercent ? parseInt(depositPercent) : null,
       depositTermsDays: depositTermsDays ? parseInt(depositTermsDays) : null,
+      tags: Array.isArray(tags) ? tags : [],
+      deliveryDays: Array.isArray(deliveryDays) ? deliveryDays : [],
+      moq: moq || null,
+      paymentTerms: paymentTerms || null,
+      notes: notes || null,
     },
   });
 

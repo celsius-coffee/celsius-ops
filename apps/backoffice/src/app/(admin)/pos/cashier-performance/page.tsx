@@ -145,7 +145,7 @@ export default function CashierPerformancePage() {
     <div className="space-y-5 max-w-5xl px-4 pt-6 pb-10 md:px-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Cashier performance</h1>
+          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Cashiers</h1>
           <p className="text-sm text-text-2 mt-0.5">
             How often each cashier takes the customer&apos;s phone number at the counter. Target {target}%; app, QR and Grab orders are not counted.
           </p>

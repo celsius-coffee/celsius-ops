@@ -1,29 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { useFetch } from "@/lib/use-fetch";
-import { KeyNumber } from "@/components/ui/key-number";
-import { Card } from "@/components/ui/card";
+import { Chips } from "@/components/numbers/kit";
+import { WEEKDAYS, bankShort, deliversText, matchesSupplier, missingDetails, missingText, wePayText } from "@/lib/suppliers";
 import { useConfirm, toast } from "@celsius/ui";
-import {
-  ArrowLeft,
-  Plus,
-  Search,
-  Pencil,
-  Trash2,
-  Phone,
-  MapPin,
-  Clock,
-  Package,
-  MessageCircle,
-  Loader2,
-  Check,
-  X,
-  Landmark,
-} from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Loader2, MessageCircle, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 
 type SupplierProduct = { id: string; productId: string; productPackageId: string | null; name: string; sku: string; price: number; uom: string };
 
@@ -42,6 +27,10 @@ type Supplier = {
   bankAccountName: string | null;
   depositPercent: number | null;
   depositTermsDays: number | null;
+  deliveryDays: string[];
+  moq: string;
+  paymentTerms: string;
+  notes: string;
   products: SupplierProduct[];
 };
 
@@ -57,15 +46,25 @@ type SupplierForm = {
   bankAccountName: string;
   depositPercent: string;
   depositTermsDays: string;
+  email: string;
+  deliveryDays: string[];
+  moq: string;
+  paymentTerms: string;
+  notes: string;
 };
 
 type ProductPackageOption = { id: string; sku: string; name: string; label: string; conversion: number; isDefault: boolean };
 type ProductOption = { id: string; name: string; sku: string; baseUom: string; packages: ProductPackageOption[] };
 type SkuOption = { productId: string; packageId: string | null; productName: string; sku: string; packageLabel: string };
 
-const emptyForm: SupplierForm = { name: "", location: "", phone: "", supplierCode: "", leadTimeDays: "1", tags: "", bankName: "", bankAccountNumber: "", bankAccountName: "", depositPercent: "", depositTermsDays: "" };
+const emptyForm: SupplierForm = { name: "", location: "", phone: "", supplierCode: "", leadTimeDays: "1", tags: "", bankName: "", bankAccountNumber: "", bankAccountName: "", depositPercent: "", depositTermsDays: "", email: "", deliveryDays: [], moq: "", paymentTerms: "", notes: "" };
 
 export default function SuppliersPage() {
+  return <Suspense><Suppliers /></Suspense>;
+}
+
+function Suppliers() {
+  const asked = useSearchParams().get("open");
   const { data: suppliers = [], isLoading: loading, mutate: reloadSuppliers } = useFetch<Supplier[]>("/api/inventory/suppliers");
   const { data: productOptions = [] } = useFetch<ProductOption[]>("/api/inventory/products");
   const [search, setSearch] = useState("");
@@ -89,12 +88,15 @@ export default function SuppliersPage() {
 
   const loadSuppliers = () => reloadSuppliers();
 
-  const filtered = suppliers.filter(
-    (s) =>
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      (s.code || "").toLowerCase().includes(search.toLowerCase()) ||
-      (s.location || "").toLowerCase().includes(search.toLowerCase())
-  );
+  const [show, setShow] = useState<"all" | "missing">("all");
+  const [openId, setOpenId] = useState<string | null>(asked);
+  // ⌘K can ask for another supplier while this page is open.
+  const [lastAsked, setLastAsked] = useState(asked);
+  if (asked !== lastAsked) { setLastAsked(asked); setOpenId(asked); }
+  const opened = suppliers.find((s) => s.id === openId) ?? null;
+  const incomplete = suppliers.filter((s) => missingDetails(s).length > 0);
+  // Searching looks through every supplier, whichever chip is on.
+  const filtered = (show === "missing" && !search.trim() ? incomplete : suppliers).filter((s) => matchesSupplier(s, search));
 
   const closeForm = () => { setDialogOpen(false); setEditingId(null); setForm(emptyForm); };
   const openAdd = () => { window.scrollTo(0, 0); setForm(emptyForm); setEditingId(null); setDialogOpen(true); };
@@ -107,6 +109,7 @@ export default function SuppliersPage() {
       tags: supplier.tags.join(", "),
       bankName: supplier.bankName ?? "", bankAccountNumber: supplier.bankAccountNumber ?? "", bankAccountName: supplier.bankAccountName ?? "",
       depositPercent: supplier.depositPercent ? String(supplier.depositPercent) : "", depositTermsDays: supplier.depositTermsDays ? String(supplier.depositTermsDays) : "",
+      email: supplier.email, deliveryDays: supplier.deliveryDays, moq: supplier.moq, paymentTerms: supplier.paymentTerms, notes: supplier.notes,
     });
     setEditingId(supplier.id);
     setDialogOpen(true);
@@ -132,9 +135,14 @@ export default function SuppliersPage() {
           bankAccountName: form.bankAccountName || null,
           depositPercent: form.depositPercent ? parseInt(form.depositPercent) : null,
           depositTermsDays: form.depositTermsDays ? parseInt(form.depositTermsDays) : null,
+          email: form.email.trim() || null,
+          deliveryDays: form.deliveryDays,
+          moq: form.moq.trim() || null,
+          paymentTerms: form.paymentTerms.trim() || null,
+          notes: form.notes.trim() || null,
         }),
       });
-      if (!res.ok) return;
+      if (!res.ok) { toast.error("Could not save the supplier. Try again."); return; }
       setDialogOpen(false);
       loadSuppliers();
     } finally {
@@ -153,8 +161,9 @@ export default function SuppliersPage() {
   const handleDelete = async (id: string) => {
     if (!(await confirm({ title: "Delete this supplier?", confirmLabel: "Delete", destructive: true }))) return;
     const res = await fetch(`/api/inventory/suppliers/${id}`, { method: "DELETE" });
-    if (!res.ok) { toast.error("Failed to delete supplier. It may have linked orders."); return; }
+    if (!res.ok) { toast.error("Could not delete this supplier. They have orders or bills on file."); return; }
     toast.success("Supplier deleted");
+    setOpenId(null);
     loadSuppliers();
   };
 
@@ -267,7 +276,7 @@ export default function SuppliersPage() {
         s.packageLabel.toLowerCase().includes(productSearch.toLowerCase()))
   );
 
-  const updateField = (key: keyof SupplierForm, value: string) => {
+  const updateField = (key: Exclude<keyof SupplierForm, "deliveryDays">, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -279,133 +288,103 @@ export default function SuppliersPage() {
     );
   }
 
-  const sum = {
-    active: suppliers.filter((x) => x.status === "ACTIVE").length,
-    noProducts: suppliers.filter((x) => x.status === "ACTIVE" && x.products.length === 0).length,
-    noPhone: suppliers.filter((x) => x.status === "ACTIVE" && !x.phone).length,
-    noBank: suppliers.filter((x) => x.status === "ACTIVE" && !x.bankAccountNumber).length,
-  };
+  const facts: [string, string][] = opened
+    ? [
+        ["Phone", opened.phone], ["Email", opened.email], ["Location", opened.location],
+        ["Delivers", deliversText(opened)], ["Smallest order", opened.moq], ["We pay", wePayText(opened)],
+        ["Bank", bankShort(opened)], ["Account name", opened.bankAccountName ?? ""],
+        ["Supplier code", opened.code], ["Tags", opened.tags.join(", ")],
+      ]
+    : [];
 
   return (
-    <div className="px-4 pt-6 pb-10 md:px-8">
+    <div className="mx-auto w-full max-w-[1240px] px-4 pt-4 pb-10 md:px-8 md:pt-6">
       <ConfirmDialog />
-      {!dialogOpen && !priceDialogOpen && (<>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      {!dialogOpen && !priceDialogOpen && !opened && (<>
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Suppliers</h1>
-          <p className="mt-0.5 text-sm text-text-2">Who we buy from, how to reach and pay them, and what they sell us.</p>
+          <h1 className="font-heading text-[26px] font-bold leading-8 text-text max-md:sr-only">Suppliers</h1>
+          <p className="text-sm text-text-2">How to reach each supplier, when they deliver and how we pay them.</p>
         </div>
-        <Button onClick={openAdd} className="self-start bg-ink text-on-ink hover:bg-ink-hover"><Plus className="mr-1.5 h-4 w-4" />Add supplier</Button>
+        <Button onClick={openAdd} className="bg-ink text-on-ink hover:bg-ink-hover max-md:h-11"><Plus className="mr-1.5 h-4 w-4" />Add supplier</Button>
       </div>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KeyNumber label="Active suppliers" value={String(sum.active)} note={<>of <b className="font-semibold text-text-2">{suppliers.length}</b> on file</>} />
-        <KeyNumber label="No price list" value={String(sum.noProducts)} tone={sum.noProducts > 0 ? "warn" : undefined}
-          note={sum.noProducts > 0 ? "nothing can be ordered from them" : "every supplier has prices"} />
-        <KeyNumber label="No WhatsApp number" value={String(sum.noPhone)} tone={sum.noPhone > 0 ? "warn" : undefined}
-          note={sum.noPhone > 0 ? "orders cannot be sent to them" : "every supplier can get orders"} />
-        <KeyNumber label="No bank details" value={String(sum.noBank)} tone={sum.noBank > 0 ? "warn" : undefined}
-          note={sum.noBank > 0 ? "payments need details first" : "every supplier can be paid"} />
+      <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center">
+        <div className="relative md:w-80">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-3" />
+          <Input aria-label="Search suppliers" placeholder="Name, phone or what they sell" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 max-md:h-11" />
+        </div>
+        <Chips label="Show" value={show} onPick={setShow} options={[{ key: "all", label: `All ${suppliers.length}` }, { key: "missing", label: `Details missing ${incomplete.length}` }]} />
       </div>
 
-      {/* Search */}
-      <div className="relative mt-6">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-3" />
-        <Input
-          placeholder="Search by name, code, or location..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="pl-9 max-w-md"
-        />
-      </div>
-
-      {/* Supplier cards */}
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
+      <div className="mt-4 overflow-hidden rounded-card border border-line bg-surface">
+        <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_20px] gap-4 border-b border-line px-4 py-2 text-[12px] text-text-2 lg:grid">
+          <span>Supplier</span><span>Phone</span><span>Delivers</span><span>We pay</span><span>Bank</span><span />
+        </div>
         {filtered.length === 0 && (
-          <p className="col-span-2 py-12 text-center text-sm text-text-3">No suppliers found</p>
+          <p className="px-4 py-12 text-center text-sm text-text-2">{search.trim() ? `No supplier matches "${search.trim()}".` : show === "missing" ? "Every supplier has their details." : "No suppliers yet."}</p>
         )}
-        {filtered.map((supplier) => (
-          <Card key={supplier.id} className="overflow-hidden">
-            <div className="p-4">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-ok-soft text-ok-text font-bold text-sm">
-                    {supplier.name.charAt(0)}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-semibold text-text">{supplier.name}</h3>
-                      <Badge variant={supplier.status === "ACTIVE" ? "default" : "secondary"} className={`text-[10px] ${supplier.status === "ACTIVE" ? "bg-ok-soft text-ok-text" : ""}`}>
-                        {supplier.status.toLowerCase()}
-                      </Badge>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-3 text-xs text-text-2">
-                      {supplier.location && <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{supplier.location}</span>}
-                      <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{supplier.leadTimeDays} {supplier.leadTimeDays === 1 ? "day" : "days"} to deliver</span>
-                      {supplier.depositPercent != null && supplier.depositPercent > 0 && (
-                        <span
-                          title={supplier.depositTermsDays ? `Balance due ${supplier.depositTermsDays}d after invoice date` : "Deposit required"}
-                          className="inline-flex items-center rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-semibold text-warn-text"
-                        >
-                          {supplier.depositPercent}% deposit
-                          {supplier.depositTermsDays ? <span className="ml-1 font-normal text-warn-text">· {supplier.depositTermsDays}d terms</span> : null}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button onClick={() => openEdit(supplier)} aria-label={`Edit ${supplier.name}`} className="flex h-9 w-9 items-center justify-center rounded-ctl text-text-3 hover:bg-sunken hover:text-text">
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button onClick={() => handleDelete(supplier.id)} aria-label={`Delete ${supplier.name}`} className="flex h-9 w-9 items-center justify-center rounded-ctl text-text-3 hover:bg-danger-soft hover:text-danger-text">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-3 flex items-center gap-3">
-                {supplier.phone && (
-                  <a href={`https://wa.me/${supplier.phone.replace("+", "")}`} target="_blank" className="flex items-center gap-1.5 rounded-full bg-ok-soft px-3 py-1 text-xs text-ok-text hover:bg-ok-soft">
-                    <MessageCircle className="h-3 w-3" />
-                    WhatsApp
-                  </a>
-                )}
-                {supplier.phone && <span className="flex items-center gap-1 text-xs text-text-2"><Phone className="h-3 w-3" />{supplier.phone}</span>}
-                {supplier.code && <code className="rounded bg-sunken px-1.5 py-0.5 text-[10px] text-text-2">{supplier.code}</code>}
-              </div>
-
-              {supplier.bankName && (
-                <div className="mt-2 flex items-center gap-2 text-xs text-text-2">
-                  <Landmark className="h-3 w-3 text-info-text" />
-                  <span>{supplier.bankName}</span>
-                  {supplier.bankAccountNumber && <span className="font-mono text-text-2">{supplier.bankAccountNumber}</span>}
-                </div>
-              )}
-
-              <div className="mt-3">
-                <button
-                  onClick={() => openPriceList(supplier)}
-                  className="flex w-full items-center justify-between rounded-lg border border-line px-3 py-2 text-left hover:bg-sunken"
-                >
-                  <span className="flex items-center gap-1.5 text-sm text-text-2">
-                    <Package className="h-3.5 w-3.5 text-text-3" />
-                    {supplier.products.length} {supplier.products.length === 1 ? 'product' : 'products'}
+        <ul>
+          {filtered.map((s) => {
+            const missing = missingDetails(s);
+            return (
+              <li key={s.id} className="border-b border-line last:border-b-0">
+                <button type="button" onClick={() => { window.scrollTo(0, 0); setOpenId(s.id); }}
+                  className="grid w-full grid-cols-[minmax(0,1fr)_20px] items-center gap-x-4 gap-y-0.5 px-4 py-3 text-left text-[13px] text-text-2 hover:bg-raised active:bg-sunken lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_20px]">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-text">{s.name}</span>
+                    <span className="flex flex-wrap gap-1.5">
+                      {s.status !== "ACTIVE" && <span className="text-[12px] text-text-3">Not in use</span>}
+                      {missing.length > 0 && <span className="rounded-full bg-warn-soft px-2 text-[11px] font-medium leading-[18px] text-warn-text">{missingText(s)}</span>}
+                    </span>
                   </span>
-                  <span className="text-xs text-brand-text">View price list →</span>
+                  <span className="truncate tabular-nums max-lg:order-3 max-lg:col-span-2">{s.phone || <span className="max-lg:hidden">–</span>}</span>
+                  <span className="truncate max-lg:hidden">{deliversText(s)}</span>
+                  <span className="truncate max-lg:hidden">{wePayText(s) || "Not known yet"}</span>
+                  <span className="truncate tabular-nums max-lg:hidden">{bankShort(s) || "–"}</span>
+                  <ChevronRight aria-hidden className="h-4 w-4 text-text-3 max-lg:order-2" />
                 </button>
-              </div>
-            </div>
-          </Card>
-        ))}
+              </li>
+            );
+          })}
+        </ul>
       </div>
       </>)}
+
+      {!dialogOpen && !priceDialogOpen && opened && (
+        <div className="max-w-[760px]">
+          <button onClick={() => setOpenId(null)} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-text-2 hover:text-text md:min-h-8">
+            <ArrowLeft className="h-4 w-4" /> All suppliers
+          </button>
+          <h1 className="mt-2 font-heading text-[26px] font-bold leading-8 text-text">{opened.name}</h1>
+          {missingDetails(opened).length > 0 && <p className="mt-1 text-sm text-warn-text">{missingText(opened)}</p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button onClick={() => openEdit(opened)} className="bg-ink text-on-ink hover:bg-ink-hover max-md:h-11"><Pencil className="mr-1.5 h-4 w-4" />Edit</Button>
+            <Button variant="outline" className="max-md:h-11" onClick={() => openPriceList(opened)}>Price list ({opened.products.length})</Button>
+            {opened.phone && (
+              <a href={`https://wa.me/${opened.phone.replace(/\D/g, "").replace(/^0/, "60")}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-sm font-medium text-text hover:bg-raised max-md:h-11">
+                <MessageCircle className="h-4 w-4" /> WhatsApp
+              </a>
+            )}
+            <Button variant="ghost" className="text-danger-text max-md:h-11" onClick={() => handleDelete(opened.id)}><Trash2 className="mr-1.5 h-4 w-4" />Delete</Button>
+          </div>
+          <dl className="mt-5 overflow-hidden rounded-card border border-line bg-surface">
+            {facts.map(([k, v]) => (
+              <div key={k} className="grid gap-x-4 border-b border-line px-4 py-2.5 text-sm last:border-b-0 sm:grid-cols-[160px_minmax(0,1fr)]">
+                <dt className="text-text-2">{k}</dt>
+                <dd className={"min-w-0 break-words " + (v ? "text-text" : "text-text-3")}>{v || "Not known yet"}</dd>
+              </div>
+            ))}
+          </dl>
+          {opened.notes && <p className="mt-4 whitespace-pre-line text-sm text-text-2">{opened.notes}</p>}
+        </div>
+      )}
 
       {/* Add/Edit: a full page, not a modal */}
       {dialogOpen && (
         <div className="max-w-[760px]">
           <button onClick={closeForm} className="inline-flex items-center gap-1.5 text-sm text-text-2 hover:text-text">
-            <ArrowLeft className="h-4 w-4" /> All suppliers
+            <ArrowLeft className="h-4 w-4" /> {opened ? opened.name : "All suppliers"}
           </button>
           <h1 className="mt-3 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">{editingId ? `Edit ${form.name || "supplier"}` : "Add supplier"}</h1>
           <p className="mt-0.5 text-sm text-text-2">Who they are, how to reach and pay them, and how long they take to deliver.</p>
@@ -426,19 +405,49 @@ export default function SuppliersPage() {
                 <Input className="mt-1" placeholder="e.g. Putrajaya" value={form.location} onChange={(e) => updateField("location", e.target.value)} />
               </div>
               <div>
-                <label className="text-sm font-medium text-text-2">WhatsApp Number</label>
+                <label className="text-sm font-medium text-text-2">WhatsApp number</label>
                 <Input className="mt-1" placeholder="+60123456789" value={form.phone} onChange={(e) => updateField("phone", e.target.value)} />
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-sm font-medium text-text-2">Lead Time (days)</label>
+                <label className="text-sm font-medium text-text-2">Days to deliver</label>
                 <Input className="mt-1" type="number" min="1" placeholder="1" value={form.leadTimeDays} onChange={(e) => updateField("leadTimeDays", e.target.value)} />
               </div>
               <div>
                 <label className="text-sm font-medium text-text-2">Tags</label>
                 <Input className="mt-1" placeholder="Fresh, Daily" value={form.tags} onChange={(e) => updateField("tags", e.target.value)} />
               </div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="sup-email" className="text-sm font-medium text-text-2">Email</label>
+                <Input id="sup-email" type="email" className="mt-1" placeholder="orders@supplier.com" value={form.email} onChange={(e) => updateField("email", e.target.value)} />
+              </div>
+              <div>
+                <label htmlFor="sup-moq" className="text-sm font-medium text-text-2">Smallest order</label>
+                <Input id="sup-moq" className="mt-1" placeholder="e.g. RM300 for free delivery" value={form.moq} onChange={(e) => updateField("moq", e.target.value)} />
+              </div>
+            </div>
+            <div role="group" aria-label="Delivery days">
+              <p className="text-sm font-medium text-text-2">Delivery days</p>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {WEEKDAYS.map((d) => {
+                  const on = form.deliveryDays.includes(d);
+                  return (
+                    <button key={d} type="button" aria-pressed={on} onClick={() => setForm((f) => ({ ...f, deliveryDays: on ? f.deliveryDays.filter((x) => x !== d) : [...f.deliveryDays, d] }))}
+                      className={"h-8 rounded-full border px-3 text-[13px] max-md:h-11 " + (on ? "border-text bg-raised font-semibold text-text" : "border-line text-text-2")}>{d.slice(0, 3)}</button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <label htmlFor="sup-terms" className="text-sm font-medium text-text-2">When we pay</label>
+              <Input id="sup-terms" className="mt-1" placeholder="e.g. 30 days after the invoice" value={form.paymentTerms} onChange={(e) => updateField("paymentTerms", e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="sup-notes" className="text-sm font-medium text-text-2">Notes</label>
+              <Input id="sup-notes" className="mt-1" placeholder="Contact person, order cut-off" value={form.notes} onChange={(e) => updateField("notes", e.target.value)} />
             </div>
             <div className="rounded-lg border border-line bg-info-soft p-3">
               <p className="mb-2 text-xs font-medium text-info-text">Bank details</p>
@@ -467,7 +476,7 @@ export default function SuppliersPage() {
                   <Input className="mt-1" type="number" min="0" max="100" placeholder="e.g. 10" value={form.depositPercent} onChange={(e) => updateField("depositPercent", e.target.value)} />
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-text-2">Balance Due (days)</label>
+                  <label className="text-xs font-medium text-text-2">Balance due (days)</label>
                   <Input className="mt-1" type="number" min="0" placeholder="e.g. 21" value={form.depositTermsDays} onChange={(e) => updateField("depositTermsDays", e.target.value)} />
                 </div>
               </div>
@@ -489,7 +498,7 @@ export default function SuppliersPage() {
       {priceDialogOpen && (
         <div className="max-w-[960px]">
           <button onClick={() => setPriceDialogOpen(false)} className="inline-flex items-center gap-1.5 text-sm text-text-2 hover:text-text">
-            <ArrowLeft className="h-4 w-4" /> All suppliers
+            <ArrowLeft className="h-4 w-4" /> {opened ? opened.name : "All suppliers"}
           </button>
           <h1 className="mt-3 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">{selectedSupplier?.name}: price list</h1>
           <p className="mt-0.5 text-sm text-text-2">What this supplier sells us, in which pack, and at what price.</p>
@@ -519,7 +528,7 @@ export default function SuppliersPage() {
                     {selectedSupplier.products.length === 0 && !addingProduct && (
                       <tr>
                         <td colSpan={5} className="px-3 py-6 text-center text-sm text-text-3">
-                          No products linked. Click &quot;Add Product&quot; to add one.
+                          No products linked. Tap Add product to add one.
                         </td>
                       </tr>
                     )}

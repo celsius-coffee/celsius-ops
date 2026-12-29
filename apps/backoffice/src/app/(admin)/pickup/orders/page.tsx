@@ -23,7 +23,7 @@ const STATUS_COLOUR: Record<string, string> = {
 const STORES = ["all", "shah-alam", "conezion", "tamarind"];
 const STATUSES = ["all", "pending", "paid", "preparing", "ready", "completed", "failed"];
 const CHANNELS = ["all", "pickup", "qr", "pos", "grab"];
-const CHANNEL_LABEL: Record<string, string> = { all: "All channels", pickup: "Pickup", qr: "Table QR", pos: "In-store", grab: "Grab" };
+const CHANNEL_LABEL: Record<string, string> = { all: "All channels", pickup: "Pickup", qr: "Table QR", pos: "POS", grab: "Grab" };
 
 function todayString() {
   return new Date().toISOString().slice(0, 10);
