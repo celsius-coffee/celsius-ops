@@ -11,6 +11,15 @@ current month.
 
 ## Verified facts
 
+- 2026-12-30 — **Colony at /agents** (Ammar: "add the agents colony in celsius aswell"). /agents is
+  now Gosamē's Colony: Overview (goal, KPI tiles, levels bar, Agents Leader desk with next review,
+  cost per agent 30 days), Team, Jobs (each job's next-level checklist from the scoreboard, every
+  level change), Performance (what a review would say now, the alreview cards), then Waiting on
+  you, Automations, What they said. API GET /api/agents/colony. Agreed with the "Revamp the Celsius
+  back office" thread: claude/new-office doesn't touch app/(admin)/agents, app/api/agents or
+  packages/agents; it relies on roles.ts (ROLES, roleByKey, RoleKey, key/name/birth) and the
+  ProposalsPanel export, so keep those stable.
+
 - 2026-12-29 — **Data clean-up, second round (PR open, not live; migration
   `20261229_150000_clean_up_unused_2` NOT applied).** Owner: "start with improving the
   data structure first. clean it and remove unnecessary ones". Every table was checked
