@@ -144,7 +144,7 @@ export default function StoreMenuStatusPage() {
     <div className="max-w-[1100px] space-y-5 px-4 pt-6 pb-10 md:px-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Menu status</h1>
+          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">On and off</h1>
           <p className="mt-0.5 text-sm text-text-2">Right now: which outlets are open, whether they are selling, and what is switched off.</p>
         </div>
         <div className="flex items-center gap-3">

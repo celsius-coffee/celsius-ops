@@ -70,7 +70,7 @@ export type OutletSource = {
 // the instant, StoreHub rows AT/AFTER it. Constants mirror the canonical
 // unified_sales VIEW (migration 085) exactly — both systems are retired, so
 // these are frozen history, safe to hardcode.
-const HUBBO_HANDOVER_AT: Record<string, Date> = {
+export const HUBBO_HANDOVER_AT: Record<string, Date> = {
   "89b19c9f-b1e0-42fe-a404-6d1a472e34c5": new Date("2026-01-02T16:00:00Z"), // Putrajaya (Conezion)
   "b3b6299e-09dc-4f4a-80ef-bbc04316d324": new Date("2026-01-20T16:00:00Z"), // Shah Alam
 };

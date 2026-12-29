@@ -10,7 +10,7 @@
 -- Run this AFTER the code in the same pull request is deployed: the version
 -- before it still reads some of these tables and Invoice.claimBatchId.
 --
--- NOT YET APPLIED. Copy kept at supabase/migrations/120_clean_up_unused_2.sql.
+-- APPLIED 30 Dec 2026, about 1:10 AM MYT. Copy kept at supabase/migrations/120_clean_up_unused_2.sql.
 -- Undo: undo.sql beside this file.
 
 BEGIN;

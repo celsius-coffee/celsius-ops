@@ -1,29 +1,36 @@
 "use client";
 
 // Celsius Office shell: the rail, the page header, the page tabs and the
-// phone tab bar. Gosamē UI's Office rules with Celsius brand values
-// (styles/celsius-ui/tokens.css; owner-approved 11 Nov 2026):
-//   - Rail 236 px, paper in light mode. One row per section, grouped (Sell,
-//     Make and supply, Run the business); the open section's pages nest under
-//     it. Active section: raised fill, 1 px line, terracotta dot.
+// phone's tabs. Gosamē Office's shape with Celsius brand values
+// (styles/celsius-ui/tokens.css; owner, 30 Dec 2026: "ok build the new office"):
+//   - Rail 236 px: Today, Inbox, then one row per section in its group (Sell,
+//     Make and supply, Run the business) and Settings last; the open section's
+//     pages nest under it.
 //   - Header 56 px with the crumb (Section / Page).
-//   - Page tabs: the current page's related views as underline tabs, only when
-//     it has more than one. On a phone the section's pages scroll above them.
-//   - Phone: a top bar and a 4-tab bar (Today · Inbox · Sales · More);
-//     More opens the rail as a sheet.
+//   - Page tabs: the current page's views as underline tabs, only when it has
+//     more than one.
+//   - Phone (lib/phone-tabs.ts): four tabs, Today · Chats · Workspaces · You.
+//     A tab's page has its name large with Search beside it; every other page
+//     is pushed over it: Back, its workspace's name, the section's pages as a
+//     sticky row under the bar, and no tab bar.
 // Everything is read from lib/nav.tsx, so the rail, the crumb, the tabs, ⌘K and
 // the route gate can never disagree. URLs and permissions are untouched.
 
 import Link from "next/link";
 import Image from "next/image";
-import { Fragment } from "react";
-import { usePathname } from "next/navigation";
-import { Inbox, LayoutDashboard, LogOut, Moon, Search, Settings, Sun, Menu as MenuIcon, BarChart3 } from "lucide-react";
+import { Fragment, useEffect, useRef } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { ChevronLeft, Inbox, LayoutDashboard, LayoutGrid, LogOut, MessageCircle, Moon, Search, Settings, Sun } from "lucide-react";
 import { SidebarContent, SidebarFooter, SidebarHeader, useSidebar } from "@/components/ui/sidebar";
 import { useTheme } from "@/components/theme-provider";
-import { useInbox } from "@/components/needs-you";
+import { useInbox } from "@/lib/use-inbox";
+import { useChats } from "@/components/chats";
+import { PHONE_TABS, backHref, isTabPage, type PhoneTabId } from "@/lib/phone-tabs";
+import { roleByKey } from "@celsius/agents/src/roles";
 import {
+  DASHBOARD_HOME_MODULE,
   NAV_SECTIONS,
+  canAccess,
   getVisibleItems,
   locate,
   pathMatchesSection,
@@ -36,6 +43,13 @@ export const openCommandPalette = () => window.dispatchEvent(new Event("celsius:
 
 const isHome = (p: string) => p === "/" || p === "/dashboard";
 const isInbox = (p: string) => p === "/inbox";
+const isSettingsHome = (p: string) => p === "/settings";
+const initials = (name: string) => name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
+
+export async function signOut(go: (href: string) => void) {
+  await fetch("/api/auth/logout", { method: "POST" });
+  go("/login");
+}
 
 // ─── Rail ───────────────────────────────────────────────────────────────
 
@@ -77,8 +91,8 @@ export function Rail({ user, onLogout, extra }: { user: UserProfile; onLogout: (
   const placement = locate(pathname, user);
   const rail = NAV_SECTIONS.filter((s) => s.placement !== "footer");
   const settings = NAV_SECTIONS.find((s) => s.placement === "footer");
-  const settingsHref = settings ? getVisibleItems(settings, user)[0]?.href : undefined;
-  const settingsOn = settings ? pathMatchesSection(pathname, settings) : false;
+  const hasSettings = settings ? getVisibleItems(settings, user).length > 0 : false;
+  const settingsOn = isSettingsHome(pathname) || (settings ? pathMatchesSection(pathname, settings) : false);
   const visibleRail = rail.filter((s) => getVisibleItems(s, user)[0]);
   const { data: inbox } = useInbox();
   const inboxCount = inbox?.counts?.total ?? 0;
@@ -147,6 +161,11 @@ export function Rail({ user, onLogout, extra }: { user: UserProfile; onLogout: (
               </Fragment>
             );
           })}
+          {hasSettings && (
+            <div className="pt-4">
+              <RailRow href="/settings" icon={<Settings />} label="Settings" active={settingsOn} onNavigate={close} />
+            </div>
+          )}
         </nav>
       </SidebarContent>
 
@@ -154,27 +173,12 @@ export function Rail({ user, onLogout, extra }: { user: UserProfile; onLogout: (
         <div className="border-t border-rail-line pt-2.5">
           <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:justify-center">
             <div className="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-rail-2 text-xs font-semibold text-rail-text shadow-[0_0_0_1px_var(--rail-line)]">
-              {user.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase()}
+              {initials(user.name)}
             </div>
             <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
               <p className="truncate text-[13px] font-medium text-rail-text">{user.name}</p>
               <p className="truncate text-xs text-rail-text-2">{user.outletName ?? (user.role === "OWNER" || user.role === "ADMIN" ? "All outlets" : user.role)}</p>
             </div>
-            {settingsHref && (
-              <Link
-                href={settingsHref}
-                onClick={close}
-                title="Settings"
-                aria-label="Settings"
-                aria-current={settingsOn ? "page" : undefined}
-                className={
-                  "flex size-7 shrink-0 items-center justify-center rounded-ctl text-rail-text-2 hover:bg-rail-2 hover:text-rail-text max-md:size-11 group-data-[collapsible=icon]:hidden " +
-                  (settingsOn ? "bg-rail-2 text-rail-text shadow-[0_0_0_1px_var(--rail-line)]" : "")
-                }
-              >
-                <Settings className="size-[17px]" />
-              </Link>
-            )}
           </div>
           <div className="mt-1.5 flex items-center gap-1 group-data-[collapsible=icon]:hidden">
             <div className="min-w-0 flex-1">{extra}</div>
@@ -213,34 +217,84 @@ function ThemeButton() {
 
 // ─── Header (desktop) and top bar (phone) ───────────────────────────────
 
+// Pages opened since Office loaded: Back returns to the page before this one
+// only when there is one, else to the tab the page belongs under.
+let opened = 0;
+let swapped = false; // a tab swaps the page in place: it adds nothing to go back to
+const swap = () => { swapped = true; };
+
+function useBack(user: UserProfile) {
+  const pathname = usePathname() ?? "";
+  const router = useRouter();
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    if (last.current !== null && last.current !== pathname && !swapped) opened++;
+    swapped = false;
+    last.current = pathname;
+  }, [pathname]);
+  return () => {
+    if (opened > 0) { opened = Math.max(0, opened - 2); router.back(); }
+    else router.push(backHref(pathname, user));
+  };
+}
+
+/** What the phone's bar calls a page: the tab, the agent, the setting, else its workspace. */
+function phoneTitle(pathname: string, user: UserProfile): string {
+  const tab = PHONE_TABS.find((t) => t.href === pathname);
+  if (tab) return tab.label;
+  if (isInbox(pathname)) return "Inbox";
+  if (isSettingsHome(pathname)) return "Settings";
+  if (pathname.startsWith("/chats/")) return roleByKey(pathname.split("/")[2])?.name ?? "Chat";
+  const p = locate(pathname, user);
+  if (!p) return "Celsius Office";
+  return p.section.placement === "footer" ? viewLabel(p) ?? "Settings" : p.section.label;
+}
+
+const viewLabel = (p: NonNullable<ReturnType<typeof locate>>) => p.page?.tabs.find((t) => t.href === p.href)?.label ?? p.page?.label;
+
 export function OfficeHeader({ user }: { user: UserProfile }) {
   const pathname = usePathname() ?? "";
+  const back = useBack(user);
   const placement = locate(pathname, user);
-  const sectionLabel = isHome(pathname) ? "Today" : isInbox(pathname) ? "Inbox" : placement?.section.label;
-  const pageLabel = placement?.page && placement.pages.length > 1 ? placement.page.label : undefined;
-  const title = pageLabel ?? sectionLabel ?? "Celsius Office";
+  const settings = placement?.section.placement === "footer";
+  const sectionLabel = isHome(pathname) ? "Today" : isInbox(pathname) ? "Inbox" : isSettingsHome(pathname) ? "Settings" : placement?.section.label;
+  const pageLabel = placement && settings ? viewLabel(placement) : placement?.page && placement.pages.length > 1 ? placement.page.label : undefined;
+  const title = phoneTitle(pathname, user);
+  const tab = isTabPage(pathname);
 
   return (
-    <header className="sticky top-0 z-20 flex min-h-14 items-center gap-3 border-b border-line bg-bg/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-bg/80 md:px-8 print:hidden">
-      {/* Phone: logo tile + where you are + search */}
-      <Image src="/images/celsius-logo-sm.jpg" alt="" width={30} height={30} className="size-[30px] rounded-ctl md:hidden" />
-      <p className="min-w-0 flex-1 truncate text-[17px] font-semibold text-text md:hidden">{title}</p>
-      <button
-        type="button"
-        onClick={openCommandPalette}
-        aria-label="Search pages and people"
-        className="flex size-10 items-center justify-center rounded-full border border-line bg-surface text-text md:hidden"
-      >
-        <Search className="size-[18px]" />
-      </button>
+    <header className={"sticky top-0 z-20 flex min-h-14 items-center gap-2 bg-bg/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-bg/80 md:border-b md:border-line md:px-8 print:hidden" + (tab ? " max-md:pt-2" : " max-md:pl-1 max-md:pr-2")}>
+      {tab ? (
+        <>
+          <p className="min-w-0 flex-1 truncate font-heading text-[30px] font-bold leading-9 text-text md:hidden">{title}</p>
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            aria-label="Search pages and people"
+            className="flex h-11 items-center gap-2 rounded-full bg-sunken px-4 text-[15px] text-text-2 active:bg-line md:hidden"
+          >
+            <Search className="size-[18px]" aria-hidden /> Search
+          </button>
+        </>
+      ) : (
+        <>
+          <button type="button" onClick={back} aria-label="Back" className="flex size-11 shrink-0 items-center justify-center rounded-full text-text active:bg-sunken md:hidden">
+            <ChevronLeft className="size-6" />
+          </button>
+          <p className="min-w-0 flex-1 truncate text-[17px] font-semibold text-text md:hidden">{title}</p>
+          <button type="button" onClick={openCommandPalette} aria-label="Search pages and people" className="flex size-11 shrink-0 items-center justify-center rounded-full text-text-2 active:bg-sunken md:hidden">
+            <Search className="size-5" />
+          </button>
+        </>
+      )}
       {/* Desktop: crumb */}
       <nav aria-label="Breadcrumb" className="hidden min-w-0 flex-1 truncate text-[13px] text-text-3 md:block">
         {pageLabel ? (
           <>
-            {sectionLabel} / <span className="font-medium text-text">{pageLabel}</span>
+            {settings ? <Link href="/settings" className="hover:text-text">{sectionLabel}</Link> : sectionLabel} / <span className="font-medium text-text">{pageLabel}</span>
           </>
         ) : (
-          <span className="font-medium text-text">{sectionLabel ?? "Celsius Office"}</span>
+          <span className="font-medium text-text">{sectionLabel ?? title}</span>
         )}
       </nav>
     </header>
@@ -250,87 +304,115 @@ export function OfficeHeader({ user }: { user: UserProfile }) {
 // ─── Page tabs ──────────────────────────────────────────────────────────
 
 const tabClass = (on: boolean) =>
-  "flex h-9 shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors -mb-px " +
+  "flex h-9 shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors -mb-px max-md:h-11 max-md:text-[15px] " +
   (on ? "border-text font-semibold text-text" : "border-transparent text-text-2 hover:text-text");
+
+/** A row of links that keeps the open one in view when it is wider than the screen. */
+function TabRow({ label, className, current, children }: { label: string; className: string; current?: string; children: React.ReactNode }) {
+  const row = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const on = row.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (row.current && on) row.current.scrollLeft = on.offsetLeft - (row.current.clientWidth - on.offsetWidth) / 2;
+  }, [current]);
+  return <nav ref={row} aria-label={label} className={"scrollbar-none relative flex overflow-x-auto px-4 md:px-8 " + className}>{children}</nav>;
+}
 
 export function PageTabs({ user }: { user: UserProfile }) {
   const pathname = usePathname() ?? "";
-  if (isHome(pathname)) return null;
-  const placement = locate(pathname, user);
-  if (!placement) return null;
+  const placement = isHome(pathname) ? undefined : locate(pathname, user);
+  // Settings is one searchable page: its pages carry a way back, not tabs.
+  if (!placement || placement.section.placement === "footer") return null;
   const { section, page, href, pages } = placement;
-  // Team (HR) keeps its own module tabs (components/hr/module-tabs.tsx).
-  const isHr = section.label === "Team";
-  const footer = section.placement === "footer";
-  const tabs = !isHr && page && page.tabs.length > 1 ? page.tabs : [];
-  // On a phone the rail is hidden, so the section's pages scroll above the
-  // tabs. Settings (behind the gear) shows its groups this way on every size.
-  const showPages = pages.length > 1 && !isHr;
-
-  if (!showPages && tabs.length === 0) return null;
+  const tabs = page && page.tabs.length > 1 ? page.tabs : [];
+  if (pages.length < 2 && tabs.length === 0) return null;
   return (
-    <div className="print:hidden">
-      {showPages && (
-        <nav aria-label={`${section.label} pages`} className={"scrollbar-none flex overflow-x-auto border-b border-line px-4 md:px-8 " + (footer ? "" : "md:hidden")}>
-          {pages.map((p) => (
-            <Link key={p.label} href={p.href} aria-current={p === page ? "page" : undefined} className={tabClass(p === page)}>
-              {p.label}
-            </Link>
-          ))}
-        </nav>
+    <>
+      {/* Phone: the workspace's pages, sticky under the bar (the rail is hidden there) */}
+      {pages.length > 1 && (
+        <div className="sticky top-14 z-10 border-b border-line bg-bg md:hidden print:hidden">
+          <TabRow label={`${section.label} pages`} className="-mb-px px-1" current={page?.label}>
+            {pages.map((p) => (
+              <Link key={p.label} href={p.href} replace onClick={() => { if (p !== page) swap(); }} aria-current={p === page ? "page" : undefined} className={tabClass(p === page)}>
+                {p.label}
+              </Link>
+            ))}
+          </TabRow>
+        </div>
       )}
       {tabs.length > 0 && (
-        <nav aria-label={`${page?.label} views`} className="scrollbar-none flex overflow-x-auto border-b border-line px-4 md:px-8">
-          {tabs.map((t) => (
-            <Link key={t.href} href={t.href} aria-current={t.href === href ? "page" : undefined} className={tabClass(t.href === href)}>
-              {t.label}
-            </Link>
-          ))}
-        </nav>
+        <TabRow label={`${page?.label} views`} current={href} className="border-line max-md:gap-2 max-md:pt-3 md:border-b print:hidden">
+          {tabs.map((t) => {
+            const on = t.href === href;
+            return (
+              <Link
+                key={t.href}
+                href={t.href}
+                replace
+                onClick={() => { if (!on) swap(); }}
+                aria-current={on ? "page" : undefined}
+                className={
+                  "shrink-0 whitespace-nowrap transition-colors max-md:flex max-md:h-10 max-md:items-center max-md:rounded-full max-md:border max-md:px-3.5 max-md:text-[14px] " +
+                  "md:-mb-px md:flex md:h-9 md:items-center md:border-b-2 md:px-3 md:text-[13px] " +
+                  (on ? "font-semibold text-text max-md:border-text max-md:bg-raised md:border-text" : "text-text-2 hover:text-text max-md:border-line-2 md:border-transparent")
+                }
+              >
+                {t.label}
+              </Link>
+            );
+          })}
+        </TabRow>
       )}
-    </div>
+    </>
   );
 }
 
 // ─── Phone tab bar ──────────────────────────────────────────────────────
 
+const TAB_ICON: Record<Exclude<PhoneTabId, "you">, typeof Inbox> = { today: LayoutDashboard, chats: MessageCircle, workspaces: LayoutGrid };
+
 export function PhoneTabBar({ user }: { user: UserProfile }) {
   const pathname = usePathname() ?? "";
-  const { setOpenMobile, openMobile } = useSidebar();
-  const sectionHref = (label: string) => {
-    const s = NAV_SECTIONS.find((x) => x.label === label);
-    return s ? { s, href: getVisibleItems(s, user)[0]?.href } : undefined;
-  };
-  const sales = sectionHref("Sales");
-  const { data: inbox } = useInbox();
-  const inboxCount = inbox?.counts?.total ?? 0;
-  const item = (on: boolean) =>
-    "flex flex-1 flex-col items-center gap-[3px] pt-2 text-[11px] " + (on ? "font-semibold text-text" : "text-text-2");
+  const { isMobile } = useSidebar();
+  // Only a phone reads the chats for the count, and only where the bar shows.
+  return isMobile && isTabPage(pathname) ? <PhoneTabs user={user} pathname={pathname} /> : null;
+}
 
+function PhoneTabs({ user, pathname }: { user: UserProfile; pathname: string }) {
+  const { unread } = useChats(user);
+  const tabs = PHONE_TABS.filter((t) => t.id !== "today" || canAccess(user, DASHBOARD_HOME_MODULE));
   return (
     <nav
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-tab pb-[max(env(safe-area-inset-bottom),12px)] md:hidden print:hidden"
     >
-      <Link href="/dashboard" className={item(isHome(pathname))} aria-current={isHome(pathname) ? "page" : undefined}>
-        <LayoutDashboard className="size-6" strokeWidth={isHome(pathname) ? 2 : 1.8} />Today
-      </Link>
-      <Link href="/inbox" className={item(isInbox(pathname)) + " relative"} aria-current={isInbox(pathname) ? "page" : undefined}>
-        <Inbox className="size-6" strokeWidth={isInbox(pathname) ? 2 : 1.8} />Inbox
-        {inboxCount > 0 && (
-          <span className="absolute top-1 left-[calc(50%+7px)] min-w-[17px] rounded-full bg-danger px-1 text-center font-mono text-[10px] font-semibold leading-[17px] text-on-brand">
-            {inboxCount > 99 ? "99+" : inboxCount}
-          </span>
-        )}
-      </Link>
-      {sales?.href && (
-        <Link href={sales.href} className={item(pathMatchesSection(pathname, sales.s))}>
-          <BarChart3 className="size-6" strokeWidth={1.8} />Sales
-        </Link>
-      )}
-      <button type="button" onClick={() => setOpenMobile(!openMobile)} className={item(openMobile)} aria-expanded={openMobile}>
-        <MenuIcon className="size-6" strokeWidth={1.8} />More
-      </button>
+      {tabs.map((t) => {
+        const on = pathname === t.href;
+        const Icon = t.id === "you" ? null : TAB_ICON[t.id];
+        return (
+          <Link
+            key={t.id}
+            href={t.href}
+            replace
+            onClick={() => { if (!on) swap(); }}
+            aria-current={on ? "page" : undefined}
+            className={"relative flex min-h-[52px] flex-1 flex-col items-center gap-[3px] pt-2 text-[11px] " + (on ? "font-semibold text-brand-text" : "text-text-2")}
+          >
+            {Icon ? (
+              <Icon className="size-6" strokeWidth={on ? 2.1 : 1.8} aria-hidden />
+            ) : (
+              <span aria-hidden className={"flex size-6 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-on-brand" + (on ? " ring-2 ring-brand ring-offset-1 ring-offset-tab" : "")}>
+                {initials(user.name)}
+              </span>
+            )}
+            {t.label}
+            {t.id === "chats" && unread > 0 && (
+              <span className="absolute left-[calc(50%+7px)] top-1 min-w-[17px] rounded-full bg-danger px-1 text-center font-mono text-[10px] font-semibold leading-[17px] text-on-brand">
+                {unread > 99 ? "99+" : unread}<span className="sr-only"> chats with something new</span>
+              </span>
+            )}
+          </Link>
+        );
+      })}
     </nav>
   );
 }

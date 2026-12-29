@@ -22,6 +22,7 @@ export type InboxItem = {
   at?: string;           // ISO time it arrived or is due
   href: string;          // page where it is decided today
   hrefLabel: string;     // "Open leave requests"
+  agent?: string;        // the agent (role key) that prepared it, when one did
 };
 
 export type InboxResponse = {

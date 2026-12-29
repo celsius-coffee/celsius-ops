@@ -109,7 +109,7 @@ export default function TiersPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">
             <Crown className="w-6 h-6" />
-            Member Tiers
+            Tiers
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Members are placed into the highest earned tier they qualify for

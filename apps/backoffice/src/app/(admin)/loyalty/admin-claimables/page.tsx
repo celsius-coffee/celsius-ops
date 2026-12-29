@@ -83,7 +83,7 @@ export default function AdminClaimablesPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">
             <Gift className="w-6 h-6" />
-            Admin Claimables
+            Admin claimables
           </h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
             One-tap claim offers pushed from the team — welcome drinks, comeback promos, segmented

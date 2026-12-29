@@ -17,3 +17,13 @@ export function formatInboxTime(iso: string, now: Date = new Date()): string {
   }
   return d.toLocaleDateString("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
 }
+
+// A messenger's time: today "2:31 PM", then "Yesterday", then "9 Nov".
+export function formatChatTime(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const day = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: TZ });
+  if (day(d) === day(now)) return formatInboxTime(iso, now);
+  if (day(d) === day(new Date(now.getTime() - 86_400_000))) return "Yesterday";
+  return d.toLocaleDateString("en-GB", { timeZone: TZ, day: "numeric", month: "short" });
+}

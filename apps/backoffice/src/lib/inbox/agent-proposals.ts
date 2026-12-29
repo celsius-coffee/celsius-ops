@@ -26,8 +26,9 @@ export function proposalToInboxItem(p: StoredProposal, outletName: (id: string |
     why: [p.summary, ...p.facts.slice(0, p.factsShown ?? 4)].filter(Boolean),
     amountRM: p.amountRm,
     at: p.since ?? undefined,
-    href: "/agents",
-    hrefLabel: "Open agents",
+    href: `/agents/${p.agent}`,
+    hrefLabel: `Open ${role}`,
+    agent: p.agent,
   };
 }
 

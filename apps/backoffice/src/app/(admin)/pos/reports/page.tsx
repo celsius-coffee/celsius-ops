@@ -232,7 +232,7 @@ export default function SalesReportsPage() {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Sales reports</h1>
+          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Reports</h1>
           <p className="mt-0.5 text-sm text-text-2">
             What sold, through which channel and payment, for any outlet and dates.
             {data?.generatedAt && <span className="text-text-3"> Data as of {new Date(data.generatedAt).toLocaleString("en-US", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kuala_Lumpur" })}.</span>}

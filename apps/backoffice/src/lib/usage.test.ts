@@ -14,13 +14,14 @@ describe("which page a path counts as", () => {
     expect(pageOf("/pos/z-report/12345")).toBe("/pos/z-report/:id");
   });
   it("names a page by where it sits in the menu", () => {
-    expect(pageLabel("/inventory/reconciliation")).toEqual({ label: "Invoice match", where: "Orders › Invoices" });
+    expect(pageLabel("/inventory/reconciliation")).toEqual({ label: "Bill match", where: "Orders › Bills" });
     expect(pageLabel("/dashboard").label).toBe("Today");
     expect(pageLabel("/nowhere").where).toBe("Off the menu");
   });
   it("hidden views are not counted as menu pages nobody opened", () => {
     expect(menuViews()).toContain("/hr/roster");
-    expect(menuViews()).not.toContain("/loyalty/points-log");
+    expect(menuViews()).not.toContain("/hr/analytics");
+    expect(menuViews()).not.toContain("/chats"); // the phone's tab, never "nobody opened" on a computer
   });
 });
 

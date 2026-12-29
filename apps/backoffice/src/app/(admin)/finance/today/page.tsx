@@ -67,7 +67,7 @@ export default function MoneyTodayPage() {
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-text-3">
             {data ? `${dayWords(data.today)} · updated ${timeWords(loadedAt)}` : "Loading…"}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Today</h1>
+          <h1 className="mt-1 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">To decide</h1>
           <p className="mt-1 text-sm text-text-2">Money decisions waiting on you: payroll to approve, bills to pay, bank lines to check.</p>
         </div>
         <button type="button" onClick={refresh} className={SECONDARY}>
