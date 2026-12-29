@@ -107,11 +107,12 @@ export async function loadSyncAge(db: Db, now: Date): Promise<number | null> {
 /** Each campaign's week from `start` (YYYY-MM-DD, 7 days) against the 7 days before. */
 export async function loadAdsWeek(db: Db, start: string): Promise<CampaignWeek[]> {
   const rows = await db.$queryRaw<{ name: string; this_week: boolean; cost: number; clicks: number; conv: number }[]>`
-    select c.name, m.date >= ${start}::date as this_week,
+    with w as (select ${start}::date as d)
+    select c.name, (m.date >= w.d) as this_week,
            sum(m.cost_micros / 1000000.0)::float as cost, sum(m.clicks)::int as clicks, sum(m.conversions)::float as conv
-    from ads_campaign c join ads_metric_daily m on m.campaign_id = c.id
-    where m.date >= (${start}::date - 7) and m.date < (${start}::date + 7)
-    group by c.name, m.date >= ${start}::date`;
+    from w, ads_campaign c join ads_metric_daily m on m.campaign_id = c.id
+    where m.date >= w.d - 7 and m.date < w.d + 7
+    group by c.name, (m.date >= w.d)`;
   const by = new Map<string, CampaignWeek>();
   for (const r of rows) {
     const c = by.get(r.name) ?? by.set(r.name, { campaign: r.name, costRm: 0, clicks: 0, conversions: 0, prevCostRm: 0, prevConversions: 0 }).get(r.name)!;
