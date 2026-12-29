@@ -20,6 +20,11 @@ describe("shifts today, by outlet", () => {
   it("a shift past its end with no clock-in is absent", () => {
     expect(run([row("x", "08:00", "11:00")], [])[0].people[0].state).toBe("absent");
   });
+  it("a finished day has nobody still working, even if they forgot to clock out", () => {
+    const nextNoon = new Date(new Date(t("12:00")).getTime() + 86_400_000);
+    const out = shiftsToday({ day, now: nextNoon, outlets: [{ id: "a", name: "A" }], roster: [row("x", "07:30", "15:30"), row("y", "15:30", "23:30")], clocks: [clock("x", "07:30")], leave: new Set(), names: new Map(), positions: new Map(), photos: new Map() });
+    expect(out[0].people.map((p) => p.state)).toEqual(["done", "absent"]);
+  });
   it("rest days and leave are named apart, and someone helping out shows where they clocked in", () => {
     const out = run([row("rest", "00:00", "00:00"), row("away", "08:00", "16:00")], [clock("help", "09:00", null, "b")], "12:00", ["away"]);
     expect(out[0].people).toEqual([]);

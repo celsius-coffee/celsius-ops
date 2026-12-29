@@ -490,7 +490,7 @@ export function ProductForm({ product, categories }: Props) {
                 <option value="Pastry">Pastry</option>
               </select>
               <p className="text-[11px] text-muted-foreground mt-1">
-                Items routed to the same station print together on one docket. Match the printer name in BackOffice → Settings → Printers.
+                Items routed to the same station print together on one docket. Match the printer name in Office → Settings → Printers.
               </p>
             </Field>
           )}

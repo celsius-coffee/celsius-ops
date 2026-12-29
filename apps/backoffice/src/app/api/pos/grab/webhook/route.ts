@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     if (result.action === "no_outlet") {
       console.error(`[grab:webhook] no outlet linked for merchantID=${payload.merchantID}`);
       return NextResponse.json(
-        { error: "No outlet linked. Set outlets.grab_merchant_id in BackOffice → Integrations → GrabFood." },
+        { error: "No outlet linked. Set outlets.grab_merchant_id in Office → Integrations → GrabFood." },
         { status: 400 },
       );
     }

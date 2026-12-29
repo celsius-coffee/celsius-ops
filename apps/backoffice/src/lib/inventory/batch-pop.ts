@@ -55,7 +55,7 @@ export function batchSummary(outcome: BatchOutcome<BatchPayment>, missingPages: 
   const total = outcome.handled.length + outcome.failed.length + outcome.notReached.length;
   const lines = [`📄 Batch finished: ${outcome.handled.length} of ${total} payments checked. Results are above.`];
   if (outcome.failed.length > 0) {
-    lines.push("", "⚠️ <b>Stopped on an error</b> — check the invoice in the backoffice first, it may be half done:", ...outcome.failed.map(describe));
+    lines.push("", "⚠️ <b>Stopped on an error</b> — check the invoice in Office first, it may be half done:", ...outcome.failed.map(describe));
   }
   if (outcome.notReached.length > 0) {
     lines.push("", "⚠️ <b>Ran out of time</b> — send these pages again as a separate PDF:", ...outcome.notReached.map(describe));

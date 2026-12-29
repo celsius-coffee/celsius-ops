@@ -81,7 +81,7 @@ export async function runReviewPenaltyEomReminder(now = new Date()): Promise<Rev
     const outlet = nameById.get(r.outlet_id) || "Unknown outlet";
     return `${outlet} · ${r.rating}-star "${snippet(r.review_text)}" (${fmtDate(r.review_date)}) — RM${Number(r.penalty_amount)}`;
   });
-  if (rows.length > MAX_LINES) lines.push(`...and ${rows.length - MAX_LINES} more in BackOffice`);
+  if (rows.length > MAX_LINES) lines.push(`...and ${rows.length - MAX_LINES} more in Office`);
 
   const n = rows.length;
   const headline = `${n} review penalt${n > 1 ? "ies" : "y"} for ${monthName} still need a decision before this month's salary. Attribute each to the staff on shift or dismiss it in BackOffice (HR, Review penalties).`;

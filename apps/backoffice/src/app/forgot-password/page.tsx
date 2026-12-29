@@ -41,7 +41,7 @@ export default function ForgotPasswordPage() {
 
         {sent ? (
           <div className="rounded-lg bg-white/5 px-4 py-6 text-center text-sm text-white/80">
-            <p>If <span className="text-white">{identifier}</span> matches a backoffice account with an email on file, a reset link is on its way.</p>
+            <p>If <span className="text-white">{identifier}</span> matches an Office account with an email on file, a reset link is on its way.</p>
             <p className="mt-3 text-xs text-white/40">The link expires in 60 minutes. Check spam if you don&apos;t see it.</p>
           </div>
         ) : (

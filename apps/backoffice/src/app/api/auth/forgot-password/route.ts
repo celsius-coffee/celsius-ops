@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
     const { html, text } = passwordResetEmail({ name: user.name, resetUrl });
     await sendEmail({
       to: user.email,
-      subject: "Reset your Celsius Ops password",
+      subject: "Reset your Celsius Office password",
       html,
       text,
     });

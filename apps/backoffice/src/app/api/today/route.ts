@@ -4,20 +4,23 @@ import { getSession } from "@/lib/auth";
 import { hasModuleAccess } from "@/lib/hr/scope";
 import { prisma } from "@/lib/prisma";
 import { salesCells } from "@/lib/sales/cells";
-import { CHANNELS, dayLine, heading, shortOutlet, sum, todayRef, type SalesCell, type Sum, type TodayCompare } from "@/lib/sales/math";
+import { CHANNELS, dayLine, heading, pickDay, shortOutlet, sum, todayRef, type SalesCell, type Sum, type TodayCompare, type TodayDay } from "@/lib/sales/math";
 import { clockNow, outletScope } from "@/lib/sales/scope";
 import { loadShifts } from "@/lib/today/load-shifts";
 import type { ShiftOutlet } from "@/lib/today/shifts";
 
 export const dynamic = "force-dynamic";
 
-// GET /api/today?outletId=&compare=week|yesterday|average
+// GET /api/today?outletId=&day=today|yesterday&compare=week|yesterday|average
+// Today is read against the same time of day; yesterday, whole day against whole day.
 // Everything on Today in one read. The page asks every two minutes; the sales
 // come added up by the database (about 150 rows a day compared), so a visit
 // never downloads the orders themselves.
 
 export type TodayData = {
-  at: string; today: string;
+  at: string;
+  /** which day is shown, and its date */
+  day: TodayDay; date: string;
   scope: { all: boolean; outletId: string | null; outlets: { id: string; name: string }[] };
   ref: { label: string; short: string };
   now: Sum; before: Sum;
@@ -38,20 +41,24 @@ export async function GET(request: NextRequest) {
   const asked = q.get("compare");
   const compare: TodayCompare = asked === "yesterday" || asked === "average" ? asked : "week";
   const at = new Date();
-  const { today, hour, clock } = clockNow(at);
+  const live = clockNow(at);
+  const day = pickDay(q.get("day"), live.hour);
+  const past = day === "yesterday";
+  const date = past ? addDaysMYT(live.today, -1) : live.today;
+  const hour = past ? 24 : live.hour, clock = past ? "24:00:00" : live.clock;
   try {
     const { allowed, picked } = await outletScope(user, q.get("outletId"));
     if (!picked.length) return NextResponse.json({ error: "No outlet to show" }, { status: 404 });
-    const ref = todayRef(compare, today);
+    const ref = todayRef(compare, date, past);
     const ids = picked.map((o) => o.id);
     const rosterOk = await hasModuleAccess(user, "hr:schedules");
 
     const [cells, refs, reviews, joined, shifts] = await Promise.all([
-      salesCells(picked, today, today, { clock }),
+      salesCells(picked, date, date, { clock }),
       Promise.all(ref.days.map((d) => salesCells(picked, d, d, { clock }))),
       loadReviews(ids),
-      loadJoined(today, ref.days, clock),
-      rosterOk ? loadShifts(picked, today, at).catch((e) => { console.error("[today] shifts", e); return null; }) : null,
+      loadJoined(date, ref.days, clock),
+      rosterOk ? loadShifts(picked, date, at).catch((e) => { console.error("[today] shifts", e); return null; }) : null,
     ]);
     // A reference day with no sales (closed, or not open yet) is left out of the average.
     const traded = refs.filter((r) => r.length > 0);
@@ -61,12 +68,12 @@ export async function GET(request: NextRequest) {
     const by = (cs: SalesCell[], f: (c: SalesCell) => boolean, over = 1) => sum(cs.filter(f), over);
 
     const body: TodayData = {
-      at: at.toISOString(), today,
+      at: at.toISOString(), day, date,
       scope: { all: picked.length > 1, outletId: picked.length === 1 ? picked[0].id : null, outlets: allowed.map((o) => ({ id: o.id, name: shortOutlet(o.name) })) },
       ref: { label: ref.label, short: ref.short },
       now: sum(cells), before: sum(early, n),
       line: dayLine(cells, full, n, hour),
-      heading: heading(sum(cells).sales, sum(early).sales, sum(full).sales),
+      heading: past ? null : heading(sum(cells).sales, sum(early).sales, sum(full).sales),
       channels: CHANNELS.map((c) => ({
         ...c, now: by(cells, (x) => x.channel === c.key), before: by(early, (x) => x.channel === c.key, n),
         byOutlet: picked.map((o) => by(cells, (x) => x.channel === c.key && x.outletId === o.id).orders),
@@ -102,7 +109,7 @@ async function loadReviews(outletIds: string[]): Promise<TodayData["reviews"]> {
   }
 }
 
-/** Members who joined today, against the reference by the same time. Members join Celsius, not one outlet. */
+/** Members who joined that day, against the reference by the same time. Members join Celsius, not one outlet. */
 async function loadJoined(today: string, refDays: string[], clock: string): Promise<TodayData["joined"]> {
   try {
     const count = (day: string, until: Date) =>

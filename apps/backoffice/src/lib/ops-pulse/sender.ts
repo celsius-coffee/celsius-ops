@@ -63,7 +63,7 @@ function paramList(items: string[], max = 600): string {
   if (items.length === 0) return "";
   const bulleted = items.map((i) => `• ${i}`).join("\n");
   if (bulleted.length <= max) return bulleted;
-  return bulleted.slice(0, max - 1).replace(/\s+\S*$/, "") + "\n• (more in BackOffice)";
+  return bulleted.slice(0, max - 1).replace(/\s+\S*$/, "") + "\n• (more in Office)";
 }
 
 export function managerDigestVar(lines: string[]): string {

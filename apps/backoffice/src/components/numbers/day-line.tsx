@@ -4,7 +4,7 @@ import { useState } from "react";
 import { hour12, rm0 } from "@/components/numbers/kit";
 
 /** Sales added up through the day: today (solid), where it is heading (dotted), the reference day (grey). */
-export function DayLine({ from, now, before, heading, refLabel }: { from: number; now: number[]; before: number[]; heading: number | null; refLabel: string }) {
+export function DayLine({ from, now, before, heading, refLabel, day = "today" }: { day?: "today" | "yesterday"; from: number; now: number[]; before: number[]; heading: number | null; refLabel: string }) {
   const [at, setAt] = useState<number | null>(null);
   const n = before.length;
   const soFar = now[now.length - 1] ?? 0;
@@ -22,7 +22,7 @@ export function DayLine({ from, now, before, heading, refLabel }: { from: number
         <div className="relative w-9 shrink-0 text-right text-[11px] tabular-nums text-text-3" aria-hidden>
           {Array.from({ length: top / step + 1 }, (_, i) => i * step).map((v) => <span key={v} className="absolute right-0 -translate-y-1/2" style={{ top: `${y(v)}%` }}>{v >= 1000 ? `${v / 1000}k` : v}</span>)}
         </div>
-        <div className="relative h-52 min-w-0 flex-1" role="img" aria-label={`Sales today ${rm0(soFar)}${heading ? `, heading for ${rm0(heading)}` : ""}. ${refLabel}, whole day: ${rm0(before[n - 1])}`} onMouseLeave={() => setAt(null)}>
+        <div className="relative h-52 min-w-0 flex-1" role="img" aria-label={`Sales ${day} ${rm0(soFar)}${heading ? `, heading for ${rm0(heading)}` : ""}. ${refLabel}, whole day: ${rm0(before[n - 1])}`} onMouseLeave={() => setAt(null)}>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" aria-hidden>
             {Array.from({ length: top / step + 1 }, (_, i) => i * step).map((v) => <line key={v} x1="0" x2="100" y1={y(v)} y2={y(v)} stroke="var(--grid)" vectorEffect="non-scaling-stroke" />)}
             <polyline points={path(before)} fill="none" stroke="var(--other)" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
@@ -41,7 +41,7 @@ export function DayLine({ from, now, before, heading, refLabel }: { from: number
       </div>
       {shown >= 0 && (
         <p className="mt-1 text-[13px] tabular-nums text-text-2">
-          By the end of the {hour12(from + shown)} hour: {shown <= last && <>today <b className="font-semibold text-text">{rm0(now[shown])}</b>, </>}{refLabel.toLowerCase().startsWith("last") ? refLabel.replace("Last", "last") : refLabel.toLowerCase()} <b className="font-semibold text-text">{rm0(before[shown])}</b>
+          By the end of the {hour12(from + shown)} hour: {shown <= last && <>{day} <b className="font-semibold text-text">{rm0(now[shown])}</b>, </>}{refLabel.replace(/^(Last|Average|Yesterday)/, (x) => x.toLowerCase())} <b className="font-semibold text-text">{rm0(before[shown])}</b>
         </p>
       )}
     </div>

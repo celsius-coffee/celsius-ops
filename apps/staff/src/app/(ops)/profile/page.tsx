@@ -175,7 +175,7 @@ export default function ProfilePage() {
               className="flex min-h-[52px] w-full items-center gap-3 border-t border-line px-4 py-2.5 text-left active:bg-sunken"
             >
               <Shield className="h-5 w-5 shrink-0 text-text-3" />
-              <span className="flex-1 font-medium text-text">Open the back office</span>
+              <span className="flex-1 font-medium text-text">Open Office</span>
               <ChevronRight className="h-5 w-5 shrink-0 text-text-3" />
             </a>
           )}

@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
 
   // Staff role cannot access backoffice
   if (matchedUser.role === "STAFF") {
-    return NextResponse.json({ error: "Unauthorized — no backoffice access" }, { status: 403 });
+    return NextResponse.json({ error: "Unauthorized — no Office access" }, { status: 403 });
   }
 
   await createSession({

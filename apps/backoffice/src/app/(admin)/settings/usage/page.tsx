@@ -2,7 +2,7 @@
 
 // Settings › Office Usage (declutter, 17 Nov 2026; ported from Gosamē Office):
 // which pages people open, how many people open each, and on which device.
-// Views are counted inside the back office only (components/usage-tracker.tsx →
+// Views are counted inside Office only (components/usage-tracker.tsx →
 // /api/usage → ActivityLog). After 30 days, menu pages nobody opened are the
 // candidates to remove (docs/design/backoffice-structure.md §2c).
 
@@ -51,7 +51,7 @@ export default function OfficeUsagePage() {
         </p>
         <h1 className="mt-1 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Office usage</h1>
         <p className="mt-1.5 max-w-[640px] text-sm text-text-2">
-          Which pages people open, how many people open each, and on which device. Counted inside the back office only; nothing is sent anywhere else.
+          Which pages people open, how many people open each, and on which device. Counted inside Office only; nothing is sent anywhere else.
         </p>
       </div>
       <button type="button" onClick={() => mutate()} className="inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line-2 px-3 text-[13px] font-medium text-text hover:bg-sunken">
@@ -92,13 +92,13 @@ export default function OfficeUsagePage() {
       {t.views === 0 ? (
         <div className="rounded-card border border-line bg-surface px-5 py-8 text-center">
           <p className="text-[15px] font-semibold text-text">No page views yet</p>
-          <p className="mt-1 text-sm text-text-2">Views land here as people open back-office pages, from the day this page went live. Check back tomorrow.</p>
+          <p className="mt-1 text-sm text-text-2">Views land here as people open Office pages, from the day this page went live. Check back tomorrow.</p>
         </div>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Page views" value={n(t.views)} change={delta(t.views, data.previous.views)} note={<>{n(Math.round(t.views / data.days))} a day; the 30 days before: {n(data.previous.views)}</>} />
-            <Kpi label="People" value={n(t.people)} change={delta(t.people, data.previous.people)} note={<>opened the back office; the 30 days before: {n(data.previous.people)}</>} />
+            <Kpi label="People" value={n(t.people)} change={delta(t.people, data.previous.people)} note={<>opened Office; the 30 days before: {n(data.previous.people)}</>} />
             <Kpi label="On a phone" value={`${pct(t.phoneViews, t.views)}%`} note={<>{n(t.phoneViews)} on a phone, {n(t.desktopViews)} on a computer</>} />
             <Kpi label="Pages nobody opened" value={n(data.unopened.length)} note={<>of {n(menuCount)} pages in the menu</>} />
           </div>

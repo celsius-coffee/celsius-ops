@@ -34,14 +34,15 @@ const plural = (n: number, word: string) => (n ? `${n} ${word}` : "");
 const list = (xs: (string | false)[]) => xs.filter(Boolean).join(" · ");
 
 /** Shifts today, grouped by outlet (owner, 30 Dec 2026: "shifts today by outlet"). */
-export function Shifts({ outlets }: { outlets: ShiftOutlet[] }) {
+export function Shifts({ outlets, day = "today" }: { outlets: ShiftOutlet[]; day?: "today" | "yesterday" }) {
   const [crew, setCrew] = useState<string>("all");
   const [open, setOpen] = useState<string | null>(null);
   const all = outlets.flatMap((o) => o.people);
+  const past = day === "yesterday";
   const n = (ps: ShiftPerson[], ...s: ShiftState[]) => ps.filter((p) => s.includes(p.state)).length;
   const crews = CREWS.filter((c) => all.some((p) => p.crew === c));
   return (
-    <Panel title="Shifts today" sub={list([`${all.length} staff`, plural(n(all, "working", "late"), "working"), plural(n(all, "missing"), "not in yet"), plural(n(all, "absent"), "did not come"), plural(n(all, "done"), "finished"), plural(n(all, "later"), "later")])}
+    <Panel title={`Shifts ${day}`} sub={list([`${all.length} staff`, plural(n(all, "working", "late"), "working"), plural(n(all, "missing"), "not in yet"), plural(n(all, "absent"), "did not come"), plural(n(all, "done"), "finished"), plural(n(all, "later"), "later")])}
       foot={<MoreLink href="/hr/roster">Open roster</MoreLink>}>
       {crews.length > 1 && <Chips label="Team" value={crew} onPick={setCrew} options={[{ key: "all", label: `All ${all.length}` }, ...crews.map((c) => ({ key: c as string, label: `${c} ${all.filter((p) => p.crew === c).length}` }))]} />}
       <div className="mt-3 flex flex-col divide-y divide-line">
@@ -50,8 +51,8 @@ export function Shifts({ outlets }: { outlets: ShiftOutlet[] }) {
           const who = shown.find((p) => p.userId === open);
           return (
             <div key={o.outletId} className="py-3 first:pt-0 last:pb-0">
-              <p className="text-[13px]"><b className="font-semibold text-text">{shortOutlet(o.name)}</b> <span className="text-text-3">{list([`${n(shown, "working", "late")} working`, plural(n(shown, "missing"), "not in yet"), plural(n(shown, "done"), "finished"), plural(n(shown, "later"), "later")])}</span></p>
-              {shown.length > 0 ? <div className="-mx-1 mt-1 flex flex-wrap">{shown.map((p) => <Face key={p.userId} p={p} on={p.userId === open} pick={() => setOpen(open === p.userId ? null : p.userId)} />)}</div> : <p className="mt-1 text-[13px] text-text-3">Nobody in this team here today.</p>}
+              <p className="text-[13px]"><b className="font-semibold text-text">{shortOutlet(o.name)}</b> <span className="text-text-3">{list([past ? "" : `${n(shown, "working", "late")} working`, past && plural(n(shown, "absent"), "did not come"), plural(n(shown, "missing"), "not in yet"), plural(n(shown, "done"), "finished"), plural(n(shown, "later"), "later")])}</span></p>
+              {shown.length > 0 ? <div className="-mx-1 mt-1 flex flex-wrap">{shown.map((p) => <Face key={p.userId} p={p} on={p.userId === open} pick={() => setOpen(open === p.userId ? null : p.userId)} />)}</div> : <p className="mt-1 text-[13px] text-text-3">Nobody in this team here {day}.</p>}
               {who && (
                 <p className="mt-1 rounded-ctl bg-sunken px-3 py-2 text-[13px] text-text-2">
                   <b className="font-semibold text-text">{who.name}</b>{who.crew !== "Other" ? `, ${who.crew.toLowerCase()}` : ""}. {who.start ? `Shift ${at(who.start)}${who.end ? ` to ${at(who.end)}` : ""}.` : "No shift on the roster."}{" "}

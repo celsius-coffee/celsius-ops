@@ -50,9 +50,18 @@ export const rangeText = (from: string, to: string) =>
 export type TodayCompare = "week" | "yesterday" | "average";
 export type Ref = { days: string[]; label: string; short: string };
 
-/** The day (or days) today is read against. */
-export function todayRef(compare: TodayCompare, today: string): Ref {
+export type TodayDay = "today" | "yesterday";
+/** The day Today shows. Before opening there is nothing to see yet, so it opens on yesterday unless today is asked for. */
+export const pickDay = (asked: string | null, hour: number): TodayDay =>
+  asked === "today" || asked === "yesterday" ? asked : hour < OPEN_HOUR ? "yesterday" : "today";
+
+/** The day (or days) the shown day is read against. A finished day names its reference by date: "last Tuesday" could mean yesterday. */
+export function todayRef(compare: TodayCompare, today: string, finished = false): Ref {
   const dow = DAYS[dowMYT(today)];
+  if (finished && compare !== "average") {
+    const d = addDaysMYT(today, compare === "yesterday" ? -1 : -7);
+    return { days: [d], label: `${DAYS[dowMYT(d)]}, ${dayMonth(d)}`, short: dayMonth(d) };
+  }
   if (compare === "yesterday") return { days: [addDaysMYT(today, -1)], label: "Yesterday", short: "Yesterday" };
   if (compare === "average") return { days: [7, 14, 21, 28].map((n) => addDaysMYT(today, -n)), label: `Average ${dow}`, short: `Avg ${dow.slice(0, 3)}` };
   return { days: [addDaysMYT(today, -7)], label: `Last ${dow}`, short: `Last ${dow.slice(0, 3)}` };

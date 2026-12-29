@@ -41,6 +41,7 @@ export function shiftsToday({ day, now, outlets, roster, clocks, leave, names, p
   for (const c of [...clocks].sort((a, b) => a.clockIn.localeCompare(b.clockIn))) if (!clock.has(c.userId)) clock.set(c.userId, c);
   const shift = new Map<string, RosterRow>();
   for (const r of [...roster].sort((a, b) => a.start.localeCompare(b.start))) if (!isRest(r) && !shift.has(r.userId)) shift.set(r.userId, r);
+  const dayOver = now.getTime() > Date.parse(`${day}T00:00:00+08:00`) + 30 * 3_600_000; // 6 AM the next morning
   const name = (id: string) => names.get(id) ?? "Someone";
 
   const person = (userId: string): ShiftPerson => {
@@ -52,7 +53,8 @@ export function shiftsToday({ day, now, outlets, roster, clocks, leave, names, p
     const late = lateMinutes > GRACE_PERIOD_MINUTES;
     const grace = GRACE_PERIOD_MINUTES * 60_000;
     let state: ShiftState;
-    if (c?.clockOut) state = "done";
+    // A clock-out forgotten on a finished day does not mean they are still working.
+    if (c && (c.clockOut || dayOver)) state = "done";
     else if (c) state = late ? "late" : "working";
     else if (to && now > to) state = "absent";
     else if (from && now.getTime() > from.getTime() + grace) state = "missing";
