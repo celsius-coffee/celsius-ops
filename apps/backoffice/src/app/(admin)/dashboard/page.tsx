@@ -52,7 +52,7 @@ export default function TodayPage() {
               {d?.scope.outlets.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           )}
-          <select value={compare} onChange={(e) => setCompare(e.target.value as TodayCompare)} className={selectClass} aria-label="Compare with">
+          <select value={compare} onChange={(e) => setCompare(e.target.value as TodayCompare)} className={`${selectClass} max-md:min-w-full`} aria-label="Compare with">
             <option value="week">{past ? `Compare with ${short(7)}` : `Compare with last ${dow}`}</option>
             <option value="yesterday">{past ? `Compare with ${short(1)}` : "Compare with yesterday"}</option>
             <option value="average">Compare with average {dow}</option>
