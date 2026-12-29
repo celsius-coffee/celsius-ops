@@ -65,7 +65,7 @@ function StatusIcon({ ok }: { ok: boolean }) {
 
 export default function SmsTestPage() {
   const [phone, setPhone] = useState("");
-  const [message, setMessage] = useState("Test SMS from Celsius Coffee backoffice.");
+  const [message, setMessage] = useState("Test SMS from Celsius Coffee Office.");
   const [senderId, setSenderId] = useState("CelsiusCoffee");
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
   const [diagLoading, setDiagLoading] = useState(true);
@@ -243,7 +243,7 @@ export default function SmsTestPage() {
               <p className="font-medium">{providerLabel(diagnostics.provider)} isn&apos;t fully configured</p>
               <p className="mt-1">
                 {diagnostics.provider === "smsniaga"
-                  ? "Set SMSNIAGA_API_KEY in the backoffice + order Vercel env."
+                  ? "Set SMSNIAGA_API_KEY in the Office + order Vercel env."
                   : diagnostics.provider === "sms123"
                     ? "Set SMS123_API_KEY and SMS123_EMAIL in Vercel env."
                     : "Messages are logged to the server console only (no SMS sent)."}{" "}

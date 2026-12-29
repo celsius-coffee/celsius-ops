@@ -1377,7 +1377,7 @@ export default function EmployeeDetailPage() {
                 </div>
               </Field>
               <p className="text-[10px] text-text-3">
-                PIN is for staff login (phone). Password is for backoffice login (desktop).
+                PIN is for staff login (phone). Password is for Office login (desktop).
               </p>
             </div>
 

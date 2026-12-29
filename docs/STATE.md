@@ -11,8 +11,8 @@ current month.
 
 ## Verified facts
 
-- 2026-12-30 — **The new Office (branch `claude/new-office`, draft PR, NOT live).** Owner:
-  "ok build the new office"; they are asked once more before the team sees it. Menu, Today,
+- 2026-12-30 — **The new Office (PR #1353, LIVE 30 Dec, 1:47 AM MYT).** Owner:
+  "ok build the new office", then "Yes, go live". Its name on screen is **Office** (owner, 30 Dec: "change name from backoffice to office"); the web address, folder and env names stay `backoffice`. Menu, Today,
   Sales, Suppliers and the phone's four tabs: `docs/design/backoffice-structure.md` §2g.
   No schema change; no POS, staff app, phone app or table order file is touched. Sales
   totals from `lib/sales/cells.ts` matched `unified-sales.ts` on production for three

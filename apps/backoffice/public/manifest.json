@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Celsius Backoffice",
-  "short_name": "Backoffice",
+  "name": "Celsius Office",
+  "short_name": "Office",
   "description": "Management dashboard for Celsius Coffee",
   "start_url": "/",
   "scope": "/",

@@ -177,7 +177,7 @@ async function handleOwnerTelegramText(chatId: number, msgId: number, text: stri
   }
   const owner = await resolveOwner();
   if (!owner) {
-    await sendMessage(chatId, "No active OWNER user found in BackOffice.", msgId);
+    await sendMessage(chatId, "No active OWNER user found in Office.", msgId);
     return;
   }
   const user = await prisma.user.findUnique({
@@ -254,7 +254,7 @@ async function handleOwnerTelegramText(chatId: number, msgId: number, text: stri
     await sendMessage(chatId, `🐞 Logged as a system report (ref ${report.id.slice(0, 8)}).`, msgId);
     return;
   }
-  await sendMessage(chatId, "Couldn't work that one out — try rephrasing, or check BackOffice.", msgId);
+  await sendMessage(chatId, "Couldn't work that one out — try rephrasing, or check Office.", msgId);
 }
 
 // ─── Message Processing ─────────────────────────────────────
@@ -562,7 +562,7 @@ async function processCallback(cb: TelegramCallbackQuery) {
   const metaPath = `pop/meta/${token}.json`;
   const meta = await readJsonFromStorage<PopMeta>(metaPath);
   if (!meta) {
-    await answerCallbackQuery(cb.id, "This selection expired. Mark paid in the backoffice.", true);
+    await answerCallbackQuery(cb.id, "This selection expired. Mark paid in Office.", true);
     if (cb.message) {
       await editMessageText(
         cb.message.chat.id,

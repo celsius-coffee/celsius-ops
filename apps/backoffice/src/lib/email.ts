@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 
-const FROM = process.env.RESEND_FROM_EMAIL || "Celsius Ops <no-reply@celsiuscoffee.com>";
+const FROM = process.env.RESEND_FROM_EMAIL || "Celsius Office <no-reply@celsiuscoffee.com>";
 
 let _client: Resend | null = null;
 function getClient(): Resend | null {
@@ -36,9 +36,9 @@ export function passwordResetEmail({ name, resetUrl }: { name: string; resetUrl:
   const html = `<!doctype html>
 <html><body style="font-family:system-ui,sans-serif;background:#f6f6f6;padding:24px;color:#111">
   <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:12px;padding:32px">
-    <h2 style="margin:0 0 16px;font-size:18px">Reset your Celsius Ops password</h2>
+    <h2 style="margin:0 0 16px;font-size:18px">Reset your Celsius Office password</h2>
     <p>Hi ${safeName},</p>
-    <p>We received a request to reset your backoffice password. Click the button below to choose a new one. This link expires in 60 minutes.</p>
+    <p>We received a request to reset your Celsius Office password. Click the button below to choose a new one. This link expires in 60 minutes.</p>
     <p style="margin:24px 0">
       <a href="${resetUrl}" style="background:#c2410c;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block">Reset password</a>
     </p>
@@ -48,6 +48,6 @@ export function passwordResetEmail({ name, resetUrl }: { name: string; resetUrl:
     <p style="font-size:12px;color:#666;margin-top:24px">If you didn't request this, you can safely ignore this email — your password won't change.</p>
   </div>
 </body></html>`;
-  const text = `Reset your Celsius Ops password\n\nHi ${safeName},\n\nOpen this link within 60 minutes to choose a new password:\n${resetUrl}\n\nIf you didn't request this, ignore this email.`;
+  const text = `Reset your Celsius Office password\n\nHi ${safeName},\n\nOpen this link within 60 minutes to choose a new password:\n${resetUrl}\n\nIf you didn't request this, ignore this email.`;
   return { html, text };
 }

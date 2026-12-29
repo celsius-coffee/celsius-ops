@@ -240,12 +240,12 @@ export default function StaffPage() {
   // Module visibility now derives from these via each module's `apps` tag.
   const REAL_APPS = ["backoffice", "ops", "pos"] as const;
   const APP_META: Record<string, { label: string; desc: string }> = {
-    backoffice: { label: "Back Office", desc: "Admin console — finance, HR, procurement, marketing" },
+    backoffice: { label: "Office", desc: "Admin console — finance, HR, procurement, marketing" },
     ops: { label: "Staff App", desc: "Staff phone & web app — checklists, stock, receiving" },
     pos: { label: "POS", desc: "Point-of-sale till — also requires being on shift" },
   };
   // Short codes for the list table's "Apps" column (real apps only).
-  const appLabel: Record<string, string> = { backoffice: "BO", ops: "Staff", pos: "POS" };
+  const appLabel: Record<string, string> = { backoffice: "Office", ops: "Staff", pos: "POS" };
   const appColor: Record<string, string> = {
     backoffice: "bg-sunken text-text-2",
     ops: "bg-brand-soft text-brand-text",

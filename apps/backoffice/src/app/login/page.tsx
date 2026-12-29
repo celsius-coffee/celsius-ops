@@ -35,8 +35,7 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
           <img src="/images/celsius-logo-sm.jpg" alt="Celsius Coffee" width={56} height={56} className="mx-auto rounded-xl" />
-          <h1 className="mt-4 font-heading text-xl font-bold text-white">Celsius Ops</h1>
-          <p className="mt-1 text-sm text-white/50">Backoffice</p>
+          <h1 className="mt-4 font-heading text-xl font-bold text-white">Celsius Office</h1>
           <p className="mt-1 text-xs text-white/30">Sign in with your credentials</p>
         </div>
 

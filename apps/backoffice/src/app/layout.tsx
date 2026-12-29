@@ -24,13 +24,13 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Celsius Ops — Backoffice",
-  description: "Unified backoffice for Celsius Coffee",
+  title: "Celsius Office",
+  description: "The office app for Celsius Coffee",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Celsius Backoffice",
+    title: "Celsius Office",
   },
   icons: {
     icon: "/icon.png",
