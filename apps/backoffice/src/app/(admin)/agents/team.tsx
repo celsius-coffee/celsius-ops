@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronRight } from "lucide-react";
+import { AgentFace } from "./agent-face";
 import type { TeamAgent, TeamJob } from "@/app/api/agents/team/route";
 
 // The agents as a team (Gosamē's model, written for Celsius on 23 Dec 2026):
@@ -98,7 +99,7 @@ function AgentTile({ agent: a }: { agent: TeamAgent }) {
   return (
     <Link href={`/agents/${a.key}`} className={`group flex flex-col rounded-card border bg-surface px-4 py-3 hover:bg-sunken ${a.urgent ? "border-danger-text/50" : "border-line"} ${a.born ? "" : "opacity-70"}`}>
       <div className="flex items-start justify-between gap-2">
-        <span className="font-semibold text-text">{a.name}</span>
+        <span className="flex items-center gap-2.5 font-semibold text-text"><AgentFace agentKey={a.key} size={32} born={!!a.born} />{a.name}</span>
         <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-text-3 group-hover:text-text" />
       </div>
       <div className="mt-1"><LevelChip level={a.born?.level ?? null} /></div>
