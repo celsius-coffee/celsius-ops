@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { AlertTriangle, ArrowLeft, ExternalLink } from "lucide-react";
 import { CartLessons } from "../cart-lessons";
+import { AgentFace } from "../agent-face";
 import { ProposalsPanel } from "../proposals-panel";
 import { LEVEL_WORDS, LevelChip, RunStatus, useTeam, whenMyt } from "../team";
 
@@ -27,8 +28,8 @@ export default function AgentPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
-      <Link href="/agents" className="mb-3 inline-flex min-h-9 items-center gap-1.5 text-sm text-text-2 hover:text-text">
-        <ArrowLeft className="h-4 w-4" /> Agents
+      <Link href="/agents?tab=team" className="mb-3 inline-flex min-h-9 items-center gap-1.5 text-sm text-text-2 hover:text-text">
+        <ArrowLeft className="h-4 w-4" /> Agents colony
       </Link>
       {error && <div className="flex items-center gap-2 rounded-card bg-danger-soft px-4 py-3 text-sm text-danger-text"><AlertTriangle className="h-4 w-4" /> {error}</div>}
       {!team && !error && <div className="py-12 text-center text-sm text-text-3">Loading…</div>}
@@ -37,6 +38,7 @@ export default function AgentPage() {
         <>
           <header className="mb-4">
             <div className="flex flex-wrap items-center gap-2">
+              <AgentFace agentKey={a.key} size={36} born={!!a.born} />
               <h1 className="text-xl font-semibold text-text">{a.name}</h1>
               <LevelChip level={a.born?.level ?? null} />
             </div>

@@ -11,6 +11,15 @@ current month.
 
 ## Verified facts
 
+- 2026-12-30 — **Agents colony** (branch `claude/agents-colony`, draft PR). Ammar: "add the agents
+  colony in celsius aswell". `/agents` now opens on Overview, with Team, Jobs and Performance beside
+  the old Waiting / Automations / What they said tabs; the tab is in the address (`?tab=`). Ported
+  from Gosamē's Colony page: `/api/agents/colony` → `lib/agents/colony.ts` (reads only, no new
+  tables). Icon tiles, not Gosamē's drawn faces. Not ported: agent chat rooms, threads, the pause
+  switch. Seen in the records on 30 Dec: only the Agents Leader's 3 jobs have a promotion spec
+  (`agents-leader/jobs.ts`), so no other L1 job can be promoted until one is written; Marketing M5 fails
+  (`m.date` missing from GROUP BY); no person has answered a card yet.
+
 - 2026-12-29 — **Data clean-up, second round (PR open, not live; migration
   `20261229_150000_clean_up_unused_2` NOT applied).** Owner: "start with improving the
   data structure first. clean it and remove unnecessary ones". Every table was checked

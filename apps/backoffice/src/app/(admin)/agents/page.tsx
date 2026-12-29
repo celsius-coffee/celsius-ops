@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { KeyNumber } from "@/components/ui/key-number";
 import { ProposalsPanel } from "./proposals-panel";
+import { ColonyState, Jobs, Overview, Performance, TeamMap, useColony } from "./colony";
 import { TeamView } from "./team";
 import {
   ChevronDown,
@@ -15,7 +18,12 @@ import {
   Send,
 } from "lucide-react";
 
-// /agents — the fleet control panel. One row per autonomous actor from
+// /agents — the agents colony (Gosamē's Colony): Overview, Team, Jobs and
+// Performance show the agents as a company (./colony.tsx), then what waits on
+// the owner, the automations and what they said. The tab is in the address
+// (?tab=), so a link opens the right one.
+//
+// Automations is the fleet control panel. One row per autonomous actor from
 // agent_registry: mode (the DB-backed kill switch), heartbeat, 7-day action
 // volume, and an inline expansion with arming criteria + the recent ledger.
 // Full-width inline detail by design — no drawers.
@@ -112,14 +120,30 @@ function timeAgo(iso: string | null): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+const TABS = [
+  ["overview", "Overview"], ["team", "Team"], ["jobs", "Jobs"], ["performance", "Performance"],
+  ["waiting", "Waiting on you"], ["fleet", "Automations"], ["conversations", "What they said"],
+] as const;
+type View = (typeof TABS)[number][0];
+const COLONY_VIEWS: readonly View[] = ["overview", "team", "jobs", "performance"];
+
 export default function AgentsPage() {
+  return <Suspense fallback={<div className="py-12 text-center text-sm text-text-3">Loading…</div>}><Agents /></Suspense>;
+}
+
+function Agents() {
   const [agents, setAgents] = useState<AgentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [actions, setActions] = useState<Record<string, ActionRow[]>>({});
   const [saving, setSaving] = useState<string | null>(null);
-  const [view, setView] = useState<"team" | "fleet" | "waiting" | "conversations">("team");
+  const asked = useSearchParams().get("tab");
+  const view: View = TABS.find(([k]) => k === asked)?.[0] ?? "overview";
+  const onColony = COLONY_VIEWS.includes(view);
+  const { colony, error: colonyError, reload: reloadColony } = useColony(onColony);
+  // Refresh reads the tiles and the waiting cards again too, which load on their own
+  const [round, setRound] = useState(0);
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [msgKind, setMsgKind] = useState<string>("");
   const [msgLoading, setMsgLoading] = useState(false);
@@ -175,6 +199,16 @@ export default function AgentsPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (view === "conversations") void loadMessages("");
+  }, [view, loadMessages]);
+
+  function refresh() {
+    if (view === "conversations") void loadMessages(msgKind);
+    else if (view === "fleet") void load();
+    else { setRound((n) => n + 1); if (onColony) reloadColony(); }
+  }
+
   async function toggleExpand(key: string) {
     const next = expanded === key ? null : key;
     setExpanded(next);
@@ -227,9 +261,9 @@ export default function AgentsPage() {
     <div className="px-4 pt-6 pb-10 md:px-8">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">AI agents</h1>
+          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Agents colony</h1>
           <p className="mt-0.5 text-sm text-text-2">
-            The agents as a team: what each one does, its level, what waits on you, and the automations they run.
+            The agents as a company: how they are doing, what each one does, and what waits on you.
           </p>
         </div>
         <div className="flex flex-col gap-1.5 sm:items-end">
@@ -243,7 +277,7 @@ export default function AgentsPage() {
               <Send className="h-3.5 w-3.5" /> {tgBusy ? "Connecting…" : "Connect Telegram"}
             </button>
             <button
-              onClick={() => (view === "conversations" ? void loadMessages(msgKind) : void load())}
+              onClick={refresh}
               className="flex h-10 items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-3 text-sm text-text hover:bg-sunken"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
@@ -257,19 +291,28 @@ export default function AgentsPage() {
         </div>
       </div>
 
-      <div className="mb-5 flex gap-6 border-b border-line">
-        {([["team", "Team"], ["waiting", "Waiting on you"], ["fleet", "Automations"], ["conversations", "What they said"]] as const).map(([k, l]) => (
-          <button key={k}
-            onClick={() => { setView(k); if (k === "conversations" && messages.length === 0) void loadMessages(msgKind); }}
-            className={`-mb-px min-h-10 border-b-2 text-sm transition-colors ${view === k ? "border-text font-semibold text-text" : "border-transparent text-text-2 hover:text-text"}`}>
+      <nav aria-label="Colony" className="mb-5 flex gap-6 overflow-x-auto border-b border-line">
+        {/* every link carries ?tab=, Overview too: Gosamē found a link that only drops the query did nothing in production */}
+        {TABS.map(([k, l]) => (
+          <Link key={k} href={`/agents?tab=${k}`} scroll={false} aria-current={view === k ? "page" : undefined}
+            className={`flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 text-sm transition-colors ${view === k ? "border-text font-semibold text-text" : "border-transparent text-text-2 hover:text-text"}`}>
             {l}
-          </button>
+          </Link>
         ))}
-      </div>
+      </nav>
 
-      {view === "team" && <TeamView />}
+      {view === "team" && <TeamView key={round} />}
 
-      {view === "waiting" && <ProposalsPanel />}
+      {onColony && (colony && !colonyError ? (
+        <>
+          {view === "overview" && <Overview colony={colony} />}
+          {view === "team" && <TeamMap colony={colony} />}
+          {view === "jobs" && <Jobs colony={colony} />}
+          {view === "performance" && <Performance colony={colony} />}
+        </>
+      ) : <ColonyState error={colonyError} />)}
+
+      {view === "waiting" && <ProposalsPanel key={round} />}
 
       {view === "conversations" && (
         <Conversations
