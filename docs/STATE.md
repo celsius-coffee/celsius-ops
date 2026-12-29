@@ -11,7 +11,7 @@ current month.
 
 ## Verified facts
 
-- 2026-12-30 — **Agents colony** (branch `claude/agents-colony`, draft PR). Ammar: "add the agents
+- 2026-12-30 — **Agents colony** (branch `claude/agents-colony-full`; a shorter version of the same page is PR 1352). Ammar: "add the agents
   colony in celsius aswell". `/agents` now opens on Overview, with Team, Jobs and Performance beside
   the old Waiting / Automations / What they said tabs; the tab is in the address (`?tab=`). Ported
   from Gosamē's Colony page: `/api/agents/colony` → `lib/agents/colony.ts` (reads only, no new
