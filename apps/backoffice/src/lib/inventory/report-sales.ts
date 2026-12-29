@@ -107,6 +107,36 @@ export async function fetchSoldLines(opts: {
   }));
 }
 
+/**
+ * Items sold in a period, added up by the database (one row per menu item), for
+ * readers that don't need modifiers or single orders. Same sources, statuses and
+ * menu link as fetchSoldLines.
+ */
+export async function soldByMenu(from: Date, to: Date): Promise<Array<{ menuId: string | null; name: string; qty: number; revenue: number }>> {
+  const rows = await prisma.$queryRaw<Array<{ menu_id: string | null; name: string; qty: number; revenue: number }>>`
+    WITH sold AS (
+      SELECT i.product_id, i.product_name,
+             i.quantity - COALESCE(i.refunded_quantity, 0) AS qty,
+             COALESCE(i.item_total, i.unit_price * i.quantity) AS cents
+      FROM pos_order_items i JOIN pos_orders o ON o.id = i.order_id
+      WHERE o.status = 'completed' AND o.refund_of_order_id IS NULL
+        AND o.created_at >= ${from} AND o.created_at < ${to}
+      UNION ALL
+      SELECT i.product_id, i.product_name, i.quantity,
+             COALESCE(i.item_total, i.unit_price * i.quantity)
+      FROM order_items i JOIN orders o ON o.id = i.order_id
+      WHERE o.status = ANY(${PICKUP_STATUSES})
+        AND o.created_at >= ${from} AND o.created_at < ${to}
+    )
+    SELECT m.id AS menu_id, COALESCE(m.name, s.product_name) AS name,
+           SUM(s.qty)::float AS qty, (SUM(s.cents) / 100.0)::float AS revenue
+    FROM sold s
+    LEFT JOIN "Menu" m ON m."storehubId" = s.product_id
+    GROUP BY 1, 2
+    ORDER BY 4 DESC`;
+  return rows.map((r) => ({ menuId: r.menu_id, name: r.name, qty: Number(r.qty), revenue: Number(r.revenue) }));
+}
+
 /** Recipe serviceMode gate for a sold line. Grab is fulfilled in takeaway packaging. */
 export function toServiceMode(line: Pick<SoldLine, "orderType" | "source">): "DINE_IN" | "TAKEAWAY" | null {
   if (line.source === "grabfood") return "TAKEAWAY";

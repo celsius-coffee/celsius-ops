@@ -9,6 +9,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { soldByMenu } from "@/lib/inventory/report-sales";
 import { prisma } from "@/lib/prisma";
 import { sendMessage } from "@/lib/telegram";
 import { supabaseAdmin } from "@/lib/loyalty/supabase";
@@ -91,7 +92,7 @@ async function buildSnapshot(): Promise<OverviewSnapshot> {
 
   const [
     outlets, checklists, orders, parLevels, stockBalances, wastage, invoices,
-    salesThisWeek, salesPriorWeek,
+    salesByOutlet, salesPriorWeek, soldThisWeek,
     loyaltyMembersTotal, loyaltyNewThisWeek, loyaltyNewPriorWeek, loyaltyActive7d,
     redemptionsThisWeek, redemptionsPriorWeek,
   ] = await Promise.all([
@@ -151,21 +152,13 @@ async function buildSnapshot(): Promise<OverviewSnapshot> {
         where: { status: { in: ["PENDING", "INITIATED", "OVERDUE"] } },
         select: { amount: true, status: true, dueDate: true },
       }),
-      // Sales — this week
-      prisma.salesTransaction.findMany({
-        where: { transactedAt: { gte: weekAgo } },
-        select: {
-          menuName: true,
-          quantity: true,
-          grossAmount: true,
-          outlet: { select: { name: true } },
-        },
-      }),
-      // Sales — prior week (for WoW trend)
-      prisma.salesTransaction.aggregate({
-        where: { transactedAt: { gte: twoWeeksAgo, lt: weekAgo } },
-        _sum: { grossAmount: true },
-      }),
+      // Sales, from the all-channel view (till, Grab, app, consignment)
+      prisma.$queryRaw<Array<{ outlet: string | null; revenue: number; orders: number }>>`
+        SELECT outlet_name AS outlet, SUM(nett)::float AS revenue, COUNT(*) FILTER (WHERE NOT is_refund)::int AS orders
+        FROM unified_sales WHERE txn_at >= ${weekAgo} AND txn_at < ${now} GROUP BY 1`,
+      prisma.$queryRaw<Array<{ revenue: number | null }>>`
+        SELECT SUM(nett)::float AS revenue FROM unified_sales WHERE txn_at >= ${twoWeeksAgo} AND txn_at < ${weekAgo}`,
+      soldByMenu(weekAgo, now),
       // Loyalty — total members + new/active/redemption counts (Supabase)
       supabaseAdmin.from("member_brands").select("id", { count: "exact", head: true }).eq("brand_id", "brand-celsius"),
       supabaseAdmin.from("member_brands").select("id", { count: "exact", head: true }).eq("brand_id", "brand-celsius").gte("joined_at", weekAgo.toISOString()),
@@ -306,22 +299,11 @@ async function buildSnapshot(): Promise<OverviewSnapshot> {
   }
 
   // Sales — aggregate weekly + prior week
-  const salesWeeklyRevenue = salesThisWeek.reduce((s, t) => s + Number(t.grossAmount ?? 0), 0);
-  const salesPriorWeekRevenue = Number(salesPriorWeek._sum.grossAmount ?? 0);
-  const salesWeeklyOrders = salesThisWeek.length;
-  const salesByOutletMap = new Map<string, { revenue: number; orders: number }>();
-  const salesTopMenuMap = new Map<string, { units: number; revenue: number }>();
-  for (const t of salesThisWeek) {
-    const outletName = t.outlet?.name ?? "—";
-    const o = salesByOutletMap.get(outletName) ?? { revenue: 0, orders: 0 };
-    o.revenue += Number(t.grossAmount ?? 0);
-    o.orders += 1;
-    salesByOutletMap.set(outletName, o);
-    const m = salesTopMenuMap.get(t.menuName) ?? { units: 0, revenue: 0 };
-    m.units += t.quantity;
-    m.revenue += Number(t.grossAmount ?? 0);
-    salesTopMenuMap.set(t.menuName, m);
-  }
+  const salesWeeklyRevenue = salesByOutlet.reduce((s, o) => s + Number(o.revenue ?? 0), 0);
+  const salesPriorWeekRevenue = Number(salesPriorWeek[0]?.revenue ?? 0);
+  const salesWeeklyOrders = salesByOutlet.reduce((s, o) => s + Number(o.orders ?? 0), 0);
+  const salesByOutletMap = new Map(salesByOutlet.map((o) => [o.outlet ?? "—", { revenue: Number(o.revenue ?? 0), orders: Number(o.orders ?? 0) }]));
+  const salesTopMenuMap = new Map(soldThisWeek.map((m) => [m.name, { units: m.qty, revenue: m.revenue }]));
   const wowChangePct = salesPriorWeekRevenue > 0
     ? Math.round(((salesWeeklyRevenue - salesPriorWeekRevenue) / salesPriorWeekRevenue) * 100)
     : 0;

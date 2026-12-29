@@ -307,58 +307,6 @@ export function sendAuditDigest(phone: string, lines: string[]): Promise<WhatsAp
   return sendProactive(phone, TEMPLATES.audit, composeAuditDigest(lines), auditDigestVar(lines));
 }
 
-// ─── Reminder nudge ──────────────────────────────────────────────────────
-// A single manager-authored to-do pinged to its assignee — on assign, then again
-// when it falls due. `when` is a human due phrase ("due today 3pm" / "overdue")
-// or empty. Reply DONE closes it (lib/ops-reminders handleReminderAck).
-export function composeReminder(title: string, notes: string | null, when: string): string {
-  const parts = ["Reminder", "", title];
-  if (notes) parts.push("", notes);
-  if (when) parts.push("", when);
-  parts.push("", "Reply DONE when it's handled.");
-  return parts.join("\n");
-}
-
-export function reminderVar(title: string, when: string): string {
-  return when ? `${title} (${when})` : title;
-}
-
-export function sendReminder(
-  phone: string,
-  title: string,
-  notes: string | null,
-  when: string,
-): Promise<WhatsAppSendResult> {
-  if (!isWhatsAppConfigured()) return Promise.resolve(NOT_CONFIGURED);
-  return sendProactive(phone, TEMPLATES.reminder, composeReminder(title, notes, when), reminderVar(title, when));
-}
-
-// ─── Instruction ─────────────────────────────────────────────────────────
-// An ad-hoc directive/announcement fanned out to staff. `fromName` is who sent
-// it (accountability — a directive has an author). Reply DONE/OK acknowledges.
-export function composeInstruction(title: string, body: string, fromName: string): string {
-  const parts = ["Instruction", "", title];
-  if (body && body.trim() !== title.trim()) parts.push("", body);
-  if (fromName) parts.push("", `— ${fromName}`);
-  parts.push("", "Reply OK to confirm you've got it.");
-  return parts.join("\n");
-}
-
-export function instructionVar(title: string, body: string): string {
-  const flat = sanitizeParam(body && body !== title ? `${title} — ${body}` : title);
-  return flat.length <= 700 ? flat : flat.slice(0, 699).replace(/\s+\S*$/, "") + " …";
-}
-
-export function sendInstruction(
-  phone: string,
-  title: string,
-  body: string,
-  fromName: string,
-): Promise<WhatsAppSendResult> {
-  if (!isWhatsAppConfigured()) return Promise.resolve(NOT_CONFIGURED);
-  return sendProactive(phone, TEMPLATES.instruction, composeInstruction(title, body, fromName), instructionVar(title, body));
-}
-
 // ─── Performance scoreboard ────────────────────────────────────────────────
 // The full board is rendered upstream (lib/ops-scoreboard/render); this just
 // delivers it: free-form multi-line in-window, single-line {{1}} otherwise.

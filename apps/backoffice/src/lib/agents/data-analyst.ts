@@ -36,7 +36,7 @@ const CATALOG_TABLES = [
   "unified_sales", "unified_sale_items",
   // Sales — per-channel source tables (operational detail only)
   "pos_orders", "pos_order_items", "pos_order_payments", "pos_shifts",
-  "consignment_sales", "SalesTransaction",
+  "consignment_sales",
   // Sales — history (pre-cutover archives)
   "storehub_sales", "hubbo_sales",
   // Dimensions

@@ -21,7 +21,7 @@ export const DATA_MAP = `# Celsius data map (authoritative sources + traps)
 - Revenue convention: sum(nett) WHERE NOT is_refund AND (status IS NULL OR status <> 'paymentCancelled').
 - The sst column is DEAD — all-zero for every source since inception (verified 2026-07-17). nett is the amount as rung; never compute SST from unified_sales — SST lives only in the GL/filing side.
 - unified_sale_items (VIEW) = product-level: biz_date, outlet_id, product_name, variant, quantity, unit_price, line_total.
-- TRAPS: "SalesTransaction" is a DEAD sync (no rows after 2026-04-11); storehub_sales / hubbo_sales / pos_orders are raw per-source tables already merged into unified_sales — never sum them directly.
+- TRAPS: storehub_sales / hubbo_sales / pos_orders are raw per-source tables already merged into unified_sales — never sum them directly.
 - Pickup/QR revenue is recognised at PAYMENT time, not fulfilment.
 - TWO REVENUE LENSES (re-verified 2026-07-17 — the GL lens CHANGED SEMANTICS at the POS cutover):
   1. SALES lens = unified_sales nett. Since 2026-07-17 the view INCLUDES the pickup app (source/channel='pickup', paid statuses baked in) — it is now genuinely complete: pos + grabfood + pickup + consignment.
@@ -52,7 +52,7 @@ export const DATA_MAP = `# Celsius data map (authoritative sources + traps)
 - "Order" with orderType='PURCHASE_ORDER': statuses DRAFT→PENDING_APPROVAL→APPROVED→SENT→CONFIRMED→AWAITING_DELIVERY→PARTIALLY_RECEIVED→COMPLETED (or CANCELLED). Open/committed spend = statuses before COMPLETED.
 - "Invoice" (PascalCase) = the LIVE supplier-invoice table; unpaid = status IN ('PENDING','INITIATED','OVERDUE','PARTIALLY_PAID','DEPOSIT_PAID'). amount is the FULL invoice amount even when PARTIALLY_PAID — remaining balance is not a column.
 - Payment requests and staff claims are "Invoice" rows with orderId NULL and "billRef" set (PC-<outlet>-NNNN); their items are in "InvoiceLine" and their delivery is "Receiving"."invoiceId". paymentType STAFF_CLAIM = claim, SUPPLIER = payment request.
-- TRAPS: fin_invoices and fin_bills were DROPPED (migration 097 — never populated; readers re-pointed to Invoice/unified_sales/ar_invoice journals). fin_bank_transactions and fin_matches remain as 0-row dead tables — never use them.
+- TRAPS: fin_invoices and fin_bills were DROPPED (migration 097 — never populated; readers re-pointed to Invoice/unified_sales/ar_invoice journals).
 - "Supplier".automationMode (OFF|ASSIST|AUTO) = per-supplier agent dial.
 - "StockMovement" = every change to a stock balance (base units) with reason, balanceBefore, balanceAfter, actorId and the record behind it (refType, refId). reason: RECEIVED, SOLD (till sales; refId = pos_orders.id), SALE_CANCELLED, USED, WASTED, COUNTED, TRANSFER_OUT, TRANSFER_IN, TRANSFER_RETURNED. Balances stop at zero, so what really moved is balanceAfter - balanceBefore. It starts when the table went live; nothing before that.
 - "Menu"."storehubId" = products.id: join recipes and till items on it, never on the name.

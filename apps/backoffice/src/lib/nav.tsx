@@ -63,7 +63,6 @@ import {
   ImagePlus,
   Target,
   Trophy,
-  Cake,
   Ticket,
   CreditCard,
   QrCode,
@@ -409,7 +408,6 @@ export const NAV_SECTIONS: NavSection[] = [
         items: [
           // Bank ↔ books.
           { label: "Bank inbox", href: "/finance/recon", icon: <Scale className={ICON_SIZE} />, moduleKey: "finance:reports" },
-          { label: "Payouts", href: "/finance/payouts", icon: <Banknote className={ICON_SIZE} />, moduleKey: "finance:reports" },
           { label: "Stripe settlements", href: "/finance/stripe-settlements", icon: <CreditCard className={ICON_SIZE} />, moduleKey: "finance:reports" },
         ],
       },
@@ -533,7 +531,6 @@ export const NAV_SECTIONS: NavSection[] = [
           { label: "Discount engine",  href: "/loyalty/promotions",       icon: <Tag className={ICON_SIZE} />,      moduleKey: "loyalty:rewards" },
           // Code-bound reward shapes; rarely edited — hidden, reachable via ⌘K.
           { label: "Outcome types",    href: "/loyalty/reward-kinds",     icon: <Layers className={ICON_SIZE} />,   moduleKey: "loyalty:rewards", hidden: true },
-          { label: "Birthday treats",  href: "/loyalty/birthday",         icon: <Cake className={ICON_SIZE} />,     moduleKey: "loyalty:rewards" },
           { label: "Earn rate",        href: "/loyalty/settings",         icon: <Coins className={ICON_SIZE} />,    moduleKey: "loyalty:rewards" },
         ],
       },

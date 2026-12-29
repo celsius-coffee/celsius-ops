@@ -3,8 +3,6 @@
  * cart-closing test-mode gate and the customer vs ops split can be unit tested.
  */
 import { handleInboundAck } from "@/lib/ops-pulse/inbound";
-import { handleReminderAck } from "@/lib/ops-reminders";
-import { handleInstructionAck } from "@/lib/ops-instructions";
 import { handleOutletDeliveryReply } from "@/lib/inventory/exec/outlet-delivery-check";
 import { handleInternalInbound } from "@/lib/ops-intake";
 import { handleStaffInbound } from "@/lib/hr/agent/staff-assistant";
@@ -185,17 +183,9 @@ export async function routeInboundWhatsAppMessage(opts: {
   let consumedByAck = false;
   try {
     const reply = msg.text?.body ?? "";
-    const [alertAck, reminderAck, instructionAck, outletReply] = await Promise.all([
+    const [alertAck, outletReply] = await Promise.all([
       handleInboundAck(msg.from, reply).catch((e) => {
         console.error("[ops-pulse] alert ack failed:", e);
-        return null;
-      }),
-      handleReminderAck(msg.from, reply).catch((e) => {
-        console.error("[ops-reminders] ack failed:", e);
-        return null;
-      }),
-      handleInstructionAck(msg.from, reply).catch((e) => {
-        console.error("[ops-instructions] ack failed:", e);
         return null;
       }),
       handleOutletDeliveryReply(msg.from, reply).catch((e) => {
@@ -203,10 +193,10 @@ export async function routeInboundWhatsAppMessage(opts: {
         return null;
       }),
     ]);
-    if (alertAck?.resolved || reminderAck?.completed || instructionAck?.acked || outletReply) {
+    if (alertAck?.resolved || outletReply) {
       consumedByAck = true;
       console.log(
-        `[ops-workspace] ack from=${msg.from} alerts=${alertAck?.resolved ?? 0} reminders=${reminderAck?.completed ?? 0} instructions=${instructionAck?.acked ?? 0}${outletReply ? ` outletDelivery=${outletReply.result}` : ""}`,
+        `[ops-workspace] ack from=${msg.from} alerts=${alertAck?.resolved ?? 0}${outletReply ? ` outletDelivery=${outletReply.result}` : ""}`,
       );
     }
   } catch (err) {

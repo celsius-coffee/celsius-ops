@@ -64,15 +64,12 @@ export async function actOnStandaloneClaim(id: string, body: ClaimActionBody, ca
       if (moneyHasMoved(bill.status)) {
         return refuse(409, `Invoice ${bill.invoiceNumber} on this claim is ${bill.status}. A paid claim cannot be rejected or deleted.`, "INVOICE_PAID");
       }
-      if (bill.claimBatchId) {
-        return refuse(409, "This claim is in a payment batch. Take it out of the batch first.", "IN_BATCH");
-      }
       if (bill._count.receivings > 0) {
         return refuse(409, "The goods on this claim are already in stock, so it cannot be rejected.", "GOODS_RECEIVED");
       }
       // Its lines go with it. Conditional, so a payment recorded meanwhile wins.
       const gone = await prisma.invoice.deleteMany({
-        where: { id, status: bill.status, claimBatchId: null, receivings: { none: {} } },
+        where: { id, status: bill.status, receivings: { none: {} } },
       });
       if (gone.count === 0) throw new BillChanged();
       return NextResponse.json({ success: true, action: "rejected" });
