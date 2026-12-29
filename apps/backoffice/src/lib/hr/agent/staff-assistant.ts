@@ -150,13 +150,20 @@ async function myLeave(userId: string) {
 }
 
 async function myClaims(userId: string) {
-  const rows = await prisma.$queryRaw<
-    Array<{ purchase_date: string; category: string; amount: number; status: string; paid_at: string | null }>
-  >`
-    SELECT purchase_date::text, category, amount::float, status, paid_at::text
-    FROM hr_claims WHERE user_id = ${userId}
-    ORDER BY created_at DESC LIMIT 5
-  `;
+  // Claims are bills (Invoice, STAFF_CLAIM); a DRAFT one is waiting for approval.
+  const bills = await prisma.invoice.findMany({
+    where: { paymentType: "STAFF_CLAIM", claimedById: userId },
+    select: { issueDate: true, expenseCategory: true, amount: true, status: true, paidAt: true },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+  });
+  const rows = bills.map((b) => ({
+    purchase_date: b.issueDate.toISOString().slice(0, 10),
+    category: b.expenseCategory,
+    amount: Number(b.amount),
+    status: b.status === "DRAFT" ? "waiting for approval" : b.status === "PAID" ? "paid" : "approved, waiting to be paid",
+    paid_at: b.paidAt?.toISOString().slice(0, 10) ?? null,
+  }));
   return { claims: rows };
 }
 

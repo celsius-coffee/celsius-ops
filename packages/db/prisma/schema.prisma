@@ -96,8 +96,6 @@ model Outlet {
   parLevels         ParLevel[]
   transfersFrom     StockTransfer[] @relation("TransferFrom")
   transfersTo       StockTransfer[] @relation("TransferTo")
-  storehubSyncs     StorehubSync[]
-  salesTransactions SalesTransaction[]
   sopOutlets        SopOutlet[]
   checklists        Checklist[]
   sopSchedules      SopSchedule[]
@@ -576,10 +574,6 @@ model Invoice {
   depositAmount Decimal?              // calculated: amount × depositPercent / 100
   depositPaidAt DateTime?             // when deposit was paid
   depositRef    String?               // payment reference for deposit
-  // Claim batching — Finance groups small staff claims into one transfer.
-  // NULL = standalone invoice (existing behaviour). Non-null = settled via batch.
-  claimBatchId  String?
-  claimBatch    HrClaimBatch? @relation(fields: [claimBatchId], references: [id])
   // Review flags raised by the auto-matcher or duplicate-invoice guard.
   // Shape: [{ code, message, detectedAt, dismissed?, dismissedAt?, dismissedById? }]
   flags         Json          @default("[]")
@@ -629,27 +623,6 @@ model InvoiceLine {
 
   @@unique([invoiceId, lineNo])
   @@index([productId])
-}
-
-// Groups staff-claim invoices for single-transfer reimbursement.
-// One batch = one payee = one bank transfer in M2U.
-model HrClaimBatch {
-  id            String    @id @default(uuid())
-  batchNumber   String    @unique
-  userId        String    // payee (staff being reimbursed)
-  totalAmount   Decimal   // sum of linked Invoice.amount
-  status        String    @default("OPEN")  // OPEN | PAID | CANCELLED
-  paymentRef    String?   // Maybank Reference ID after payment
-  paidAt        DateTime?
-  paidById      String?
-  paidVia       String?   @default("bank_transfer")
-  notes         String?
-  invoices      Invoice[]
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @default(now()) @updatedAt
-
-  @@index([userId, status])
-  @@index([status, createdAt(sort: Desc)])
 }
 
 /// An uploaded Proof of Payment (POP) the Telegram matcher could NOT auto-link to a single
@@ -1004,7 +977,6 @@ model Menu {
   updatedAt    DateTime @updatedAt
 
   ingredients MenuIngredient[]
-  salesData   SalesTransaction[]
 }
 
 // A single line on a menu item's bill of materials. Despite the name this is
@@ -1154,23 +1126,6 @@ enum PackagingChannel {
 
 // ─── SALES TRANSACTIONS (from StoreHub) ─────────────────────
 
-model SalesTransaction {
-  id           String   @id @default(uuid())
-  storehubTxId String   @unique
-  outletId     String
-  outlet       Outlet   @relation(fields: [outletId], references: [id])
-  menuId       String?
-  menu         Menu?    @relation(fields: [menuId], references: [id])
-  menuName     String
-  quantity     Int
-  grossAmount  Decimal
-  transactedAt DateTime
-  syncedAt     DateTime @default(now())
-
-  @@index([outletId, transactedAt])
-  @@index([menuId])
-}
-
 // ─── SALES TARGETS (AI-set, progressive) ─────────────────────
 
 model SalesTarget {
@@ -1192,20 +1147,6 @@ model SalesTarget {
 }
 
 // ─── STOREHUB SYNC STATUS ───────────────────────────────────
-
-model StorehubSync {
-  id          String       @id @default(uuid())
-  outletId    String
-  outlet      Outlet       @relation(fields: [outletId], references: [id])
-  syncType    SyncType
-  status      SyncStatus   @default(SUCCESS)
-  lastSyncAt  DateTime     @default(now())
-  recordCount Int          @default(0)
-  errorMessage String?
-  createdAt   DateTime     @default(now())
-
-  @@index([outletId, syncType, lastSyncAt])
-}
 
 enum SyncType {
   PRODUCTS
@@ -1685,77 +1626,6 @@ model OpsAlert {
   @@index([status])
   @@index([assigneeUserId, status])
   @@index([outletId])
-}
-
-// Ad-hoc reminders authored in the Ops Workspace. Distinct from OpsAlert
-// (system-detected breaches) and HR memos: a manager jots a follow-up for
-// themselves or assigns a to-do to a staff member, with a due time and a
-// done/snooze lifecycle. Human-authored, not detector-driven.
-model OpsReminder {
-  id              String    @id @default(uuid())
-  title           String
-  notes           String?
-  createdByUserId String
-  assigneeUserId  String? // null = personal to the creator
-  dueAt           DateTime?
-  status          String    @default("OPEN") // OPEN | DONE | SNOOZED | CANCELLED
-  snoozedUntil    DateTime?
-  doneAt          DateTime?
-  doneByUserId    String?
-  // Last time the assignee was pinged on WhatsApp about this reminder (on
-  // assign, then re-nudged when it falls due). Null = never notified. Drives
-  // the due-nudge cron's de-dupe so we don't re-ping every run.
-  lastNotifiedAt  DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-
-  @@index([status, dueAt])
-  @@index([assigneeUserId, status])
-  @@index([createdByUserId, status])
-}
-
-// A directive/announcement the owner or a manager sends to staff over WhatsApp
-// from the Ops Workspace — distinct from OpsReminder (a single-owner to-do) and
-// OpsAlert (detector-driven). One instruction fans out to many recipients
-// (individuals, an outlet's on-shift team, a discipline, or all managers), each
-// tracked for delivery + acknowledgement so the workspace shows who has / hasn't
-// acted. Acks arrive as a "DONE"/"OK" WhatsApp reply (see lib/ops-instructions).
-model OpsInstruction {
-  id              String                    @id @default(uuid())
-  title           String
-  body            String
-  severity        String                    @default("normal") // normal | important | urgent
-  createdByUserId String
-  // Snapshot of the chosen audience for display ({ type, label, ... }). The
-  // resolved people live in OpsInstructionRecipient.
-  audience        Json
-  createdAt       DateTime                  @default(now())
-  updatedAt       DateTime                  @updatedAt
-  recipients      OpsInstructionRecipient[]
-
-  @@index([createdAt])
-  @@index([createdByUserId, createdAt])
-}
-
-// One row per (instruction, person). Carries the per-recipient WhatsApp delivery
-// state and the acknowledgement timestamp. userId is null for phone-only
-// recipients (e.g. a discipline lead configured as a raw number).
-model OpsInstructionRecipient {
-  id                String         @id @default(uuid())
-  instructionId     String
-  instruction       OpsInstruction @relation(fields: [instructionId], references: [id], onDelete: Cascade)
-  userId            String? // null = phone-only recipient (no app account)
-  name              String
-  phone             String? // E.164 digits, used to match inbound acks
-  deliveryStatus    String         @default("pending") // pending | sent | failed | skipped
-  error             String?
-  providerMessageId String?
-  sentAt            DateTime?
-  ackedAt           DateTime?
-  createdAt         DateTime       @default(now())
-
-  @@index([instructionId])
-  @@index([userId, ackedAt])
 }
 
 // Local-rank geogrid scoreboard for the GBP ranking loop. One row per scan
@@ -2311,56 +2181,6 @@ model BankStatementLine {
 enum BankLineDirection {
   CR
   DR
-}
-
-// Revenue Monster payout (daily settlement) batches, auto-synced from the RM
-// Open API (POST /v3/payment/settlement/csv) by apps/order /api/cron/sync-rm-payouts.
-// The finance Payouts page reads these read-only. One row per (date, method,
-// sequence, store) settlement batch. Created via supabase/migrations/023 — manual
-// SQL, never `prisma db push`. Columns are camelCase (matches BankStatement style).
-model RmPayout {
-  id               String   @id            // "<date>_<method>_<seq>_<storeId>"
-  settlementDate   DateTime
-  periodStart      DateTime?
-  periodEnd        DateTime?
-  method           String                  // RM method code (FPX_MY / TNG_MY / card ...)
-  sequence         Int      @default(1)
-  storeId          String                  // our outlet slug
-  entityName       String?                 // bank beneficiary / operating company
-  bankAccountLast4 String?
-  txnCount         Int      @default(0)
-  grossTotal       Decimal  @default(0) @db.Decimal(12, 2)
-  mdrFee           Decimal  @default(0) @db.Decimal(12, 2)
-  netTotal         Decimal  @default(0) @db.Decimal(12, 2)
-  status           String   @default("success")
-  syncedAt         DateTime @default(now())
-  createdAt        DateTime @default(now())
-  lines            RmPayoutLine[]
-
-  @@index([settlementDate])
-  @@index([storeId])
-}
-
-// One settled transaction inside a payout. orderId links back to the Celsius
-// pickup order (orders.id) matched on rmTransactionId = orders.payment_provider_ref;
-// null when unmatched (e.g. POS-terminal sales until their refs are wired).
-model RmPayoutLine {
-  id              String   @id            // = rmTransactionId
-  payoutId        String
-  payout          RmPayout @relation(fields: [payoutId], references: [id], onDelete: Cascade)
-  rmTransactionId String
-  rmOrderId       String?
-  orderId         String?
-  gross           Decimal  @default(0) @db.Decimal(12, 2)
-  mdrFee          Decimal  @default(0) @db.Decimal(12, 2)
-  net             Decimal  @default(0) @db.Decimal(12, 2)
-  method          String?
-  txnTime         DateTime?
-  createdAt       DateTime @default(now())
-
-  @@index([payoutId])
-  @@index([orderId])
-  @@unique([rmTransactionId])
 }
 
 // Cash-tracking categories — verbatim from the per-outlet spreadsheet

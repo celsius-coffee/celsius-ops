@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { soldByMenu } from "@/lib/inventory/report-sales";
 
 /**
  * GET /api/admin/stats
@@ -58,10 +59,7 @@ export async function GET(request: NextRequest) {
       },
     }),
     // This month's sales for COGS
-    prisma.salesTransaction.findMany({
-      where: { transactedAt: { gte: monthStart } },
-      select: { menuId: true, quantity: true },
-    }),
+    soldByMenu(monthStart, now),
     // Menu ingredients for COGS calculation
     prisma.menuIngredient.findMany({
       select: { menuId: true, productId: true, quantityUsed: true },
@@ -117,7 +115,7 @@ export async function GET(request: NextRequest) {
     if (!ings) continue;
     for (const [productId, qtyPerItem] of ings) {
       const cost = costMap.get(productId) ?? 0;
-      cogsTotal += qtyPerItem * sale.quantity * cost;
+      cogsTotal += qtyPerItem * sale.qty * cost;
     }
   }
 

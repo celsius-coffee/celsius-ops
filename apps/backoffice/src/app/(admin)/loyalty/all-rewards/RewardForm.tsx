@@ -108,7 +108,7 @@ const TRIGGER_CHANNEL_PAGE: Record<TriggerType, string> = {
   points_shop:  "",
   mission:      "/loyalty/missions",
   mystery:      "/loyalty/mystery",
-  birthday:     "/loyalty/birthday",
+  birthday:     "/loyalty/tiers",
   tier_upgrade: "/loyalty/tiers",
   admin_push:   "/loyalty/admin-claimables",
   manual_grant: "/loyalty/manual-grant",

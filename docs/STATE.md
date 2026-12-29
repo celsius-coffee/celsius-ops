@@ -11,6 +11,23 @@ current month.
 
 ## Verified facts
 
+- 2026-12-29 — **Data clean-up, second round (PR open, not live; migration
+  `20261229_150000_clean_up_unused_2` NOT applied).** Owner: "start with improving the
+  data structure first. clean it and remove unnecessary ones". Every table was checked
+  against all apps, functions, views, triggers and crons; 22 more move to `archive`.
+  Order: merge and deploy first, then the migration (old code selects
+  `Invoice.claimBatchId`). Removed as never used: claim batches, Ops reminders and
+  instructions, Revenue Monster payouts (the nightly sync never stored a row), the
+  Birthday treats page (it saved to `app_config`, the job read `AppConfig`, and that
+  job queried columns `members` doesn't have; the real reward comes from Tiers via
+  `/api/cron/grant-birthday`). **Fixed: four readers still used `SalesTransaction`,
+  dead since 11 Apr 2026:** COGS on Food cost, the sales part of the daily overview,
+  the cash flow fallback, and combo suggestions. HR chat's "my claims" read the empty
+  `hr_claims`; now `Invoice`. Left alone on purpose: anything a till or phone app reads
+  (`pos_promotions`, `pos_register_layouts`, `terminal_diagnostics`, `pos_kitchen_stations`
+  and empty columns on `products` / `pos_orders`), StoreHub and Hubbo history (sales
+  reports read it), and `jkk_*` (another project's tables, read by an outside page).
+
 - 2026-12-29 — **Stock history, one menu record, clean-up (PR #1348; all five
   migrations applied 29 Dec, 01:06 to 01:18 MYT).** Stock changes only through `moveStock` / `countStock`
   (`packages/db/src/stock-moves.ts`) or the till's `pos_apply_item_stock`; each

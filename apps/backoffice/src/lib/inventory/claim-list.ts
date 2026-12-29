@@ -25,8 +25,6 @@ export const claimBillSelect = {
   vendorBankName: true,
   vendorBankAccountNumber: true,
   vendorBankAccountName: true,
-  claimBatchId: true,
-  claimBatch: { select: { id: true, batchNumber: true, status: true } },
   lines: {
     select: {
       id: true,
@@ -91,8 +89,6 @@ export function billAsClaim(b: Prisma.InvoiceGetPayload<{ select: typeof claimBi
       status: b.status,
       photoCount: b.photos.length,
       photos: b.photos,
-      claimBatchId: b.claimBatchId,
-      claimBatch: b.claimBatch,
       vendorName: b.vendorName ?? null,
       vendorBank: b.vendorBankName
         ? {

@@ -72,8 +72,6 @@ vi.mock("@/lib/ops-pulse/inbound", async () => {
     handleInboundAck: vi.fn(async () => null),
   };
 });
-vi.mock("@/lib/ops-reminders", () => ({ handleReminderAck: vi.fn(async () => null) }));
-vi.mock("@/lib/ops-instructions", () => ({ handleInstructionAck: vi.fn(async () => null) }));
 vi.mock("@/lib/inventory/exec/outlet-delivery-check", () => ({
   handleOutletDeliveryReply: vi.fn(async () => null),
 }));

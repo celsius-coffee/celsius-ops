@@ -242,33 +242,23 @@ function outletScope(outletIds: string[]) {
   return { outletId: { in: outletIds } };
 }
 
-// Avg daily sales by day-of-week (0=Sun..6=Sat) from the last 12 weeks.
+// Avg daily sales by day-of-week (0=Sun..6=Sat) from the last 12 weeks, from the
+// all-channel sales view (the old StoreHub feed stopped on 11 Apr 2026).
 async function dayOfWeekSalesAverages(outletIds: string[]): Promise<number[]> {
-  const lookbackStart = new Date(Date.now() - 12 * 7 * DAY_MS);
-  const rows = await prisma.salesTransaction.findMany({
-    where: {
-      transactedAt: { gte: lookbackStart },
-      ...outletScope(outletIds),
-    },
-    select: { transactedAt: true, grossAmount: true },
-  });
-
-  const sumByDow = [0, 0, 0, 0, 0, 0, 0];
-  const dayCountByDow = new Set<string>(); // "dow|YYYY-MM-DD" so we can divide by # of distinct days
-  const distinctDays: Record<number, Set<string>> = {0: new Set(), 1: new Set(), 2: new Set(), 3: new Set(), 4: new Set(), 5: new Set(), 6: new Set()};
-
-  for (const r of rows) {
-    const d = r.transactedAt;
-    const dow = d.getDay();
-    const day = ymd(d);
-    sumByDow[dow] += Number(r.grossAmount);
-    distinctDays[dow].add(day);
-    dayCountByDow.add(`${dow}|${day}`);
-  }
-  return sumByDow.map((s, dow) => {
-    const n = distinctDays[dow].size;
-    return n > 0 ? s / n : 0;
-  });
+  const from = ymd(new Date(Date.now() - 12 * 7 * DAY_MS));
+  const rows = await prisma.$queryRaw<Array<{ dow: number; avg: number }>>`
+    SELECT EXTRACT(DOW FROM biz_date)::int AS dow, AVG(day_total)::float AS avg
+    FROM (
+      SELECT biz_date, SUM(nett) AS day_total
+      FROM unified_sales
+      WHERE biz_date >= ${from}::date AND biz_date < CURRENT_DATE
+        AND (cardinality(${outletIds}::text[]) = 0 OR outlet_id = ANY(${outletIds}::text[]))
+      GROUP BY biz_date
+    ) d
+    GROUP BY 1`;
+  const out = [0, 0, 0, 0, 0, 0, 0];
+  for (const r of rows) out[r.dow] = Number(r.avg);
+  return out;
 }
 
 // Opening balance = sum of the most-recent closing balance per account.
@@ -727,14 +717,14 @@ export async function computeCashflow(opts: {
   const bankProj = await bankLineProjection(outletIds);
 
   // Sales forecast — bank-line DOW averages take precedence; synthetic
-  // StoreHub DOW is fallback when no bank-line sales data exists for
+  // sales-view DOW is fallback when no bank-line sales data exists for
   // the scope.
   const synthDow = await dayOfWeekSalesAverages(outletIds);
   const dowAvg = bankProj && bankProj.salesByDow.some((v) => v > 0)
     ? bankProj.salesByDow
     : synthDow;
   const dowTotal = dowAvg.reduce((a, b) => a + b, 0);
-  if (dowTotal === 0) warnings.push("No bank-line sales nor StoreHub history for the selected scope — sales forecast is RM 0.");
+  if (dowTotal === 0) warnings.push("No bank-line sales nor recorded sales for the selected scope — sales forecast is RM 0.");
 
   // Outflows — invoices in horizon (full-DB scope; outlet filter applies if set)
   const invoices = await prisma.invoice.findMany({
