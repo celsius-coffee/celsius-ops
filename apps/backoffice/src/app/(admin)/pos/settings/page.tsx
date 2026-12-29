@@ -138,7 +138,7 @@ export default function POSSettingsPage() {
   if (!editing) {
     return (
       <div className="px-4 pt-6 pb-10 md:px-8">
-        <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">POS Settings</h1>
+        <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">POS settings</h1>
         <p className="mt-2 text-sm text-text-2">No outlets configured.</p>
       </div>
     );
@@ -149,7 +149,7 @@ export default function POSSettingsPage() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-text">POS Settings</h1>
+          <h1 className="text-2xl font-bold text-text">POS settings</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             Per-outlet POS register, receipt, and payment terminal settings. The POS app reads from here at runtime.
           </p>

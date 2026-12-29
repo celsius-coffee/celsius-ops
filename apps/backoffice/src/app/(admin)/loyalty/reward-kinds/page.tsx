@@ -44,7 +44,7 @@ export default function RewardKindsPage() {
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">
           <Layers className="w-6 h-6" />
-          Outcome Types
+          Outcome types
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
           The five fundamental reward shapes the engagement engine understands. Mystery Pool,

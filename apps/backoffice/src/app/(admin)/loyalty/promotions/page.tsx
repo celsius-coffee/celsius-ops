@@ -151,7 +151,7 @@ export default function PromotionsPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">
             <Tag className="w-6 h-6" />
-            Discount Engine
+            Discounts
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             One place for every discount rule that runs at checkout. Auto-apply, promo codes, tier

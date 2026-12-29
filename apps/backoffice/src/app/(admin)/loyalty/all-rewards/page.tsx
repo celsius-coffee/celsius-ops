@@ -458,7 +458,7 @@ export default function AllRewardsPage() {
       {/* Header */}
       <div className="flex items-center justify-between mb-2">
         <div>
-          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Rewards</h1>
+          <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">All rewards</h1>
           <p className="text-sm text-text-2 mt-1">
             Every reward template across every channel. One template, many triggers.
           </p>

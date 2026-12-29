@@ -129,7 +129,7 @@ export default function CartInboxPage() {
     <div className="px-4 pt-6 pb-10 md:px-8">
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-text">Cart WhatsApp</h1>
+          <h1 className="text-2xl font-semibold text-text">Cart enquiries</h1>
           <p className="mt-0.5 text-sm text-text-2">
             Customer coffee cart and catering chats on +60 11-5459 5369. Reply here to pause the AI.
           </p>

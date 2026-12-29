@@ -3,14 +3,14 @@ import { NAV_SECTIONS, locate, railPages, type UserProfile } from "./nav";
 
 // Pins the section/page model described above NAV_SECTIONS: the rail lists one
 // entry per section, the open section's pages nest under it, and on a phone
-// (and for Settings) those pages scroll as one row of tabs
-// (components/office-shell.tsx), so a section must stay small enough for that.
+// those pages scroll as one row under the bar (components/office-shell.tsx),
+// so a section must stay small enough for that.
 
-const MAX_TABS = 6;
+const MAX_TABS = 7;
 
 describe("backoffice nav structure", () => {
   it("every section fits in one row of tabs", () => {
-    const tooWide = NAV_SECTIONS.filter((s) => s.label !== "Team") // Team (HR) has its own module tabs
+    const tooWide = NAV_SECTIONS
       .map((s) => ({ label: s.label, tabs: s.subgroups ? s.subgroups.length : (s.items ?? []).filter((i) => !i.hidden).length }))
       .filter((s) => s.tabs > MAX_TABS);
     expect(tooWide, `sections with more than ${MAX_TABS} tabs`).toEqual([]);
@@ -34,7 +34,7 @@ describe("backoffice nav structure", () => {
     }
   });
 
-  it("only Settings lives behind the footer gear", () => {
+  it("only Settings sits last, on its own", () => {
     expect(NAV_SECTIONS.filter((s) => s.placement === "footer").map((s) => s.label)).toEqual(["Settings"]);
   });
 });
@@ -43,73 +43,59 @@ describe("backoffice nav structure", () => {
 // rail and shows the current page's views as tabs. These pin where a URL lands.
 const owner: UserProfile = { id: "o", name: "Owner", role: "OWNER", outletId: null, moduleAccess: [] };
 const section = (label: string) => NAV_SECTIONS.find((s) => s.label === label)!;
+const pagesOf = (label: string) => railPages(section(label), owner).map((p) => p.label);
 
 describe("shell placement", () => {
-  it("a tab URL lights up its page and section", () => {
+  it("the menu is the approved one (owner, 30 Dec 2026; docs/design/backoffice-structure.md §2g)", () => {
+    // Adding a page means taking one away, or a reason here.
+    const rail = NAV_SECTIONS.filter((s) => s.placement !== "footer");
+    expect(rail.map((s) => s.label)).toEqual(["Agents", "Sales", "Customers", "Menu", "Stock", "Orders", "Team", "Money", "Standards"]);
+    expect(rail.reduce((n, s) => n + railPages(s, owner).length, 0)).toBeLessThanOrEqual(36);
+    expect(pagesOf("Customers")).toEqual(["Customers", "Rewards", "Reviews", "Messages and ads", "Cart enquiries"]);
+    expect(pagesOf("Menu")).toEqual(["Menu items", "Recipes"]);
+    expect(pagesOf("Stock")).toEqual(["Stock now", "Sunday count", "Stock history", "Waste and transfers"]);
+    expect(pagesOf("Orders")).toEqual(["Orders", "Deliveries", "Bills", "Payments", "Usage", "Suppliers", "Supplier chats"]);
+    expect(pagesOf("Team")).toEqual(["Roster", "Hours", "Leave", "Payroll", "People"]);
+    expect(pagesOf("Money")).toEqual(["Overview", "Bank feed", "Reports"]);
+    expect(pagesOf("Standards")).toEqual(["Checklists", "Audits", "SOPs"]);
+  });
+
+  it("a view's URL lights up its page and section", () => {
     const p = locate("/inventory/reconciliation", owner);
     expect(p?.section.label).toBe("Orders");
-    expect(p?.page?.label).toBe("Invoices");
-    expect(p?.page?.tabs.map((t) => t.label)).toEqual(["Invoices", "Invoice match"]);
+    expect(p?.page?.label).toBe("Bills");
+    expect(p?.page?.tabs.map((t) => t.label)).toEqual(["Bills", "Bill match"]);
   });
 
   it("a deep URL under a page still lands on that page", () => {
-    expect(locate("/inventory/orders/abc-123", owner)?.page?.label).toBe("Supplier orders");
-  });
-
-  it("a page links to its first view the user can open", () => {
-    const pages = railPages(section("Orders"), owner);
-    expect(pages.map((p) => p.label)).toEqual(["Supplier chats", "Supplier orders", "Invoices", "Suppliers"]);
-    expect(pages.find((p) => p.label === "Invoices")?.href).toBe("/inventory/invoices");
+    expect(locate("/inventory/orders/abc-123", owner)?.page?.label).toBe("Orders");
+    expect(locate("/hr/employees/abc", owner)?.page?.label).toBe("People");
   });
 
   it("pages and tabs follow the user's grants", () => {
     const manager: UserProfile = { id: "m", name: "Mgr", role: "MANAGER", outletId: "x", moduleAccess: ["inventory:invoices"] };
     const pages = railPages(section("Orders"), manager);
-    expect(pages.map((p) => p.label)).toEqual(["Invoices"]);
+    expect(pages.map((p) => p.label)).toEqual(["Bills"]);
+    expect(pages[0].href).toBe("/inventory/invoices");
     expect(railPages(section("Money"), manager)).toEqual([]); // finance:* is owner/admin only
   });
 
-  it("the menu stays decluttered: one question per section, few pages each", () => {
-    // 18 Nov 2026: the menu follows Gosamē Office's sections (owner: "only
-    // follow the ones gosame did"; docs/design/backoffice-structure.md §2f).
-    // Adding a page means taking one away, or a reason here.
-    // 31: Money › Today (owner, 20 Nov 2026: "ok" to Gosamē's Money › Today).
-    const rail = NAV_SECTIONS.filter((s) => s.placement !== "footer");
-    const pages = rail.reduce((n, s) => n + railPages(s, owner).length, 0);
-    expect(pages).toBeLessThanOrEqual(31);
-    expect(rail.map((s) => s.label)).toEqual([
-      "Agents", "Sales", "Customers", "Food", "Stock", "Orders", "Team", "Money", "Standards",
-    ]);
-  });
-
-  it("set-up pages live behind the gear, not in the menu", () => {
+  it("set-up pages live in Settings, not in the menu", () => {
     for (const href of ["/loyalty/missions", "/loyalty/mystery", "/loyalty/admin-claimables", "/pickup/splash-posters", "/inventory/groups", "/finance/coa"]) {
       expect(locate(href, owner)?.section.label, href).toBe("Settings");
     }
   });
 
   it("related views share one page", () => {
-    expect(locate("/reviews/geogrid", owner)?.page?.label).toBe("Reviews");
-    expect(locate("/inventory/transfers", owner)?.page?.label).toBe("Items");
-    expect(locate("/inventory/packaging", owner)?.page?.label).toBe("Recipes");
-    expect(locate("/inventory/perishables", owner)?.page?.label).toBe("Items");
-    expect(locate("/finance/transactions", owner)?.page?.label).toBe("Reports");
-  });
-
-  it("Ads stay in the menu under Customers (owner: \"ads: keep\")", () => {
-    expect(railPages(section("Customers"), owner).map((p) => p.label)).toEqual(["Profiles", "Rewards", "Reviews", "Messages", "Ads"]);
-    expect(locate("/ads/grab", owner)?.page?.tabs.map((t) => t.label)).toEqual(["Google", "Google campaigns", "Optimizer", "GrabFood", "Ad invoices"]);
-  });
-
-  it("Money follows Gosamē's pages exactly", () => {
-    expect(railPages(section("Money"), owner).map((p) => p.label)).toEqual(["Today", "Overview", "Bank inbox", "Cash flow", "Bills", "Reports"]);
-    // Money › Today (owner, 20 Nov 2026), with Tax & close under it, as Gosamē.
-    expect(locate("/finance/today", owner)?.page?.tabs.map((t) => t.label)).toEqual(["Today", "Tax & close"]);
-    expect(locate("/finance/compliance", owner)?.page?.label).toBe("Today");
-    expect(locate("/finance", owner)?.page?.label).toBe("Overview");
-    expect(locate("/finance/cashflow", owner)?.page?.tabs.map((t) => t.label)).toEqual(["Cash flow", "Bank statements", "Regular bills"]);
-    expect(locate("/finance/recon", owner)?.page?.tabs.map((t) => t.label)).toEqual(["Bank inbox", "Stripe settlements"]);
-    expect(locate("/finance/stripe-settlements", owner)?.page?.label).toBe("Bank inbox");
+    const page = (href: string) => locate(href, owner)?.page?.label;
+    expect(page("/reviews/geogrid")).toBe("Reviews");
+    expect(page("/ads/grab")).toBe("Messages and ads"); // owner: "ads: keep"
+    expect(page("/inventory/transfers")).toBe("Waste and transfers");
+    expect(page("/inventory/packaging")).toBe("Recipes");
+    expect(page("/inventory/perishables")).toBe("Stock now");
+    expect(page("/finance/today")).toBe("Overview");
+    expect(page("/finance/stripe-settlements")).toBe("Bank feed");
+    expect(page("/finance/transactions")).toBe("Reports");
   });
 
   it("the home page belongs to no section", () => {

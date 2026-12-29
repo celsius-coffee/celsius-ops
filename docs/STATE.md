@@ -11,6 +11,18 @@ current month.
 
 ## Verified facts
 
+- 2026-12-30 — **The new Office (branch `claude/new-office`, draft PR, NOT live).** Owner:
+  "ok build the new office"; they are asked once more before the team sees it. Menu, Today,
+  Sales, Suppliers and the phone's four tabs: `docs/design/backoffice-structure.md` §2g.
+  No schema change; no POS, staff app, phone app or table order file is touched. Sales
+  totals from `lib/sales/cells.ts` matched `unified-sales.ts` on production for three
+  days (before, during and after the StoreHub switch). `api/command` is deleted: only the
+  old Today used it. The `unified_sales` VIEW splits rows by `source` and `channel`, so
+  filter it with care when comparing.
+
+- 2026-12-29 — **Data clean-up, second round (PR #1351, LIVE; migration
+  `20261229_150000_clean_up_unused_2` applied 30 Dec, about 1:10 AM MYT, and read back:
+  22 tables in `archive`, no new errors).** Owner: "start with improving the
 - 2026-12-30 — **Agents colony** (branch `claude/agents-colony-full`; a shorter version of the same page is PR 1352). Ammar: "add the agents
   colony in celsius aswell". `/agents` now opens on Overview, with Team, Jobs and Performance beside
   the old Waiting / Automations / What they said tabs; the tab is in the address (`?tab=`). Ported

@@ -118,7 +118,7 @@ export default function ReconciliationPage() {
   return (
     <div className="space-y-5 px-4 pt-6 pb-10 md:px-8">
       <div>
-        <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Invoice match</h1>
+        <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Bill match</h1>
         <p className="mt-0.5 text-sm text-text-2">
           What we owe each supplier, how old it is, and payments that do not yet match an invoice.
         </p>

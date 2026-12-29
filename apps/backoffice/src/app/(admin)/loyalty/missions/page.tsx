@@ -110,7 +110,7 @@ export default function MissionsPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">
             <Target className="w-6 h-6" />
-            Mission Pool
+            Challenges
           </h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
             Weekly challenges customers can pick. Customers see active missions in the app each Monday,

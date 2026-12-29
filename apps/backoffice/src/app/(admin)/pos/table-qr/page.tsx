@@ -319,7 +319,7 @@ export default function POSTableQRPage() {
       />
 
       <div className="print:hidden">
-        <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Table QR Codes</h1>
+        <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Table QR codes</h1>
         <p className="text-sm text-muted-foreground mt-0.5">
           Auto-generated from each outlet&rsquo;s floor plan. Customer scans → menu → order + pay on their phone.
         </p>
