@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayLine, group, heading, likeForLike, nextWeek, salesPeriod, todayRef, whyChanged, weeks, type Channel, type SalesCell } from "./math";
+import { dayLine, group, heading, likeForLike, nextWeek, pickDay, salesPeriod, todayRef, whyChanged, weeks, type Channel, type SalesCell } from "./math";
 
 const cell = (o: Partial<SalesCell> = {}): SalesCell =>
   ({ outletId: "a", day: "2026-12-28", hour: 10, channel: "pos" as Channel, early: true, orders: 1, sales: 10, items: 1, memberOrders: 0, memberSales: 0, timed: 0, fast: 0, ...o });
@@ -8,6 +8,13 @@ describe("Today's sums", () => {
   it("compares with the same weekday", () => {
     expect(todayRef("week", "2026-12-30")).toEqual({ days: ["2026-12-23"], label: "Last Wednesday", short: "Last Wed" });
     expect(todayRef("average", "2026-12-30").days).toEqual(["2026-12-23", "2026-12-16", "2026-12-09", "2026-12-02"]);
+  });
+  it("opens on yesterday until the outlets open, unless a day is picked", () => {
+    expect([pickDay("", 2), pickDay(null, 7), pickDay("yesterday", 15), pickDay("today", 2)]).toEqual(["yesterday", "today", "yesterday", "today"]);
+  });
+  it("names a finished day's reference by date", () => {
+    expect(todayRef("week", "2026-12-29", true)).toEqual({ days: ["2026-12-22"], label: "Tuesday, 22 Dec", short: "22 Dec" });
+    expect(todayRef("yesterday", "2026-12-29", true).days).toEqual(["2026-12-28"]);
   });
   it("adds up hour by hour and stops at now; the reference runs to closing", () => {
     const l = dayLine([cell({ hour: 6 }), cell({ hour: 9 })], [cell({ hour: 8, sales: 40 })], 2, 9);
