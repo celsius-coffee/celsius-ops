@@ -1,4 +1,4 @@
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 export default async function Home() {
@@ -9,7 +9,7 @@ export default async function Home() {
     redirect("/login");
   }
 
-  // On a phone the office opens on Chats, as Gosamē's does (owner, 30 Dec 2026).
-  const phone = /Mobi|iPhone|Android.*Mobile/i.test((await headers()).get("user-agent") ?? "");
-  redirect(phone ? "/chats" : "/dashboard");
+  // Office opens on Today, on a phone as on a computer (owner, 30 Dec 2026:
+  // "office main page should be today").
+  redirect("/dashboard");
 }
