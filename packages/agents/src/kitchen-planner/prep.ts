@@ -7,6 +7,7 @@
 // the last counts of these items are weeks old. The recipes on the menu say
 // how much of each a normal day uses, so the list is that, in batches.
 import type { Proposal } from "../core/proposal";
+import { cleanText } from "../core/checks";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
@@ -25,7 +26,7 @@ export function convert(qty: number, from: string, to: string): number | null {
   return (qty * a[1]) / b[1];
 }
 
-export type PrepLine = { name: string; use: number; uom: string; batches: number | null; batchSize: string; minutes: number | null };
+export type PrepLine = { name: string; use: number; uom: string; batches: number | null; batchSize: string; minutes: number | null; yieldQty?: number; yieldUom?: string };
 
 /** Each prep item used on a usual day: how much, and in whole batches of its recipe. Pure. */
 export function prepLines(items: PrepItem[], use: PrepUse): PrepLine[] {
@@ -39,6 +40,7 @@ export function prepLines(items: PrepItem[], use: PrepUse): PrepLine[] {
       name: it.name, use: round(u, u < 10 ? 2 : 0), uom: it.baseUom, batches,
       batchSize: `${round(it.yieldQty, 2)} ${it.yieldUom}`,
       minutes: batches != null && it.minutes ? Math.round(batches * it.minutes) : null,
+      yieldQty: it.yieldQty, yieldUom: it.yieldUom,
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -64,4 +66,26 @@ export function prepProposal(outletId: string, outlet: string, day: string, line
     expiresAt: new Date(`${day}T23:59:59+08:00`).toISOString(),
     payload: { day, lines },
   };
+}
+
+/**
+ * K1's hard checks (kit: each line ties to the recipes): every line has a real amount, whole batches, and batches that
+ * cover the day's use without making more than one batch too many; the card is for the day its key names.
+ */
+export function verifyPrep(p: Proposal): string[] {
+  const d = p.payload as { day?: string; lines?: PrepLine[] } | undefined;
+  if (!d?.lines?.length) return ["the prep list carries no lines to check"];
+  const out = cleanText(p);
+  if (d.day && !p.key.endsWith(`:${d.day}`)) out.push(`the card's key is not for ${d.day}`);
+  for (const l of d.lines) {
+    if (!(Number.isFinite(l.use) && l.use > 0)) { out.push(`${l.name}: the amount is not a real amount`); continue; }
+    if (l.batches == null) continue;
+    if (!Number.isInteger(l.batches) || l.batches < 1) { out.push(`${l.name}: ${l.batches} is not a whole number of batches`); continue; }
+    if (!l.yieldQty || !l.yieldUom) continue;
+    const need = convert(l.use, l.uom, l.yieldUom);
+    if (need == null) continue;
+    if (l.batches * l.yieldQty < need * 0.95) out.push(`${l.name}: ${l.batches} batches of ${l.batchSize} don't cover ${l.use} ${l.uom}`);
+    else if ((l.batches - 1) * l.yieldQty >= need) out.push(`${l.name}: ${l.batches} batches is more than one too many for ${l.use} ${l.uom}`);
+  }
+  return out;
 }

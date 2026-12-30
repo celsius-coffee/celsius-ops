@@ -16,7 +16,7 @@ describe("B1 deliveries not received", () => {
       order({ id: "d", deliveryDate: "2026-09-10", total: 400 }),
       order({ id: "e", status: "COMPLETED" }),
     ], today)!;
-    expect(p.payload).toEqual({ recent: ["a"], backlog: 1, backlogRm: 400 });
+    expect(p.payload).toMatchObject({ recent: ["a"], backlog: 1, backlogRm: 400 });
     expect(p.facts[0]).toContain("due Mon 21 Dec, nothing received");
     expect(p.facts[1]).toBe("1 order (RM 400.00) are more than 7 days past their day and still open: receive them if they came, cancel them if not");
     expect(p.attention).toBe("warn");

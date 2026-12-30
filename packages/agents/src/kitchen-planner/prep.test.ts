@@ -11,7 +11,7 @@ describe("Kitchen planner K1 prep list", () => {
       { productId: "c", name: "Grilled chicken", baseUom: "pcs", yieldQty: 2, yieldUom: "kg", minutes: null },
       { productId: "x", name: "Unused", baseUom: "g", yieldQty: 1, yieldUom: "kg", minutes: null },
     ], new Map([["s", 600], ["c", 12]]));
-    expect(lines).toEqual([
+    expect(lines).toMatchObject([
       { name: "Grilled chicken", use: 12, uom: "pcs", batches: null, batchSize: "2 kg", minutes: null },
       { name: "Sambal", use: 600, uom: "g", batches: 3, batchSize: "250 g", minutes: 60 },
     ]);

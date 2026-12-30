@@ -7,6 +7,7 @@
 // did: orders nobody confirmed or received, price rises, short deliveries,
 // a monthly score per supplier, and items with only one supplier.
 import type { Proposal } from "../core/proposal";
+import { cleanText, isAmount } from "../core/checks";
 
 const DAY = 86_400_000;
 const rm = (n: number) => `RM ${n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -65,8 +66,25 @@ export function chaseProposal(orders: OpenOrder[], today: string): Proposal | nu
     factsShown: 6, decider: "the purchasing person", value: rm(value), amountRm: value,
     actions: [{ key: "handled", label: "Done", primary: true }],
     expiresAt: endOfDayMyt(today),
-    payload: { recent: recent.map((o) => o.id), backlog: backlog.length, backlogRm },
+    payload: { recent: recent.map((o) => o.id), backlog: backlog.length, backlogRm, today, recentRm: recent.map((o) => o.total) },
   };
+}
+
+/**
+ * B1's hard checks: every order listed once, every amount real, the card's value the sum of the orders it lists, and
+ * the summary counting the orders the card holds.
+ */
+export function verifyChase(p: Proposal): string[] {
+  const d = p.payload as { recent?: string[]; backlog?: number; backlogRm?: number; recentRm?: number[] } | undefined;
+  if (!d?.recent || !d.recentRm) return ["the card carries no orders to check"];
+  const out = cleanText(p);
+  if (new Set(d.recent).size !== d.recent.length) out.push("an order is listed twice");
+  if (d.recentRm.length !== d.recent.length || !d.recentRm.every(isAmount)) out.push("an order's amount is missing or not a real amount");
+  const sum = d.recentRm.filter(isAmount).reduce((a, n) => a + n, 0);
+  if (!isAmount(p.amountRm) || Math.abs(sum - p.amountRm) > 0.01) out.push(`the card's value (${p.amountRm}) is not the sum of its orders (${Math.round(sum * 100) / 100})`);
+  if (!isAmount(d.backlogRm) || !Number.isInteger(d.backlog) || (d.backlog ?? 0) < 0) out.push("the backlog is not a real count and amount");
+  if (d.recent.length && !p.summary.startsWith(`${d.recent.length} order`)) out.push(`the summary doesn't count the ${d.recent.length} orders listed`);
+  return out;
 }
 
 // ─── B2 price watch ─────────────────────────────────────────────────────────

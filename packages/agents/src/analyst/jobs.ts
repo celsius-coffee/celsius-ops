@@ -4,7 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { ForecastSales } from "../forecaster/load";
 import type { JobDef } from "../core/run";
 import { addDays, mytDay, mytHour, mytStart } from "../core/time";
-import { briefProposal, median, type OutletDay, type Waiting } from "./brief";
+import { briefProposal, median, verifyBrief, type OutletDay, type Waiting } from "./brief";
 
 type Ctx = { db: PrismaClient; sales?: ForecastSales; names?: Record<string, string> };
 
@@ -26,6 +26,7 @@ export async function loadWaiting(db: Pick<PrismaClient, "$queryRawUnsafe">, nam
 
 export const A1_JOB: JobDef<Ctx> = {
   agent: "analyst", id: "A1",
+  verify: verifyBrief,
   due: (now) => mytHour(now) === 6,
   run: async ({ db, sales, names }, now) => {
     if (!sales) return { proposals: [], status: "failed", issues: ["The runner gave the Analyst no sales to read."], note: "Needs Office's sales" };
@@ -42,7 +43,7 @@ export const A1_JOB: JobDef<Ctx> = {
       });
     }
     const waiting = await loadWaiting(db, names);
-    const p = briefProposal(day, today, rows, waiting);
+    const p = briefProposal(day, today, rows, waiting, outlets.length);
     return { proposals: [p], items: rows.length, note: p.summary };
   },
 };
