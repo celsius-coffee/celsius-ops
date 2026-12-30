@@ -20,8 +20,10 @@ const GOSAME_FIXTURE: JobSpec[] = [
   { agent: "talent", id: "T5", name: "Probation", ceiling: "L1", verifier: true, window: { kind: "runs", n: 4 }, missing: ["at its ceiling: a person decides every probation"] },
   { agent: "payables", id: "P1", name: "Bills run", ceiling: "L3", verifier: true, window: { kind: "runs", n: 20 }, missing: ["every payment through the run (none had been by 28 Nov 2026)", "deliveries recorded, so bills can be matched", "the fire drill", "the owners' payment limit: L1 until they set it (owner, 29 Nov 2026: \"perhaps L1 first\")"], startsAt: "L1" },
 ];
-beforeAll(() => { JOBS.push(...GOSAME_FIXTURE); });
-afterAll(() => { JOBS.splice(JOBS.length - GOSAME_FIXTURE.length, GOSAME_FIXTURE.length); });
+// the fixture stands in for Celsius's own specs while these tests run (the same agent/job keys exist in both)
+const CELSIUS_SPECS = [...JOBS];
+beforeAll(() => { JOBS.splice(0, JOBS.length, ...JOBS.filter((j) => j.agent === "agents-leader"), ...GOSAME_FIXTURE); });
+afterAll(() => { JOBS.splice(0, JOBS.length, ...CELSIUS_SPECS); });
 
 const run = (job: string, at: string, status: RunRow["status"] = "ok", items = 10, agent = "kitchen-planner"): RunRow => ({ agent, job, status, items, at });
 const done = (job: string, at: string, material: boolean, agent = "kitchen-planner"): DecisionRow => ({ agent, job, action: "done", material, byPerson: false, at });
