@@ -12,7 +12,7 @@ current month.
 ## Verified facts
 
 - 2026-12-30 — **The new Office (PR #1353, LIVE 30 Dec, 1:47 AM MYT).** Owner:
-  "ok build the new office", then "Yes, go live". Its name on screen is **Office** (owner, 30 Dec: "change name from backoffice to office"); the web address, folder and env names stay `backoffice`. Menu, Today,
+  "ok build the new office", then "Yes, go live". Its name on screen is **Office** (owner, 30 Dec: "change name from backoffice to office"); the web address, folder and env names stay `backoffice`. It opens on **Today** on every device (owner, 30 Dec: "office main page should be today"; phones used to open on Chats). Menu, Today,
   Sales, Suppliers and the phone's four tabs: `docs/design/backoffice-structure.md` §2g.
   Today shows today or the whole of yesterday, and opens on yesterday before 7 AM (owner,
   30 Dec, 2:51 AM: "when filter yesterday zero data"; the old picker only changed the
