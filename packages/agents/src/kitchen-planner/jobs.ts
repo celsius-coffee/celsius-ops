@@ -4,7 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { JobDef } from "../core/run";
 import type { StockReads } from "../stock-controller/load";
 import { addDays, mytDay, mytHour } from "../core/time";
-import { prepLines, prepProposal, type PrepItem } from "./prep";
+import { prepLines, prepProposal, verifyPrep, type PrepItem } from "./prep";
 
 type Ctx = { db: PrismaClient; stock?: StockReads };
 
@@ -21,6 +21,7 @@ export async function loadPrepItems(db: Pick<PrismaClient, "productRecipe">): Pr
 
 export const K1_JOB: JobDef<Ctx> = {
   agent: "kitchen-planner", id: "K1",
+  verify: verifyPrep,
   due: (now) => mytHour(now) === 7,
   run: async ({ db, stock }, now) => {
     if (!stock) return { proposals: [], status: "failed", issues: ["The runner gave the Kitchen planner no recipe use to read."] };

@@ -44,10 +44,10 @@ export const JOBS: JobSpec[] = [
   { agent: "agents-leader", id: "AL4", name: "Promotions and fortnightly review", ceiling: "L2", verifier: false, window: { kind: "runs", n: 4 }, missing: [] },
   { agent: "agents-leader", id: "AL5", name: "Corrections into lessons", ceiling: "L3", verifier: true, window: { kind: "runs", n: 28 }, missing: [], go: "approve", goWhen: "info", lookBackDays: 28 },
   // Celsius (30 Dec 2026, Ammar: "continue", writing every job's rules): ceilings from each birth kit; the window is
-  // 14 clean runs for a daily job, 4 for a weekly one, 3 for a monthly one. Only F1 and CC1 have a hard check today, so
-  // every other job says the check it needs. F1 starts at L1, so writing its rules moves nothing live.
+  // 14 clean runs for a daily job, 4 for a weekly one, 3 for a monthly one. F1, CC1, A1, K1 and B1 have a hard check (A1, K1, B1 from 30 Dec), so
+  // every other job says the check it needs. Those start at L1, so nothing moves live.
   { agent: "forecaster", id: "F1", name: "Orders and net sales forecast", ceiling: "L3", verifier: true, window: { kind: "runs", n: 14 }, missing: [], toScore: ["14 days of forecasts scored against what was sold"], startsAt: "L1" },
-  { agent: "buyer", id: "B1", name: "Deliveries not received", ceiling: "L3", verifier: false, window: { kind: "runs", n: 14 }, missing: ["a check that every figure on its card ties to the records before the card is shown"] },
+  { agent: "buyer", id: "B1", name: "Deliveries not received", ceiling: "L3", verifier: true, window: { kind: "runs", n: 14 }, missing: [], startsAt: "L1" },
   { agent: "buyer", id: "B2", name: "Price watch", ceiling: "L3", verifier: false, window: { kind: "runs", n: 4 }, missing: ["a check that every figure on its card ties to the records before the card is shown"] },
   { agent: "buyer", id: "B3", name: "Short deliveries", ceiling: "L3", verifier: false, window: { kind: "runs", n: 14 }, missing: ["a check that every figure on its card ties to the records before the card is shown"] },
   { agent: "buyer", id: "B4", name: "Supplier scorecard", ceiling: "L3", verifier: false, window: { kind: "runs", n: 3 }, missing: ["a check that the scorecard ties to the orders and receivings"] },
@@ -78,8 +78,8 @@ export const JOBS: JobSpec[] = [
   { agent: "growth", id: "M5", name: "The week on Google Ads", ceiling: "L3", verifier: false, window: { kind: "runs", n: 4 }, missing: ["a check that each campaign's spend ties to the synced Google Ads figures"] },
   { agent: "cart-closer", id: "CC1", name: "Learn from each chat", ceiling: "L2", verifier: true, window: { kind: "runs", n: 20 }, missing: [], startsAt: "L2" },
   { agent: "cart-closer", id: "CC2", name: "Closing rate", ceiling: "L3", verifier: false, window: { kind: "runs", n: 4 }, missing: ["a check that the rate ties to the chats and bookings, test chats left out"] },
-  { agent: "analyst", id: "A1", name: "Morning brief", ceiling: "L3", verifier: false, window: { kind: "runs", n: 14 }, missing: ["a check that every number matches Office's sales page and no outlet is missing"] },
-  { agent: "kitchen-planner", id: "K1", name: "Prep list", ceiling: "L3", verifier: false, window: { kind: "runs", n: 14 }, missing: ["a check that each line ties to the forecast and the recipes"], toScore: ["the kitchen lead marking lines changed, so the list can be graded"] },
+  { agent: "analyst", id: "A1", name: "Morning brief", ceiling: "L3", verifier: true, window: { kind: "runs", n: 14 }, missing: [], startsAt: "L1" },
+  { agent: "kitchen-planner", id: "K1", name: "Prep list", ceiling: "L3", verifier: true, window: { kind: "runs", n: 14 }, missing: [], toScore: ["the kitchen lead marking lines changed, so the list can be graded"], startsAt: "L1" },
   { agent: "floor-planner", id: "FP1", name: "Serving times", ceiling: "L3", verifier: false, window: { kind: "runs", n: 4 }, missing: ["a check that every figure on its card ties to the records before the card is shown"] },
 ];
 

@@ -10,7 +10,7 @@ import type { JobDef } from "../core/run";
 import { proposalsByJob } from "../core/store";
 import { lastWeekStart, mytDay, mytHour, mytStart, weekKey } from "../core/time";
 import { loadDeliveries, loadItemSpend, loadMonthOrders, loadOpenOrders, loadPriceLines } from "./load";
-import { SCORECARD_KEY, chaseProposal, priceChanges, priceProposal, scoreSuppliers, scorecardProposal, shortProposal, singleSourceProposal } from "./watch";
+import { SCORECARD_KEY, chaseProposal, verifyChase, priceChanges, priceProposal, scoreSuppliers, scorecardProposal, shortProposal, singleSourceProposal } from "./watch";
 
 type Ctx = { db: PrismaClient };
 const DAY = 86_400_000;
@@ -23,6 +23,7 @@ export const prevMonth = (month: string) => {
 
 export const B1_JOB: JobDef<Ctx> = {
   agent: "buyer", id: "B1",
+  verify: verifyChase,
   due: (now) => mytHour(now) === 10,
   run: async ({ db }, now) => {
     const orders = await loadOpenOrders(db, now);
