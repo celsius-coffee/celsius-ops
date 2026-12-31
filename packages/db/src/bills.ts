@@ -97,8 +97,7 @@ export async function nextBillRef(tx: Pick<Tx, "$queryRaw">, outletCode: string)
 
 /**
  * Next GRNI placeholder number, used when the supplier's own number is not
- * known yet. Same shape as mintPlaceholderNumber, but counted from the highest
- * number in use so a deleted bill can never cause a repeat.
+ * known yet. Counted from the highest number in use so a deleted bill can never cause a repeat.
  */
 export async function nextPlaceholderNumber(tx: Pick<Tx, "$queryRaw">, outletCode: string): Promise<string> {
   const rows = await tx.$queryRaw<Array<{ last: number | null }>>`

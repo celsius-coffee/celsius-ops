@@ -5,6 +5,8 @@ import {
   canReceiveTransfer,
   isOverpayment,
   isPayerRole,
+  paymentEffect,
+  statusAfterCancelledPayment,
   missingInvoiceReason,
   moneyHasMoved,
   receiptRequirementMode,
@@ -103,5 +105,26 @@ describe("missingInvoiceReason", () => {
   it("leaves staff claims and transfers alone", () => {
     expect(missingInvoiceReason({ ...bill, paymentType: "STAFF_CLAIM", invoiceNumber: "GRNI-3915" })).toBeNull();
     expect(missingInvoiceReason({ ...bill, paymentType: "INTERNAL_TRANSFER", photoCount: 0 })).toBeNull();
+  });
+});
+
+describe("paymentEffect", () => {
+  const bill = { amount: 300, amountPaid: 0, depositAmount: 150 };
+  it("pays the bill only when the money covers it", () => {
+    expect(paymentEffect(bill, 300)).toEqual({ status: "PAID", amountPaid: 300 });
+    expect(paymentEffect(bill, 299.6)).toEqual({ status: "PAID", amountPaid: 300 });
+  });
+  it("records a deposit, a part payment and the balance", () => {
+    expect(paymentEffect(bill, 150)).toEqual({ status: "DEPOSIT_PAID", amountPaid: 150 });
+    expect(paymentEffect(bill, 40)).toEqual({ status: "PARTIALLY_PAID", amountPaid: 40 });
+    expect(paymentEffect({ ...bill, amountPaid: 150 }, 150)).toEqual({ status: "PAID", amountPaid: 300 });
+  });
+});
+
+describe("statusAfterCancelledPayment", () => {
+  it("keeps a deposit that was already paid", () => {
+    expect(statusAfterCancelledPayment({ amountPaid: 0, depositPaidAt: null })).toBe("PENDING");
+    expect(statusAfterCancelledPayment({ amountPaid: 57.5, depositPaidAt: new Date() })).toBe("DEPOSIT_PAID");
+    expect(statusAfterCancelledPayment({ amountPaid: 40, depositPaidAt: null })).toBe("PARTIALLY_PAID");
   });
 });

@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { nextPlaceholderNumber } from "@celsius/db";
 
 /**
  * GRNI placeholder invoice numbers.
@@ -69,23 +70,8 @@ export function numberShapeMatchesHistory(n: string, history: string[]): boolean
   return shapes.has(numberShape(n));
 }
 
-/**
- * Mint the next placeholder number. Keeps the legacy global counter (count of
- * all invoices) for sequence continuity; the prefix + outlet code carry the
- * meaning. Falls back to `GRNI-<n>` when the outlet can't be resolved.
- */
-export async function mintPlaceholderNumber(
-  prisma: PrismaClient,
-  outletId?: string | null,
-): Promise<string> {
-  const seq = String((await prisma.invoice.count()) + 1).padStart(4, "0");
-  if (outletId) {
-    try {
-      const outlet = await prisma.outlet.findUnique({ where: { id: outletId }, select: { code: true } });
-      if (outlet?.code) return `GRNI-${outlet.code}-${seq}`;
-    } catch {
-      /* fall through to the plain form */
-    }
-  }
-  return `GRNI-${seq}`;
+/** Mint the next placeholder number, with the outlet's code when it is known. */
+export async function mintPlaceholderNumber(db: Pick<PrismaClient, "outlet" | "$queryRaw">, outletId?: string | null): Promise<string> {
+  const outlet = outletId ? await db.outlet.findUnique({ where: { id: outletId }, select: { code: true } }).catch(() => null) : null;
+  return nextPlaceholderNumber(db, outlet?.code ?? "");
 }

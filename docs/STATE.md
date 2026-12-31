@@ -11,7 +11,18 @@ current month.
 
 ## Verified facts
 
-- 2026-12-31 — **Buyer suggests, Tito approves, then the PO goes out (PR, not merged).** Owner: "tito approve first
+- 2026-12-31 — **Order-to-payment QA (branch `claude/qa-order-to-payment`, PR, not merged: it touches payments, so it
+  waits for the owner's yes).** Every step was run through the real Office and staff routes on a throwaway database.
+  Receiving (`packages/db/src/po-receipt.ts`, shared by both apps): one tap is one delivery, a line that isn't counted keeps
+  the order open, the delivery charge stays in the total (99 orders had lost RM2,473.50), counts can't be negative, the
+  approver can't count in Office either. Payment: a bank line or proof of payment smaller than the bill records a deposit or
+  part payment instead of PAID (`paymentEffect`), a paid bill can't be set back to unpaid by a status change, a supplier
+  number can't be reused by editing a bill, the staff app can't change a bill once a payment started. Not changed: paying
+  before anything is received only warns (`INVOICE_PAY_REQUIRE_RECEIPT`), and the Telegram reader doesn't match a balance
+  proof to a deposit-paid bill by itself (one supplier uses deposits; a person picks the bill). Still to do on live data:
+  9 bills the bank paid on 30 Dec still show unpaid (draft PR #1339 settles those), 12 numbered bills have no file.
+
+- 2026-12-31 — **Buyer suggests, Tito approves, then the PO goes out (PR #1365, LIVE 31 Dec, 10:47 PM MYT).** Owner: "tito approve first
   before sending any po." and "so buyer agent will start suggestions first". Who approves is in `app_settings`
   `po_approvers` (`{approvers, owners, since}`), read by `packages/shared/src/po-approval.ts` in every route that
   approves or sends: Office PATCH, staff app PATCH (it had no status rules at all before), the 1512 outbox. No row =
@@ -34,7 +45,7 @@ current month.
   rarely quote order numbers (2 of 224 messages), so an order also counts as posted when one of us sent a list
   naming its outlet.
 
-- 2026-12-31 — **Staff ops reminders on WhatsApp removed (PR, not merged).** Owner: "remove
+- 2026-12-31 — **Staff ops reminders on WhatsApp removed (PR #1363, merged).** Owner: "remove
   staff reminders. no need anymore for ops". Gone, to staff and managers: clock-in, overdue
   checklist, store status, stock count, audits due, guest feedback, review backlog, roster not
   published, and the "auto-suppressed" notice. The `ops-nudges` jobs stay but only record to

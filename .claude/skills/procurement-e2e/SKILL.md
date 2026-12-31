@@ -77,3 +77,8 @@ the sections above._
   ADHOC, row has a package). Seeding a test needs a PRICED, PACKAGED
   SupplierProduct row on an ACTIVE supplier — a RM0 row or the auto-created
   ADHOC link will not produce a recommendation.
+- **2026-12-31** — To test order to payment without touching production, call the real
+  route handlers from a vitest file against a local Postgres (mock only auth, `after` and
+  the finance client), and fire the same request twice with `Promise.all`: that is how the
+  double receipt on a double tap showed up. Always test a payment SMALLER than the bill
+  too; bank matching and proof of payment both used to mark the whole bill PAID.

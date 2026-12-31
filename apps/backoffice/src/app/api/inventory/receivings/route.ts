@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import type { Prisma } from "@celsius/db";
-import { resolveReceiptPackages, moveStock } from "@celsius/db";
+import { moveStock, poLineFor, reconcilePoReceipts, resolveReceiptPackages, withNumberRetry } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { computeDepositAmount } from "@/lib/inventory/deposit";
@@ -165,6 +165,9 @@ class ReceivingRefused extends Error {
 const refuse = (payload: Record<string, unknown>, status: number) =>
   new ReceivingRefused(NextResponse.json(payload, { status }));
 
+/** The same person sending the same count within this time is a repeat, not a second delivery. */
+const REPEAT_MS = 5 * 60_000;
+
 const RECEIVING_STATUSES = new Set(["COMPLETE", "PARTIAL", "DISPUTED"]);
 
 /**
@@ -219,15 +222,15 @@ export async function POST(req: NextRequest) {
   const photos: string[] = Array.isArray(invoicePhotos) ? invoicePhotos : [];
 
   try {
-    const receiving = await prisma.$transaction(
+    const receiving = await withNumberRetry(() => prisma.$transaction(
       async (tx) => {
         // ── 1. Resolve context from the server-side record (under lock) ─────
         let outletId: string;
         let supplierId: string | null = null;
-        // Ordered qty per PO line, keyed product::package. This is the ONLY
+        // The PO's lines. The quantity snapshotted from them is the ONLY
         // surviving record of what was ordered, because the reconcile below
         // overwrites OrderItem.quantity with the received total.
-        const orderedQtyMap = new Map<string, number>();
+        let poLines: { productId: string; productPackageId: string | null; quantity: unknown; productPackage: { conversionFactor: unknown } | null }[] = [];
         // PO package per product — a client that omits productPackageId still
         // books stock in base UOM via the PO line's package.
         const poPkgMap = new Map<string, string | null>();
@@ -238,9 +241,11 @@ export async function POST(req: NextRequest) {
             where: { id: orderId },
             select: {
               status: true,
+              approvedById: true,
               outletId: true,
               supplierId: true,
-              items: { select: { productId: true, productPackageId: true, quantity: true } },
+              items: { select: { productId: true, productPackageId: true, quantity: true, productPackage: { select: { conversionFactor: true } } } },
+              receivings: { select: { createdAt: true, receivedById: true, items: { select: { productId: true, receivedQty: true } } } },
             },
           });
           if (!order) throw refuse({ error: "Order not found" }, 404);
@@ -251,10 +256,19 @@ export async function POST(req: NextRequest) {
           if (!canReceiveOrder(order.status)) {
             throw refuse({ error: orderNotReceivableMessage(order.status), code: "ORDER_NOT_RECEIVABLE" }, 400);
           }
+          // Same rule as the staff app: the approver doesn't also count what arrived.
+          if (order.approvedById === caller.id && caller.role !== "OWNER" && caller.role !== "ADMIN") {
+            throw refuse({ error: "You approved this order, so someone else needs to count the delivery.", code: "APPROVER_CANNOT_RECEIVE" }, 403);
+          }
+          // A short delivery leaves the PO receivable, so a repeated save is caught here.
+          const sameCount = (list: { productId: string; receivedQty: unknown }[]) => list.map((i) => `${i.productId}:${Number(i.receivedQty)}`).sort().join("|");
+          if (order.receivings.some((r) => r.receivedById === caller.id && Date.now() - r.createdAt.getTime() < REPEAT_MS && sameCount(r.items) === sameCount(items))) {
+            throw refuse({ error: "This delivery is already saved.", code: "ALREADY_SAVED" }, 409);
+          }
           outletId = order.outletId;
           supplierId = order.supplierId;
+          poLines = order.items;
           for (const oi of order.items) {
-            orderedQtyMap.set(`${oi.productId}::${oi.productPackageId ?? ""}`, Number(oi.quantity));
             if (!poPkgMap.has(oi.productId)) poPkgMap.set(oi.productId, oi.productPackageId ?? null);
           }
         } else if (isTransfer) {
@@ -277,22 +291,6 @@ export async function POST(req: NextRequest) {
         } else {
           outletId = String(body.outletId);
           supplierId = body.supplierId ? String(body.supplierId) : null;
-        }
-
-        // Ordered qty: from the PO when there is one (never the client's
-        // figure); the client's own number only for ad-hoc / transfer lines.
-        const resolveOrderedQty = (i: ReceivingLine): number | null => {
-          if (orderId) return orderedQtyMap.get(`${i.productId}::${i.productPackageId ?? ""}`) ?? null;
-          return i.orderedQty ?? null;
-        };
-
-        let receivingStatus: string = typeof status === "string" && RECEIVING_STATUSES.has(status) ? status : "COMPLETE";
-        if (orderId) {
-          const hasShort = items.some((i) => {
-            const ordered = resolveOrderedQty(i);
-            return ordered !== null && Number(i.receivedQty) < ordered;
-          });
-          if (hasShort) receivingStatus = "PARTIAL";
         }
 
         // ── 2. Resolve every line to a package before writing ─────────────
@@ -322,6 +320,17 @@ export async function POST(req: NextRequest) {
         }
         const resolved = resolution.resolved;
 
+        // Ordered qty: from the PO when there is one (never the client's
+        // figure), in the package that was counted; the client's own number
+        // only for ad-hoc / transfer lines.
+        const ordered = items.map((i, idx): number | null => {
+          if (!orderId) return i.orderedQty ?? null;
+          const line = poLineFor(poLines, { productId: i.productId, productPackageId: resolved[idx].productPackageId });
+          return line ? (Number(line.quantity) * Number(line.productPackage?.conversionFactor ?? 1)) / resolved[idx].conversionFactor : null;
+        });
+        let receivingStatus: string = typeof status === "string" && RECEIVING_STATUSES.has(status) ? status : "COMPLETE";
+        if (orderId && items.some((i, idx) => ordered[idx] !== null && Number(i.receivedQty) < ordered[idx])) receivingStatus = "PARTIAL";
+
         // ── 3. Receiving row ──────────────────────────────────────────────
         const created = await tx.receiving.create({
           data: {
@@ -337,7 +346,7 @@ export async function POST(req: NextRequest) {
               create: items.map((i, idx) => ({
                 productId: i.productId,
                 productPackageId: resolved[idx].productPackageId,
-                orderedQty: resolveOrderedQty(i),
+                orderedQty: ordered[idx],
                 receivedQty: Number(i.receivedQty),
                 expiryDate: i.expiryDate ? new Date(i.expiryDate) : null,
                 discrepancyReason: i.discrepancyReason || null,
@@ -364,55 +373,7 @@ export async function POST(req: NextRequest) {
         // rows (orderedQty vs receivedQty).
         let orderTotalAfter: number | null = null;
         if (orderId) {
-          const allReceivings = await tx.receiving.findMany({
-            where: { orderId },
-            select: { items: { select: { productId: true, productPackageId: true, receivedQty: true, orderedQty: true } } },
-          });
-          const cumulativeByLine = new Map<string, number>();
-          const originalOrdered = new Map<string, number>();
-          for (const r of allReceivings) {
-            for (const it of r.items) {
-              const key = `${it.productId}::${it.productPackageId ?? ""}`;
-              cumulativeByLine.set(key, (cumulativeByLine.get(key) ?? 0) + Number(it.receivedQty));
-              if (it.orderedQty != null) {
-                originalOrdered.set(key, Math.max(originalOrdered.get(key) ?? 0, Number(it.orderedQty)));
-              }
-            }
-          }
-          // Short-delivery detection against the ORIGINAL ordered qty (MAX of
-          // the per-receiving snapshots — OrderItem.quantity is overwritten below).
-          let stillShort = false;
-          for (const [key, cum] of cumulativeByLine) {
-            const ordered = originalOrdered.get(key);
-            if (ordered !== undefined && cum < ordered) {
-              stillShort = true;
-              break;
-            }
-          }
-
-          const orderItems = await tx.orderItem.findMany({
-            where: { orderId },
-            select: { id: true, productId: true, productPackageId: true, unitPrice: true, quantity: true },
-          });
-          let newTotalAmount = 0;
-          for (const oi of orderItems) {
-            const key = `${oi.productId}::${oi.productPackageId ?? ""}`;
-            const cumReceived = cumulativeByLine.get(key);
-            const newQty = cumReceived ?? Number(oi.quantity);
-            const lineTotal = newQty * Number(oi.unitPrice);
-            newTotalAmount += lineTotal;
-            if (cumReceived !== undefined && cumReceived !== Number(oi.quantity)) {
-              await tx.orderItem.update({ where: { id: oi.id }, data: { quantity: cumReceived, totalPrice: lineTotal } });
-            }
-          }
-
-          // A short delivery leaves the PO PARTIALLY_RECEIVED (still receivable,
-          // still chased) instead of force-completing. Fully received → COMPLETED.
-          await tx.order.update({
-            where: { id: orderId },
-            data: { totalAmount: newTotalAmount, status: stillShort ? "PARTIALLY_RECEIVED" : "COMPLETED" },
-          });
-          orderTotalAfter = newTotalAmount;
+          orderTotalAfter = (await reconcilePoReceipts(tx, orderId)).total;
         }
 
         // ── 6. Transfer → RECEIVED (status was verified under the lock) ───
@@ -445,7 +406,10 @@ export async function POST(req: NextRequest) {
               existingForOrder.status === "PENDING";
             const updateData: Record<string, unknown> = {};
             if (photos.length > 0) updateData.photos = { push: photos };
-            if (isPlaceholder && orderTotalAfter != null) updateData.amount = orderTotalAfter;
+            if (isPlaceholder && orderTotalAfter != null) {
+              updateData.amount = orderTotalAfter;
+              updateData.depositAmount = await computeDepositAmount(supplierId, orderTotalAfter);
+            }
             if (Object.keys(updateData).length > 0) {
               await tx.invoice.update({ where: { id: existingForOrder.id }, data: updateData });
             }
@@ -471,7 +435,7 @@ export async function POST(req: NextRequest) {
               });
             }
 
-            const invoiceNumber = await mintPlaceholderNumber(prisma, outletId);
+            const invoiceNumber = await mintPlaceholderNumber(tx, outletId);
             const depositAmount = await computeDepositAmount(supplierId, Number(totalAmount));
             await tx.invoice.create({
               data: {
@@ -493,7 +457,7 @@ export async function POST(req: NextRequest) {
         return created;
       },
       { timeout: 20_000 },
-    );
+    ));
 
     return NextResponse.json(receiving, { status: 201 });
   } catch (err) {
