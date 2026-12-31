@@ -34,6 +34,7 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/buyer/`, birth kit `docs/agents/buy
 - B3 Short deliveries, daily 7 PM. Ceiling L3 to flag.
 - B4 Supplier scorecard, the 1st. Ceiling L3.
 - B5 Items with one supplier, the 1st. Ceiling L3 to flag.
+- B6 Ask the supplier's WhatsApp group about late orders, daily 10 AM. A person approves each message. Ceiling L1.
 
 ## 2. Stock controller (inventory and food cost)
 Born 23 Dec 2026 at L1 (`packages/agents/src/stock-controller/`, birth kit `docs/agents/stock-controller/birth-kit.md`). Par recalculation, the consumption engine and count auto-approve stay as they are.

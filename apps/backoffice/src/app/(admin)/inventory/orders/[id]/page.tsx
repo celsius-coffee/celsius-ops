@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { SendOrderByHand } from "@/components/inventory/SendOrderByHand";
+import { SendOrderByHand, type SupplierGroup } from "@/components/inventory/SendOrderByHand";
 import { buildOrderMessage } from "@/lib/inventory/order-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +39,7 @@ type OrderDetail = {
   notes: string | null;
   deliveryDate: string | null;
   outlet: { id: string; name: string; address?: string | null };
+  supplierGroup?: SupplierGroup | null;
   supplier: {
     id: string;
     name: string;
@@ -256,6 +257,7 @@ export default function EditOrderPage({ params }: { params: Promise<{ id: string
             <SendOrderByHand
               orderId={order.id}
               phone={order.supplier?.phone}
+              group={order.supplierGroup}
               message={message}
               blockedReason={hasUnsavedChanges ? "Save your changes first, so the message matches the order." : undefined}
               onSent={() => router.push("/inventory/orders")}

@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { nextOrderNumberBase } from "@/lib/inventory/order-number";
+import { orderGroupState } from "@/lib/supplier-groups/order-state";
 import { guardOrderLinePrices } from "@/lib/inventory/po-price-guard";
 
 export async function GET(req: NextRequest) {
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest) {
       approvedAt: true,
       createdAt: true,
       outlet: { select: { name: true, code: true } },
-      supplier: { select: { id: true, name: true, phone: true, depositPercent: true, depositTermsDays: true } },
+      supplier: { select: { id: true, name: true, phone: true, waGroupName: true, depositPercent: true, depositTermsDays: true } },
       createdBy: { select: { name: true } },
       approvedBy: { select: { name: true } },
       items: {
@@ -111,6 +112,7 @@ export async function GET(req: NextRequest) {
         : [{ createdAt: "desc" as const }],
   });
 
+  const groupState = await orderGroupState(orders.filter((o) => o.status === "APPROVED").map((o) => o.id));
   const mapped = orders.map((o) => ({
     id: o.id,
     orderNumber: o.orderNumber,
@@ -120,6 +122,7 @@ export async function GET(req: NextRequest) {
     supplierId: o.supplier?.id ?? null,
     supplier: o.supplier?.name ?? "Unknown",
     supplierPhone: o.supplier?.phone ?? "",
+    supplierGroup: o.supplier?.waGroupName ? { name: o.supplier.waGroupName, on: groupState.on, status: groupState.status.get(o.id) ?? null } : null,
     status: o.status,
     totalAmount: Number(o.totalAmount),
     deliveryCharge: Number(o.deliveryCharge ?? 0),

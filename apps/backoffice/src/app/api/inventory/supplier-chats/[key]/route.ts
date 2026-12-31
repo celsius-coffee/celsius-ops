@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import type { OrderStatus, InvoiceStatus } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
+import { buyer } from "@celsius/agents";
 import { paymentModel } from "@/lib/inventory/payment-model";
 
 // One supplier thread: the full message history for a counterparty number,
@@ -56,6 +57,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
     }
   }
 
+  // A supplier with no number saved is listed under its own id.
+  if (!supplierId) supplierId = (await prisma.supplier.findUnique({ where: { id: key }, select: { id: true } }))?.id ?? null;
+
   let supplier:
     | null
     | {
@@ -66,6 +70,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
         paymentTerms: string | null;
         leadTimeDays: number;
         automationMode: "OFF" | "ASSIST" | "AUTO";
+        waGroupName: string | null;
         paymentModel?: { model: string; label: string; note: string; popDeliveryCritical: boolean };
       } = null;
   let context = {
@@ -105,7 +110,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
     const [s, openPOs, recentPOs, unpaid, overdue, unpaidList, draftList] = await Promise.all([
       prisma.supplier.findUnique({
         where: { id: supplierId },
-        select: { id: true, name: true, phone: true, deliveryDays: true, paymentTerms: true, leadTimeDays: true, depositPercent: true, automationMode: true },
+        select: { id: true, name: true, phone: true, deliveryDays: true, paymentTerms: true, leadTimeDays: true, depositPercent: true, automationMode: true, waGroupName: true },
       }),
       prisma.order.count({ where: openFilter }),
       prisma.order.findMany({
@@ -305,5 +310,23 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
     };
   }
 
-  return NextResponse.json({ key, supplierId, supplier, context, windowOpen, canColdPrompt, humanHandling, messages, agentProposal, agentReSource });
+  // What was said in the supplier's WhatsApp group on 019-785 1512, and what waits to go there.
+  const [groupRows, ours, waiting, groupSending] = supplierId
+    ? await Promise.all([
+        prisma.supplierGroupMessage.findMany({ where: { supplierId }, orderBy: { sentAt: "desc" }, take: 300 }),
+        buyer.ourSenders(prisma),
+        prisma.supplierOutbox.findMany({ where: { supplierId, status: { in: ["QUEUED", "SENDING", "FAILED"] }, approvedAt: { gte: new Date(Date.now() - 7 * 86_400_000) } }, orderBy: { approvedAt: "asc" } }),
+        buyer.groupSendingOn(prisma),
+      ])
+    : [[], new Set<string>(), [], false];
+  const said = [
+    ...messages.map((m) => ({ ...m, timestamp: m.timestamp.toISOString(), group: false, sender: null as string | null })),
+    ...groupRows.map((m) => ({
+      id: `group:${m.id}`, waMessageId: null, direction: m.fromUs || (m.senderId && ours.has(m.senderId)) ? "outbound" : "inbound",
+      type: m.type, body: m.body ?? m.fileName, mediaUrl: null, status: null, timestamp: m.sentAt.toISOString(), group: true, sender: m.sender,
+    })),
+  ].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const outbox = waiting.map((m) => ({ id: m.id, body: m.body, status: m.status, note: m.note }));
+
+  return NextResponse.json({ groupSending, outbox, key, supplierId, supplier, context, windowOpen, canColdPrompt, humanHandling, messages: said, agentProposal, agentReSource });
 }

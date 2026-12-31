@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { useFetch } from "@/lib/use-fetch";
 import { KeyNumber } from "@/components/ui/key-number";
 import { EditOrderModal } from "@/components/inventory/EditOrderModal";
-import { SendOrderByHand } from "@/components/inventory/SendOrderByHand";
+import { SendOrderByHand, type SupplierGroup } from "@/components/inventory/SendOrderByHand";
 import { buildOrderMessage, orderWhatsAppLinks } from "@/lib/inventory/order-message";
 import {
   Search,
@@ -70,6 +70,7 @@ type Order = {
   supplierId: string;
   supplier: string;
   supplierPhone: string;
+  supplierGroup?: SupplierGroup | null;
   status: string;
   totalAmount: number;
   notes: string | null;
@@ -358,7 +359,7 @@ export default function OrdersPage() {
                   {order.status === "APPROVED" && (
                     <div className="mt-3">
                       <p className="mb-2 text-[13px] text-text-2">Approved. Open WhatsApp, press Send there, then mark it as sent.</p>
-                      <SendOrderByHand orderId={order.id} phone={order.supplierPhone} message={messageFor(order)} onSent={() => loadOrders()} />
+                      <SendOrderByHand orderId={order.id} phone={order.supplierPhone} group={order.supplierGroup} message={messageFor(order)} onSent={() => loadOrders()} />
                     </div>
                   )}
                   <div className="mt-3 flex flex-wrap gap-2">

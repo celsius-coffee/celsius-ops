@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const caller = await getUserFromHeaders(req.headers);
   if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const [rows, suppliers, staff] = await Promise.all([
+  const [rows, suppliers, staff, groupLast] = await Promise.all([
     prisma.whatsAppMessage.findMany({
       orderBy: { timestamp: "desc" },
       take: 1000,
@@ -38,13 +38,19 @@ export async function GET(req: NextRequest) {
     }),
     prisma.supplier.findMany({
       where: { status: "ACTIVE" },
-      select: { id: true, name: true, phone: true, automationMode: true },
+      select: { id: true, name: true, phone: true, automationMode: true, waGroupName: true },
     }),
     // Staff phones — used to drop internal Ops Pulse / clock-in threads from the supplier
     // inbox (a number that's a staff member but no supplier isn't a supplier conversation).
     prisma.user.findMany({ where: { phone: { not: null } }, select: { phone: true } }),
+    // The newest message in each supplier's WhatsApp group (019-785 1512).
+    prisma.supplierGroupMessage.findMany({
+      distinct: ["supplierId"], orderBy: [{ supplierId: "asc" }, { sentAt: "desc" }],
+      select: { supplierId: true, body: true, fileName: true, type: true, sentAt: true, sender: true },
+    }),
   ]);
 
+  const inGroup = new Map(groupLast.map((m) => [m.supplierId, { at: m.sentAt, preview: `${m.sender ? `${m.sender}: ` : ""}${m.body ?? m.fileName ?? `[${m.type}]`}` }]));
   const byId = new Map(suppliers.map((s) => [s.id, s]));
   const byPhone = new Map<string, (typeof suppliers)[number]>();
   for (const s of suppliers) {
@@ -172,6 +178,7 @@ export async function GET(req: NextRequest) {
     awaitingDelivery: boolean;
     registered: boolean;
     automationMode: "OFF" | "ASSIST" | "AUTO" | null;
+    group: string | null;
     hasMessages: boolean;
   };
 
@@ -188,13 +195,17 @@ export async function GET(req: NextRequest) {
       t.pendingProposal ||
       (!!t.lastInbound && ATTENTION_RX.test(t.lastInbound)) ||
       (!!t.supplierId && overdue.has(t.supplierId));
+    // A group message moves the chat up and shows as its last line; it never sets "needs reply":
+    // our own people write there from numbers WhatsApp doesn't name.
+    const g = t.supplierId ? inGroup.get(t.supplierId) : undefined;
+    const newer = g && g.at > t.lastAt ? g : null;
     out.push({
       key: t.key,
       supplierId: t.supplierId,
       name: s?.name ?? `+${t.key}`,
       phone: s?.phone ?? t.key,
-      preview: t.preview.slice(0, 60),
-      lastAt: t.lastAt,
+      preview: (newer?.preview ?? t.preview).slice(0, 60),
+      lastAt: newer?.at ?? t.lastAt,
       count: t.count,
       needsAttention,
       pendingProposal: t.pendingProposal,
@@ -203,19 +214,21 @@ export async function GET(req: NextRequest) {
       awaitingDelivery: !!t.supplierId && deliverySet.has(t.supplierId),
       registered: !!s,
       automationMode: s?.automationMode ?? null,
+      group: s?.waGroupName ?? null,
       hasMessages: true,
     });
   }
   // Append every supplier that has no thread yet.
   for (const s of suppliers) {
     if (supplierWithThread.has(s.id)) continue;
+    const g = inGroup.get(s.id);
     out.push({
       key: digits(s.phone) || s.id,
       supplierId: s.id,
       name: s.name,
       phone: s.phone ?? "",
-      preview: "",
-      lastAt: null,
+      preview: g?.preview.slice(0, 60) ?? "",
+      lastAt: g?.at ?? null,
       count: 0,
       needsAttention: overdue.has(s.id),
       pendingProposal: false,
@@ -224,7 +237,8 @@ export async function GET(req: NextRequest) {
       awaitingDelivery: deliverySet.has(s.id),
       registered: true,
       automationMode: s.automationMode,
-      hasMessages: false,
+      group: s.waGroupName,
+      hasMessages: !!g,
     });
   }
 
