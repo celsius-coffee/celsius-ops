@@ -160,6 +160,11 @@ export {
 } from "./cart-booking-copy";
 export {
   isWhatsAppCloudConfigured,
+  isWhatsAppUserId,
+  whatsAppAddress,
+  whatsAppRecipient,
+  whatsAppContactLabel,
+  phoneTypedInMessage,
   sendWhatsAppCloudText,
   sendWhatsAppCloudTemplate,
   sendWhatsAppCloudDocument,

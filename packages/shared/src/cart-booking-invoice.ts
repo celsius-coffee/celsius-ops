@@ -196,7 +196,7 @@ export async function buildCartInvoicePdf(input: CartInvoiceInput): Promise<Uint
   y = factsTop - 18;
   const left = [
     ["Customer", input.customerName],
-    ["Phone", input.phone.startsWith("+") ? input.phone : `+${input.phone}`],
+    ["Phone", /^\d+$/.test(input.phone) ? `+${input.phone}` : input.phone],
     ["Event date", input.eventDate],
     ["Event time", input.eventTime],
     ["Venue", input.venueAddress || "Venue to be confirmed"],

@@ -11,6 +11,15 @@ current month.
 
 ## Verified facts
 
+- 2026-12-31 — **WhatsApp messages without a phone number (PR, not merged).** People with a
+  WhatsApp username can write to us with no `from`, only `from_user_id` ("MY.156..."). The first
+  two, 30 and 31 Dec, were cart enquiries: every reply failed and both shared one
+  `CartBookingThread` with an empty phone. Now `lib/whatsapp/identity.ts` resolves the sender (known
+  phone, else the user ID), the ID is stored whole in the phone fields, and Meta takes it in
+  `recipient`, not `to` (`whatsAppRecipient`). Never strip such an ID to digits: use
+  `whatsAppAddress`. A refused or undelivered cart reply marks the chat "Needs reply". Not yet
+  proven with a real send to a user ID. Resume: split the old shared row (needs owner's go).
+
 - 2026-12-30 — **The new Office (PR #1353, LIVE 30 Dec, 1:47 AM MYT).** Owner:
   "ok build the new office", then "Yes, go live". Its name on screen is **Office** (owner, 30 Dec: "change name from backoffice to office"); the web address, folder and env names stay `backoffice`. It opens on **Today** on every device (owner, 30 Dec: "office main page should be today"; phones used to open on Chats). Menu, Today,
   Sales, Suppliers and the phone's four tabs: `docs/design/backoffice-structure.md` §2g.

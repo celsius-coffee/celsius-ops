@@ -1,6 +1,8 @@
+import { whatsAppContactLabel } from "@celsius/shared";
 import { prisma } from "@/lib/prisma";
 import { isCartTestThread } from "./test-mode";
 import { readCartNeedsHuman } from "./handoff";
+import { typedPhoneFor } from "./contact";
 import { canonicalPhone, isCartWindowOpen } from "./window";
 
 export async function listCartThreads(now = new Date()) {
@@ -22,6 +24,7 @@ export async function listCartThreads(now = new Date()) {
     });
     out.push({
       phone: t.phone,
+      contact: whatsAppContactLabel(t.phone, await typedPhoneFor(t.phone)),
       customerName: t.customerName,
       aiPaused: t.aiPaused,
       status: t.status,
@@ -65,6 +68,7 @@ export async function getCartThread(phoneRaw: string, now = new Date()) {
 
   return {
     phone,
+    contact: whatsAppContactLabel(phone, await typedPhoneFor(phone)),
     customerName: thread.customerName,
     aiPaused: thread.aiPaused,
     status: thread.status,

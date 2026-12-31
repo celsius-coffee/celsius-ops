@@ -15,6 +15,7 @@ import {
   cartOatMilkCupsFromNotes,
   parseCartFlowDrinks,
   remainingCartBalanceRm,
+  whatsAppContactLabel,
   withCartMenuNotes,
 } from "@celsius/shared";
 import type { CollectedCartDetails } from "./flow-inbound";
@@ -98,7 +99,7 @@ export async function saveCartMenu(opts: {
     }
     // The outlet was told about this booking when it was paid.
     await sendPulse(
-      `<b>Coffee cart: ${opts.collected.customerName?.replace(/[<>&]/g, "") || `+${opts.phone}`} chose their menu</b>\n` +
+      `<b>Coffee cart: ${opts.collected.customerName?.replace(/[<>&]/g, "") || whatsAppContactLabel(opts.phone)} chose their menu</b>\n` +
         `${packageNotes}${remainingBalanceRm != null ? `\nNew balance RM ${remainingBalanceRm.toFixed(2)}` : ""}`,
     ).catch((e) => console.error("[cart-closing] menu alert failed:", e instanceof Error ? e.message : e));
   } else if (opts.collected.quoteSent === true && oatNext !== oatNow) {

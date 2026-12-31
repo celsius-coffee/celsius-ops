@@ -10,11 +10,13 @@
  * null when there's no match; supplier numbers aren't guaranteed clean/unique.
  */
 import type { Prisma } from "@celsius/db";
+import { isWhatsAppUserId, whatsAppAddress } from "@celsius/shared";
 import { prisma } from "@/lib/prisma";
 
 const digits = (s: string | null | undefined) => (s ?? "").replace(/[^0-9]/g, "");
 
 async function matchSupplierIdByPhone(phone: string): Promise<string | null> {
+  if (isWhatsAppUserId(phone)) return null;
   const d = digits(phone);
   if (d.length < 8) return null;
   // Supplier set is small — pull those with a phone and compare normalized
@@ -54,8 +56,8 @@ export async function recordInboundMessage(rec: InboundRecord): Promise<boolean>
       data: {
         waMessageId: rec.waMessageId ?? null,
         direction: "inbound",
-        fromNumber: digits(rec.fromNumber),
-        toNumber: digits(rec.toNumber),
+        fromNumber: whatsAppAddress(rec.fromNumber),
+        toNumber: whatsAppAddress(rec.toNumber),
         supplierId,
         type: rec.type ?? "text",
         body: rec.body ?? null,
@@ -103,8 +105,8 @@ export async function recordOutboundMessage(rec: OutboundRecord): Promise<string
       data: {
         waMessageId: rec.waMessageId ?? null,
         direction: "outbound",
-        fromNumber: digits(rec.fromNumber),
-        toNumber: digits(rec.toNumber),
+        fromNumber: whatsAppAddress(rec.fromNumber),
+        toNumber: whatsAppAddress(rec.toNumber),
         supplierId: rec.supplierId ?? (await matchSupplierIdByPhone(rec.toNumber)),
         type: rec.type ?? "text",
         body: rec.body ?? null,

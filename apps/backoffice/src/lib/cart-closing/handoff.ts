@@ -6,6 +6,7 @@
  */
 import type { Prisma } from "@celsius/db";
 import { sendPulse } from "@celsius/agents/src/pulse";
+import { whatsAppContactLabel } from "@celsius/shared";
 import { prisma } from "@/lib/prisma";
 import { customerFacingCollected, isCartTestThread, preserveCartTestFlags } from "./test-mode";
 
@@ -52,7 +53,7 @@ export async function handOffCartThread(opts: {
       },
     });
     if (alreadyWaiting) return;
-    const who = thread.customerName?.trim() || `+${thread.phone}`;
+    const who = thread.customerName?.trim() || whatsAppContactLabel(thread.phone);
     await sendPulse(
       `<b>Coffee cart: ${escapeHtml(who)} needs a reply${isCartTestThread(thread) ? " (TEST)" : ""}</b>\n` +
         `${escapeHtml(needsHuman.reason)}\n${INBOX_URL}`,
