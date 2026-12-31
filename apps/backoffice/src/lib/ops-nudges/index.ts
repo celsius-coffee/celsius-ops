@@ -1,30 +1,22 @@
-// Real-time staff+manager nudges (owner request 2026-06-28):
-//   1. No clock-in  → DM the no-show staff + a digest to the manager.
-//   2. No stock count → DM the on-shift team + a digest to the manager.
+// Ops checks: clock-ins, stock counts, reviews, checklists, store status, rosters.
 //
-// Distinct from the weekly scoreboard (passive, aggregate, manager-owned): this
-// is the ACTIVE push that makes the clock-in / count actually happen. Reuses the
-// pulse detectors (detection), the OpsAlert ledger (dedupe — never nudge the same
-// person twice for the same day), and the WhatsApp sender, but with tailored
-// per-recipient phrasing (gentle 1st-person to staff; factual digest to manager).
+// RECORD ONLY. These used to message staff and managers on WhatsApp; the owner
+// removed that on 31 Dec 2026 ("remove staff reminders. no need anymore for ops").
+// Nothing in this file may send a message. Each check still writes what it finds to
+// the OpsAlert ledger once (the weekly ops read uses it), and the checklist
+// pass still gives each overdue checklist an owner, which staff performance reads.
 //
-// "Manager" = the ops discipline leads (RECIPIENTS.operations — Ariff/Adam) until
-// an outlet→manager map exists. "Staff" = the specific no-show (clock-in) or the
-// on-shift team (stock). Mode: OPS_NUDGES_MODE (off | shadow | armed, default
-// shadow — logs what it would send, sends nothing). Delivery is still bound by
-// WhatsApp's 24h rule until ops_nudge is approved.
+// OPS_NUDGES_MODE: off | shadow (log only, no writes) | armed (default).
 
 import { prisma } from "@/lib/prisma";
-import { findNoClockInBreaches, detectOutletAudit, detectSkillTraining, detectReviews, detectPosNotOpen, detectMenuSnoozed } from "@/lib/ops-pulse/detectors";
+import { findNoClockInBreaches, detectReviews, detectPosNotOpen, detectMenuSnoozed } from "@/lib/ops-pulse/detectors";
 import { recordBreach } from "@/lib/ops-pulse/ledger";
-import { resolveRecipients, resolveOutletTeam, resolveOutletSupervisors } from "@/lib/ops-pulse/router";
-import { sendClockInNudge, sendStockCountNudge, sendOpsDigest, sendAuditNudge, sendReviewNudge } from "@/lib/ops-pulse/sender";
-import type { Assignee, Breach, RouteKey } from "@/lib/ops-pulse/types";
+import { resolveOutletSupervisors } from "@/lib/ops-pulse/router";
+import type { Assignee, Breach } from "@/lib/ops-pulse/types";
 import { THRESHOLDS } from "@/lib/ops-pulse/config";
 
 export type NudgesMode = "off" | "shadow" | "armed";
-// Default ARMED (owner go-live 2026-06-28, "full auto"). Kill switch / staging
-// via OPS_NUDGES_MODE=off|shadow in Vercel — no code change needed to pause.
+// Default ARMED. Pause via OPS_NUDGES_MODE=off|shadow in Vercel.
 export function nudgesMode(): NudgesMode {
   const m = (process.env.OPS_NUDGES_MODE || "armed").trim().toLowerCase();
   return m === "off" || m === "shadow" ? m : "armed";
@@ -57,36 +49,17 @@ function mask(p: string | null): string | null {
 export interface NudgeRunResult {
   mode: NudgesMode;
   ranAt: string;
-  items: number; // distinct breaches actioned (new, in armed) / seen (shadow)
-  staffSent: number;
-  managerSent: number;
-}
-
-async function sendManagerDigestToOps(headline: string, lines: string[], mode: NudgesMode): Promise<number> {
-  if (lines.length === 0) return 0;
-  const recips = await resolveRecipients("operations");
-  if (mode === "shadow") {
-    console.log("[ops-nudge:shadow:manager]", JSON.stringify({ to: recips.map((r) => r.name), headline, lines }));
-    return 0;
-  }
-  let sent = 0;
-  for (const m of recips) {
-    if (!m.phone) continue;
-    const r = await sendOpsDigest(m.phone, headline, lines);
-    if (r.ok) sent += 1;
-    else console.error(`[ops-nudge] manager digest to ${m.name} failed:`, r.error);
-  }
-  return sent;
+  items: number; // distinct breaches recorded (new, in armed) / seen (shadow)
 }
 
 // ── 1. No clock-in ──────────────────────────────────────────────────────────
 export async function runClockInNudges(now = new Date()): Promise<NudgeRunResult> {
   const mode = nudgesMode();
   const ranAt = now.toISOString();
-  if (mode === "off") return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (mode === "off") return { mode, ranAt, items: 0 };
 
   const breaches = await findNoClockInBreaches(now);
-  if (breaches.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (breaches.length === 0) return { mode, ranAt, items: 0 };
 
   const ids = [...new Set(breaches.map((b) => String(b.detail.userId ?? "")).filter(Boolean))];
   const users = ids.length
@@ -94,8 +67,7 @@ export async function runClockInNudges(now = new Date()): Promise<NudgeRunResult
     : [];
   const byId = new Map(users.map((u) => [u.id, u]));
 
-  const managerLines: string[] = [];
-  let staffSent = 0;
+  let items = 0;
   for (const b of breaches) {
     const uid = String(b.detail.userId ?? "");
     const u = byId.get(uid);
@@ -105,27 +77,17 @@ export async function runClockInNudges(now = new Date()): Promise<NudgeRunResult
 
     if (mode === "shadow") {
       console.log("[ops-nudge:clockin:shadow]", JSON.stringify({ staff: name, phone: mask(phone), outlet: b.outletName, start: startTime }));
-      managerLines.push(b.summary);
+      items += 1;
       continue;
     }
 
-    // armed — dedupe so a 30-min cron only nudges each no-show once per day.
+    // armed — dedupe so each no-show is recorded once per day.
     const primary: Assignee | null = u ? { userId: u.id, name, phone, role: "staff", fallback: false } : null;
     const { isNew } = await recordBreach(b, primary);
     if (!isNew) continue;
-    if (phone) {
-      const r = await sendClockInNudge(phone, name, b.outletName, startTime);
-      if (r.ok) staffSent += 1;
-      else console.error(`[ops-nudge:clockin] staff nudge to ${name} failed:`, r.error);
-    } else {
-      console.warn(`[ops-nudge:clockin] no phone on file for ${name} — staff not nudged`);
-    }
-    managerLines.push(b.summary);
+    items += 1;
   }
-
-  const headline = `${managerLines.length} staff haven't clocked in yet for today's shift`;
-  const managerSent = await sendManagerDigestToOps(headline, managerLines, mode);
-  return { mode, ranAt, items: managerLines.length, staffSent, managerSent };
+  return { mode, ranAt, items };
 }
 
 // ── 2. Stock count — schedule-driven ────────────────────────────────────────
@@ -175,198 +137,50 @@ export async function findScheduledStockBreaches(now: Date): Promise<Breach[]> {
 export async function runStockCountNudges(now = new Date()): Promise<NudgeRunResult> {
   const mode = nudgesMode();
   const ranAt = now.toISOString();
-  if (mode === "off") return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (mode === "off") return { mode, ranAt, items: 0 };
 
   const breaches = await findScheduledStockBreaches(now);
-  if (breaches.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (breaches.length === 0) return { mode, ranAt, items: 0 };
 
-  // Owner 2026-06-28: stock count goes to SUPERVISORS + managers, not the whole
-  // floor team. Per outlet → that outlet's supervisor(s); managers get the digest.
-  const managerLines: string[] = [];
-  let staffSent = 0; // supervisor DMs (kept under the existing result field)
+  // Recorded against the outlet's supervisor.
+  let items = 0;
   for (const b of breaches) {
-    const supervisors = await resolveOutletSupervisors(b.outletId); // outlet's supervisor(s), not the floor team
+    const supervisors = await resolveOutletSupervisors(b.outletId);
     const full = Boolean((b.detail as { full?: boolean }).full);
 
     if (mode === "shadow") {
       console.log("[ops-nudge:stock:shadow]", JSON.stringify({ outlet: b.outletName, supervisors: supervisors.map((t) => t.name), full }));
-      managerLines.push(b.summary);
+      items += 1;
       continue;
     }
 
     const { isNew } = await recordBreach(b, supervisors[0] ?? null);
     if (!isNew) continue;
-    for (const t of supervisors) {
-      if (!t.phone) continue;
-      const r = await sendStockCountNudge(t.phone, b.outletName, full);
-      if (r.ok) staffSent += 1;
-      else console.error(`[ops-nudge:stock] supervisor nudge to ${t.name} failed:`, r.error);
-    }
-    if (supervisors.length === 0) console.warn(`[ops-nudge:stock] no supervisor for ${b.outletName} — only managers notified`);
-    managerLines.push(b.summary);
+    items += 1;
   }
-
-  const headline = `${managerLines.length} outlet${managerLines.length === 1 ? "" : "s"} need a stock count today`;
-  const managerSent = await sendManagerDigestToOps(headline, managerLines, mode);
-  return { mode, ranAt, items: managerLines.length, staffSent, managerSent };
+  return { mode, ranAt, items };
 }
 
-// ── 3. Audit progress → discipline lead (barista -> Syafiq, kitchen -> Chef Bo) ──
-// DAILY progress snapshot (owner 2026-06-28): each day the lead gets their CURRENT
-// outstanding outlet audits + skill-training gaps, routed by discipline. No ledger
-// dedupe — it re-sends each daily run, so as they complete audits the list shrinks
-// and the skill counts climb (the message updates their progress). The daily cron
-// cadence is the once-per-day guard. staffSent = lead DMs sent.
-export async function runAuditNudges(now = new Date()): Promise<NudgeRunResult> {
-  const mode = nudgesMode();
-  const ranAt = now.toISOString();
-  if (mode === "off") return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
-
-  const breaches = [...(await detectOutletAudit(now)), ...(await detectSkillTraining(now))];
-  if (breaches.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
-
-  // Group by discipline (routeKey) → that lead's set of audits.
-  const byRoute: Record<string, Breach[]> = {};
-  for (const b of breaches) (byRoute[b.routeKey] ??= []).push(b);
-
-  let staffSent = 0;
-  let items = 0;
-  for (const routeKey of Object.keys(byRoute)) {
-    const recips = await resolveRecipients(routeKey as RouteKey); // Syafiq / Chef Bo
-
-    if (mode === "shadow") {
-      const lines = byRoute[routeKey].map((b) => b.summary);
-      console.log("[ops-nudge:audit:shadow]", JSON.stringify({ discipline: routeKey, to: recips.map((r) => r.name), lines }));
-      items += lines.length;
-      continue;
-    }
-
-    // armed — daily progress snapshot: send the lead their CURRENT outstanding
-    // audits every run (no dedupe; the daily cron is the cadence). The list
-    // shrinks + skill counts climb as they complete, so it reads as progress.
-    const lines = byRoute[routeKey].map((b) => b.summary);
-    items += lines.length;
-    for (const r of recips) {
-      if (!r.phone) {
-        console.warn(`[ops-nudge:audit] no phone for ${r.name} (${routeKey}) — not nudged`);
-        continue;
-      }
-      const res = await sendAuditNudge(r.phone, r.name, lines);
-      if (res.ok) staffSent += 1;
-      else console.error(`[ops-nudge:audit] lead nudge to ${r.name} failed:`, res.error);
-    }
-  }
-
-  return { mode, ranAt, items, staffSent, managerSent: 0 };
-}
-
-// ── 4. Bad reviews → on-shift team + managers ────────────────────────────────
-// New negative reviews (internal QR <=2*, Google <=3*) DM'd to the outlet's
-// on-shift team for service recovery + a digest to the managers (ops leads).
-// Ledger-deduped per review (each review nudged once, ever). Real-time-ish — the
-// cron runs hourly. Reuses detectReviews.
+// ── 3. Bad reviews ───────────────────────────────────────────────────────────
+// New negative reviews (internal QR <=2*, Google <=3*), each recorded once, ever.
 export async function runReviewNudges(now = new Date()): Promise<NudgeRunResult> {
   const mode = nudgesMode();
   const ranAt = now.toISOString();
-  if (mode === "off") return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (mode === "off") return { mode, ranAt, items: 0 };
 
-  const breaches = await detectReviews(now);
-  if (breaches.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
-
-  // Group by outlet so each outlet's team gets one message listing its reviews.
-  const byOutlet: Record<string, Breach[]> = {};
-  for (const b of breaches) (byOutlet[b.outletId] ??= []).push(b);
-
-  const managerLines: string[] = [];
-  let staffSent = 0;
-  for (const outletId of Object.keys(byOutlet)) {
-    const outletName = byOutlet[outletId][0].outletName;
-
-    // Dedupe per review (armed); shadow shows all.
-    let fresh = byOutlet[outletId];
-    if (mode === "armed") {
-      fresh = [];
-      for (const b of byOutlet[outletId]) {
-        const { isNew } = await recordBreach(b, null);
-        if (isNew) fresh.push(b);
-      }
-    }
-    if (fresh.length === 0) continue;
-    const lines = fresh.map((b) => b.summary);
-    managerLines.push(...lines);
-
-    const team = await resolveOutletTeam(outletId, now); // who's on shift now
+  let items = 0;
+  for (const b of await detectReviews(now)) {
     if (mode === "shadow") {
-      console.log("[ops-nudge:review:shadow]", JSON.stringify({ outlet: outletName, team: team.map((t) => t.name), lines }));
+      console.log("[ops-nudge:review:shadow]", JSON.stringify({ outlet: b.outletName, summary: b.summary }));
+    } else if (!(await recordBreach(b, null)).isNew) {
       continue;
     }
-    for (const t of team) {
-      if (!t.phone) continue;
-      const r = await sendReviewNudge(t.phone, outletName, lines);
-      if (r.ok) staffSent += 1;
-      else console.error(`[ops-nudge:review] staff nudge to ${t.name} failed:`, r.error);
-    }
-    if (team.length === 0) console.warn(`[ops-nudge:review] no on-shift team for ${outletName} — only managers notified`);
+    items += 1;
   }
-
-  // "need attention" not "need a response": the list mixes reviews awaiting a
-  // reply with happy-but-fixable notes (already auto-replied) that just want action.
-  const headline = `${managerLines.length} guest review${managerLines.length === 1 ? "" : "s"} need attention`;
-  const managerSent = await sendManagerDigestToOps(headline, managerLines, mode);
-  return { mode, ranAt, items: managerLines.length, staffSent, managerSent };
+  return { mode, ranAt, items };
 }
 
-// ── 4b. Negative-review drafts going stale → daily manager digest ────────────
-// The per-review nudge above fires ONCE per review (recordBreach dedupes), which
-// is right for "a bad review just landed, go recover the guest" — but it means a
-// draft nobody actions is never mentioned again. That is how the queue reached
-// 28 pending drafts, oldest from June, with one resolved and two rejected in two
-// months: the loop nudged on ARRIVAL and never on AGEING.
-//
-// This sweep is the ageing half. It posts NOTHING publicly — replying to a
-// negative review stays on the human-approval path by design (see
-// reviews-auto-reply: 1-3* are never generated or posted until the
-// risk-classifier work lands). It only makes the backlog visible to the people
-// who can clear it. Fires once a day from the review nudge route, so it is a
-// digest and not noise.
-const REVIEW_DRAFT_STALE_DAYS = Number(process.env.REVIEW_DRAFT_STALE_DAYS || 3);
-
-export async function runReviewBacklogNudge(now = new Date()): Promise<NudgeRunResult> {
-  const mode = nudgesMode();
-  const ranAt = now.toISOString();
-  if (mode === "off") return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
-
-  const cutoff = new Date(now.getTime() - REVIEW_DRAFT_STALE_DAYS * 86_400_000);
-  const stale = await prisma.reviewReplyDraft.findMany({
-    where: { status: "pending", createdAt: { lt: cutoff } },
-    select: { id: true, rating: true, reviewerName: true, createdAt: true, outletId: true },
-    orderBy: { createdAt: "asc" },
-    take: 50,
-  });
-  if (stale.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
-
-  const outlets = await prisma.outlet.findMany({
-    where: { id: { in: [...new Set(stale.map((d) => d.outletId))] } },
-    select: { id: true, name: true },
-  });
-  const outletName = new Map(outlets.map((o) => [o.id, o.name]));
-
-  const ageDays = (d: Date) => Math.floor((now.getTime() - new Date(d).getTime()) / 86_400_000);
-  const oldest = ageDays(stale[0].createdAt);
-  // Lead with the oldest, because "28 waiting" reads as backlog while "oldest is
-  // 52 days old" reads as a guest nobody answered.
-  const lines = stale.slice(0, 10).map(
-    (d) =>
-      `${outletName.get(d.outletId) ?? "Unknown outlet"} · ${d.rating}★ ${d.reviewerName || "Anonymous"} · waiting ${ageDays(d.createdAt)}d`,
-  );
-  if (stale.length > lines.length) lines.push(`…and ${stale.length - lines.length} more`);
-
-  const headline = `${stale.length} guest review${stale.length === 1 ? "" : "s"} still awaiting a reply — oldest ${oldest} days`;
-  const managerSent = await sendManagerDigestToOps(headline, lines, mode);
-  return { mode, ranAt, items: stale.length, staffSent: 0, managerSent };
-}
-
-// ── 5. Checklist not done → DM the fairly-assigned owner (STATION + balance) ──
+// ── 4. Checklist not done → give it a fair owner (STATION + balance) ──
 // FAIR model (owner choice 2026-06-29): EVERY checklist gets exactly ONE fair owner.
 // Eligibility = people whose SHIFT covers the task's slot (roster start/end + clock-
 // in — not someone who clocked in and left). Station-specific SOPs → the eligible
@@ -374,7 +188,7 @@ export async function runReviewBacklogNudge(now = new Date()): Promise<NudgeRunR
 // roster is mostly Opening/Closing segments); "shared" (opening/closing/grease trap)
 // & "cleaning" → ANY eligible crew member, picked LIGHTEST-loaded so the collective
 // work rotates fairly across the crew over time. An explicit assignedToId wins if on
-// shift. No eligible staff → managers digest. Fairness = own-your-station + balanced
+// shift. No eligible staff → recorded as unowned. Fairness = own-your-station + balanced
 // shared load + the roster rotating who works. ROSTER=plan, CLOCK-IN=truth (never
 // blame an absent person). Owner PERSISTED to assignedToId so the app shows it +
 // completion attributes. Same-day, recently overdue (grace–3h); deduped per (checklist,
@@ -443,7 +257,7 @@ const shiftCovers = (startTime: string | null, endTime: string | null, slotMin: 
 export async function runChecklistNudges(now = new Date()): Promise<NudgeRunResult> {
   const mode = nudgesMode();
   const ranAt = now.toISOString();
-  if (mode === "off") return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (mode === "off") return { mode, ranAt, items: 0 };
 
   const ymd = new Date(now.getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
   const dayStart = new Date(`${ymd}T00:00:00+08:00`);
@@ -466,7 +280,7 @@ export async function runChecklistNudges(now = new Date()): Promise<NudgeRunResu
     take: 200,
   });
   const active = overdue.filter((c) => c.outletId && c.outlet?.status === "ACTIVE");
-  if (active.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (active.length === 0) return { mode, ranAt, items: 0 };
 
   // Today's published roster (with each person's JOB POSITION = their station) +
   // today's clock-ins, batched once. The roster gives PRESENCE; the profile gives
@@ -556,8 +370,7 @@ export async function runChecklistNudges(now = new Date()): Promise<NudgeRunResu
     }
   }
 
-  // dedupeKey includes WHO, so a shared (opening/closing) checklist nudges each
-  // present person once (and an individual one nudges its single owner once).
+  // dedupeKey includes WHO, so each checklist is recorded once per owner.
   const mkBreach = (it: Item, who: string): Breach => ({
     signal: "CHECKLIST",
     outletId: it.outletId,
@@ -569,13 +382,9 @@ export async function runChecklistNudges(now = new Date()): Promise<NudgeRunResu
     detail: { checklistId: it.id },
   });
 
-  let staffSent = 0;
   let items = 0;
-  const managerLines: string[] = [];
 
-  // Owners get DM'd their own overdue items (deduped per checklist). Shadow must
-  // never write the ledger — a shadow-recorded breach would silence the real nudge
-  // after re-arming (the row already exists, isNew=false).
+  // One record per overdue checklist, against its owner. Shadow never writes.
   for (const [userId, o] of byOwner) {
     let fresh: Item[] = o.items;
     if (mode === "armed") {
@@ -589,23 +398,10 @@ export async function runChecklistNudges(now = new Date()): Promise<NudgeRunResu
     items += fresh.length;
     if (mode === "shadow") {
       console.log("[ops-nudge:checklist:shadow]", JSON.stringify({ to: o.name, items: fresh.map((f) => f.label) }));
-      continue;
     }
-    const first = o.name.split(" ")[0];
-    const r = await sendOpsDigest(
-      o.phone,
-      `Hi ${first}, your checklist${fresh.length === 1 ? "" : "s"} ${fresh.length === 1 ? "is" : "are"} overdue, please complete:`,
-      fresh.map((f) => f.label),
-    );
-    if (r.ok) staffSent += 1;
   }
 
-  // Unowned = NO ONE present at the outlet (the lead is already in the pool
-  // fallback above, so a present lead would have become the owner). → managers,
-  // ONE line per outlet per day. The old per-checklist dedupe re-fired the digest
-  // as each new checklist came due (36 sends over 5 days for one condition); the
-  // condition is outlet-level — usually "nobody clocked in via the app" — so the
-  // alert is outlet-level too, and says so (adoption problem, not absence).
+  // Unowned = no one clocked in at the outlet. One record per outlet per day.
   for (const [outletId, u] of unowned) {
     const rosteredHere = new Set(roster.filter((r) => r.outlet_id === outletId).map((r) => r.user_id));
     const presentHere = [...rosteredHere].filter((id) => clockedIn.has(id)).length;
@@ -628,15 +424,11 @@ export async function runChecklistNudges(now = new Date()): Promise<NudgeRunResu
     if (mode === "shadow") {
       console.log("[ops-nudge:checklist:shadow:unowned]", JSON.stringify({ outlet: u.name, items: u.items.map((f) => f.label) }));
     }
-    managerLines.push(line);
   }
-
-  const headline = `${managerLines.length} outlet${managerLines.length === 1 ? "" : "s"} with unowned overdue checklists`;
-  const managerSent = await sendManagerDigestToOps(headline, managerLines, mode);
-  return { mode, ranAt, items, staffSent, managerSent };
+  return { mode, ranAt, items };
 }
 
-// ── 5b. Shift-start fair PRE-assignment (Sprint 0, verifier-agent design) ─────
+// ── 4b. Shift-start fair PRE-assignment (Sprint 0, verifier-agent design) ─────
 // The JIT engine above assigns owners only when a checklist is ALREADY overdue
 // and only to clocked-in staff — so on low clock-in-adoption days everything
 // stays ownerless, and unowned checklists complete at 0% (0/279 in the 10 days
@@ -645,7 +437,7 @@ export async function runChecklistNudges(now = new Date()): Promise<NudgeRunResu
 // the same station + lightest-load rules, so the app shows ownership all day.
 // Clock-in stays the truth at nudge time: the JIT pass re-owns to whoever is
 // actually present ("explicit assignment wins IF on shift"), so a pre-assigned
-// absentee is never nudged for a shift they didn't work.
+// absentee is never held to a shift they didn't work.
 // Design: docs/design/verifier-agent.md.
 export interface AssignRunResult {
   mode: NudgesMode;
@@ -743,24 +535,14 @@ export async function assignTodaysChecklists(now = new Date()): Promise<AssignRu
   return { mode, ranAt, scanned: todo.length, assigned };
 }
 
-// ── 6. Store status: POS-not-open + menu 86'd → on-shift team + managers ──────
-// The two ops-pulse signals that have no dedicated owner and so went dark while
-// the legacy pulse sat in shadow:
-//   • POS_NOT_OPEN — an active outlet past its open time with no till session
-//     (HIGH: the outlet isn't trading — straight lost revenue).
-//   • MENU_SNOOZED — items 86'd off the menu (MED: lost attach + a stale menu).
-// We bring them live HERE, on the proven dedicated-nudge tier, rather than arming
-// the whole pulse — that would race the specialized clock-in/checklist routing
-// through the shared ledger. Reuses the same detectors (still shadow in the pulse)
-// + the ledger for dedupe (POS-open per outlet/day; menu-86 per snoozed-SET, so an
-// unchanged 86 list alerts once, not nightly) + the WhatsApp sender. Cron: every
-// 15 min (catches a late open soon after open time). Menu-86 sends are gated to
-// outlet business hours — the per-day key used to roll at midnight and blast the
-// roster at 00:30 (14 msgs, 2026-07-01). OPS_NUDGES_MODE (off | shadow | armed).
+// ── 5. Store status: POS not open + menu items off ───────────────────────────
+//   • POS_NOT_OPEN — an active outlet past its open time with no till session.
+//   • MENU_SNOOZED — items switched off the menu, during business hours only.
+// Deduped by the ledger (POS per outlet/day; menu per set of items).
 export async function runStoreStatusNudges(now = new Date()): Promise<NudgeRunResult> {
   const mode = nudgesMode();
   const ranAt = now.toISOString();
-  if (mode === "off") return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (mode === "off") return { mode, ranAt, items: 0 };
 
   const [posNot, menuAll] = await Promise.all([
     detectPosNotOpen(now).catch((e) => {
@@ -773,9 +555,9 @@ export async function runStoreStatusNudges(now = new Date()): Promise<NudgeRunRe
     }),
   ]);
 
-  // Menu-86 is only worth a ping while the outlet is trading (someone can fix it);
+  // Menu-86 is only worth recording while the outlet is trading (someone can fix it);
   // outside business hours, hold it — the detector re-finds it next run, and the
-  // set-keyed dedupe means it still alerts exactly once. POS-not-open needs no
+  // set-keyed dedupe means it is still recorded exactly once. POS-not-open needs no
   // gate: the detector only fires after the outlet's own open time.
   let menu = menuAll;
   if (menuAll.length > 0) {
@@ -799,61 +581,33 @@ export async function runStoreStatusNudges(now = new Date()): Promise<NudgeRunRe
   }
 
   const breaches = [...posNot, ...menu];
-  if (breaches.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (breaches.length === 0) return { mode, ranAt, items: 0 };
 
-  // Dedupe per breach (armed) so the 15-min cron nudges each once a day. Group the
-  // fresh ones by outlet for the on-shift team, and collect all for the manager digest.
-  const byOutlet = new Map<string, { name: string; lines: string[] }>();
-  const managerLines: string[] = [];
+  let items = 0;
   for (const b of breaches) {
-    if (mode === "armed") {
-      const { isNew } = await recordBreach(b, null);
-      if (!isNew) continue;
-    }
-    managerLines.push(b.summary);
-    const g = byOutlet.get(b.outletId) ?? { name: b.outletName, lines: [] };
-    g.lines.push(b.summary);
-    byOutlet.set(b.outletId, g);
-  }
-  if (managerLines.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
-
-  // The crew on shift right now gets their own outlet's lines (they can open the
-  // till / fix the 86) — resolveOutletTeam filters the roster to shifts covering
-  // this moment. No covering shift published → team is empty and the managers
-  // still get it via the digest below.
-  let staffSent = 0;
-  for (const [outletId, g] of byOutlet) {
     if (mode === "shadow") {
-      console.log("[ops-nudge:store:shadow]", JSON.stringify({ outlet: g.name, lines: g.lines }));
+      console.log("[ops-nudge:store:shadow]", JSON.stringify({ outlet: b.outletName, summary: b.summary }));
+    } else if (!(await recordBreach(b, null)).isNew) {
       continue;
     }
-    const team = await resolveOutletTeam(outletId, now);
-    for (const t of team) {
-      if (!t.phone) continue;
-      const r = await sendOpsDigest(t.phone, `Store status at ${g.name}:`, g.lines);
-      if (r.ok) staffSent += 1;
-      else console.error(`[ops-nudge:store] team nudge to ${t.name} failed:`, r.error);
-    }
+    items += 1;
   }
-
-  const headline = `${managerLines.length} store status alert${managerLines.length === 1 ? "" : "s"} need attention`;
-  const managerSent = await sendManagerDigestToOps(headline, managerLines, mode);
-  return { mode, ranAt, items: managerLines.length, staffSent, managerSent };
+  return { mode, ranAt, items };
 }
 
-// ── 7. Roster not published → managers ────────────────────────────────────────
+// ── 6. Roster not published ────────────────────────────────────────
 // The guardrail for the silent roster gap (Shah Alam, week of 2026-06-29: the
 // roster was BUILT at 00:26 but the publish never landed; the ops loops treated
 // the whole outlet as unrostered for 5 days and nobody was told). Every active
 // outlet must have a PUBLISHED schedule covering the current week: without one,
 // staff can't be assigned checklists, the lateness nudge has nothing to measure
 // against, and the on-shift team resolves empty. Distinguishes "built but not
-// published" (one click) from "no roster created" (real work). Managers only.
-// Deduped per (outlet, week) so it fires once per gap, not daily.
+// published" (one click) from "no roster created" (real work).
+// Deduped per (outlet, week, day).
 export async function runRosterPublishNudges(now = new Date()): Promise<NudgeRunResult> {
   const mode = nudgesMode();
   const ranAt = now.toISOString();
-  if (mode === "off") return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (mode === "off") return { mode, ranAt, items: 0 };
 
   const ymd = mytYmd(now);
   // Monday of the current MYT week — the dedupe anchor for outlets with no
@@ -868,7 +622,7 @@ export async function runRosterPublishNudges(now = new Date()): Promise<NudgeRun
     where: { status: "ACTIVE", type: "OUTLET" },
     select: { id: true, name: true },
   });
-  if (outlets.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
+  if (outlets.length === 0) return { mode, ranAt, items: 0 };
 
   // Schedules covering today, any status. status juggling ends at the trigger
   // (migration 068): status='published' <=> published_at set, so gate on status.
@@ -889,7 +643,7 @@ export async function runRosterPublishNudges(now = new Date()): Promise<NudgeRun
     });
   }
 
-  const managerLines: string[] = [];
+  let items = 0;
   for (const o of outlets) {
     const scheds = byOutlet.get(o.id) ?? [];
     if (scheds.some((s) => s.status === "published")) continue; // covered
@@ -922,11 +676,7 @@ export async function runRosterPublishNudges(now = new Date()): Promise<NudgeRun
       const { isNew } = await recordBreach(b, null);
       if (!isNew) continue;
     }
-    managerLines.push(line);
+    items += 1;
   }
-  if (managerLines.length === 0) return { mode, ranAt, items: 0, staffSent: 0, managerSent: 0 };
-
-  const headline = `${managerLines.length} outlet roster${managerLines.length === 1 ? "" : "s"} not published for this week`;
-  const managerSent = await sendManagerDigestToOps(headline, managerLines, mode);
-  return { mode, ranAt, items: managerLines.length, staffSent: 0, managerSent };
+  return { mode, ranAt, items };
 }

@@ -6,16 +6,16 @@ import { GET as runClockin } from "../ops-nudge-clockin/route";
 import { GET as runReview } from "../ops-nudge-review/route";
 import { GET as runChecklist } from "../ops-nudge-checklist/route";
 import { GET as runStore } from "../ops-nudge-store/route";
-import { GET as runAudit } from "../ops-nudge-audit/route";
 import { GET as runStockcount } from "../ops-nudge-stockcount/route";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 // GET /api/cron/ops-nudges — ONE cron entry for the whole ops-nudge family.
+// These checks record what they find; they message nobody (owner, 31 Dec 2026).
 // Exists for the same reason as /api/cron/procurement-loop: Vercel caps a
 // project at 40 cron jobs, this repo hit 46, and every entry past 40 was
-// silently never scheduled. Folding the six nudges into one dispatcher frees
+// silently never scheduled. Folding the nudges into one dispatcher frees
 // five slots without touching any nudge's logic or cadence — each nudge stays
 // its own route (imported handlers, same auth headers) and its own ledger
 // dedupe, so cadence-vs-dedupe behaviour is unchanged.
@@ -23,7 +23,6 @@ export const maxDuration = 300;
 // Schedule: */5 * * * * (the tightest cadence in the family). Dispatch:
 //   every tick            — clock-in, review           (were */5)
 //   :00/:15/:30/:45 ticks — checklist, store status    (were */15)
-//   01:00–01:04 UTC tick  — audit                      (was 0 1 * * *)
 //   10:00–10:04 UTC tick  — stock count                (was 0 10 * * *)
 export async function GET(req: NextRequest) {
   const cronAuth = checkCronAuth(req.headers);
@@ -49,7 +48,6 @@ export async function GET(req: NextRequest) {
   await step("review", true, () => runReview(req));
   await step("checklist", minute % 15 < 5, () => runChecklist(req));
   await step("store", minute % 15 < 5, () => runStore(req));
-  await step("audit", hour === 1 && minute < 5, () => runAudit(req));
   await step("stockcount", hour === 10 && minute < 5, () => runStockcount(req));
 
   // Heartbeat only. This dispatcher runs every 5 min, so posting a feed line

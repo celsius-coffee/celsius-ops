@@ -6,21 +6,18 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * GET /api/cron/ops-nudge-stockcount — no-stock-count nudge.
+ * GET /api/cron/ops-nudge-stockcount — record outlets with no stock count on a scheduled count day
+ * (Settings → Stock Count).
  *
- * Follows the owner's Stock Count schedule (Settings → Stock Count). On a
- * scheduled count day (chosen weekday = regular count, month-end date = full
- * count) it DMs each outlet's on-shift team + a manager digest, for outlets that
- * haven't logged a count that day. Silent on non-count days. Runs daily (the
- * schedule gates whether it sends). OPS_NUDGES_MODE (off|shadow|armed), default armed.
- * Design: docs/design/ops-performance-loop.md.
+ * Records only; sends no messages (owner, 31 Dec 2026). OPS_NUDGES_MODE
+ * (off|shadow|armed), default armed.
  */
 export async function GET(req: NextRequest) {
   const cronAuth = checkCronAuth(req.headers);
   if (!cronAuth.ok) return NextResponse.json({ error: cronAuth.error }, { status: cronAuth.status });
   try {
     const result = await runStockCountNudges();
-    console.log(`[cron/ops-nudge-stockcount] mode=${result.mode} items=${result.items} staff=${result.staffSent} mgr=${result.managerSent}`);
+    console.log(`[cron/ops-nudge-stockcount] mode=${result.mode} items=${result.items}`);
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "ops-nudge-stockcount failed";
