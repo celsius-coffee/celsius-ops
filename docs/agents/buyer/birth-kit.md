@@ -52,10 +52,11 @@ once its checks hold.
 | B4 | **Supplier scorecard**: on time (first receiving on or before the delivery day), complete (by value), orders never received; second month below target is called out | the 1st, 9 AM | Ties to the orders and receivings | L3 |
 | B5 | **One supplier only**: items bought for RM 1,000 or more in 90 days from one supplier, with no other listed | the 1st, 9 AM | Every big item has a second supplier listed within a quarter | L3 to flag |
 | B6 | **Ask the supplier**: one ready message per supplier for its WhatsApp group on 019-785 1512, about late orders that were sent, have no bill and no word in the group; goes out only when an owner or admin presses Send | daily 10 AM | Every message sent was approved by a person and named the right orders and group | L1 |
+| B7 | **Suggest orders**: one draft PO per supplier and outlet for items at or below their reorder point, counted in the last 8 days and bought in the last 90, from the supplier and in the pack last bought. Refreshes its own untouched drafts; never adds one beside a person's draft; a deleted suggestion stays away 3 days | daily 8 AM | No order goes to a supplier unapproved; most suggestions are approved with few changes | L1 |
 
 Not built yet, and why:
-- **Order drafting and sending.** The loop already exists (off). It moves under the
-  Buyer when orders are back in use for ingredients and receivings are typed truthfully.
+- **Order sending.** The Buyer suggests (B7), a named approver approves
+  (`app_settings` `po_approvers`, packages/shared po-approval.ts), a person sends.
 - **Supplier confirmation.** Nothing records it today. Needs the supplier chat on,
   or a "confirmed" tap.
 - **Payment requests with no delivery.** The order–delivery–bill match belongs to

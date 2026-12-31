@@ -6,6 +6,7 @@ import { ChatDateDivider } from "@/components/chat-date-divider";
 import { mytDayKey, chatDayLabel } from "@/lib/chat-day";
 import { useSearchParams } from "next/navigation";
 import { useFetch } from "@/lib/use-fetch";
+import { usePoApproval } from "@/lib/inventory/use-po-approval";
 import { formatRM } from "@celsius/shared";
 import { EditOrderModal, type Order as EditOrder } from "@/components/inventory/EditOrderModal";
 import {
@@ -330,6 +331,7 @@ export default function SupplierChatsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poOpen, detail?.supplierId, poOutlet]);
 
+  // The approver may approve and send in one press; anyone else asks for approval.
   async function createPO(send: boolean) {
     if (!detail?.supplierId || !poOutlet) {
       setPoError("Pick an outlet first.");
@@ -355,12 +357,14 @@ export default function SupplierChatsPage() {
       if (!cRes.ok) throw new Error((await cRes.json().catch(() => ({}))).error || "Create failed");
       const order = await cRes.json();
       if (send && order.id) {
-        const sRes = await fetch(`/api/inventory/orders/${order.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "SENT" }),
-        });
-        if (!sRes.ok) throw new Error((await sRes.json().catch(() => ({}))).error || "Created, but send failed");
+        for (const status of approval.canApprove ? ["APPROVED", "SENT"] : ["PENDING_APPROVAL"]) {
+          const sRes = await fetch(`/api/inventory/orders/${order.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status }),
+          });
+          if (!sRes.ok) throw new Error((await sRes.json().catch(() => ({}))).error || "The draft was saved, but not sent. Open it under Orders.");
+        }
       }
       setPoOpen(false);
       mutateDetail();
@@ -398,6 +402,7 @@ export default function SupplierChatsPage() {
   // /api/inventory/orders/[id] response is a raw Prisma row, so we adapt
   // it into the modal's Order shape. It doesn't include invoices, so
   // `invoice` is null here — the modal creates one on save as needed.
+  const approval = usePoApproval();
   const [editOrder, setEditOrder] = useState<EditOrder | null>(null);
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -1390,6 +1395,16 @@ export default function SupplierChatsPage() {
                       >
                         Create draft
                       </button>
+                      {!approval.canApprove ? (
+                        <button
+                          onClick={() => createPO(true)}
+                          disabled={poBusy || !approval.ready}
+                          title={`${approval.approver} approves the order before it goes to the supplier`}
+                          className="flex flex-1 items-center justify-center gap-1 rounded-md bg-ink px-2 py-1.5 text-[12px] font-medium text-on-ink hover:bg-ink-hover disabled:opacity-50"
+                        >
+                          Ask for approval
+                        </button>
+                      ) : (
                       <button
                         onClick={() => createPO(true)}
                         disabled={poBusy || (!detail.windowOpen && !detail.canColdPrompt)}
@@ -1405,6 +1420,7 @@ export default function SupplierChatsPage() {
                         {poBusy ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}{" "}
                         {detail.windowOpen ? <>Create &amp; send</> : detail.canColdPrompt ? <>Create &amp; prompt</> : <>Create &amp; send</>}
                       </button>
+                      )}
                     </div>
                   </div>
                 </div>

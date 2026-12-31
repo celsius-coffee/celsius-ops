@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buyer } from "@celsius/agents";
 import { prisma } from "@/lib/prisma";
+import { loadPoApprovalRule, poApprovalCounts, poApproverWords } from "@celsius/shared";
 import { AuthError, requireRole, type SessionUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +26,13 @@ export async function POST(req: NextRequest) {
   if (!text || text.length > 4000) return NextResponse.json({ error: "Write a message of up to 4,000 characters" }, { status: 400 });
   if (!(await buyer.groupSendingOn(prisma))) return NextResponse.json({ error: "Sending from 019-785 1512 is not switched on yet." }, { status: 409 });
 
-  const order = b.orderId ? await prisma.order.findUnique({ where: { id: b.orderId }, select: { id: true, status: true, supplierId: true } }) : null;
+  const order = b.orderId ? await prisma.order.findUnique({ where: { id: b.orderId }, select: { id: true, status: true, supplierId: true, approvedById: true, approvedAt: true, approvedBy: { select: { role: true } } } }) : null;
   if (b.orderId && order?.status !== "APPROVED") return NextResponse.json({ error: "Only an approved order that was not sent yet can go to the group" }, { status: 409 });
+  if (order) {
+    const rule = await loadPoApprovalRule(prisma);
+    if (!poApprovalCounts(rule, { approvedById: order.approvedById, approvedByRole: order.approvedBy?.role ?? null, approvedAt: order.approvedAt }))
+      return NextResponse.json({ error: `Not sent. Ask ${poApproverWords(rule)} to approve this order first.` }, { status: 403 });
+  }
   const supplierId = order?.supplierId ?? b.supplierId;
   const supplier = supplierId ? await prisma.supplier.findUnique({ where: { id: supplierId }, select: { id: true, waGroupJid: true } }) : null;
   if (!supplier?.waGroupJid) return NextResponse.json({ error: "This supplier has no WhatsApp group linked" }, { status: 409 });
