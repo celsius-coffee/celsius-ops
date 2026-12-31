@@ -26,6 +26,8 @@ import { storeWhatsAppMedia } from "@/lib/whatsapp-media";
 import { recordInboundMessage } from "@/lib/whatsapp-store";
 import { resolveWhatsAppSender } from "@/lib/whatsapp/identity";
 import { recordCartDeliveryFailure } from "@/lib/cart-closing/delivery";
+import { getSupabaseAdmin } from "@/lib/pickup/supabase";
+import { handleOtpDeliveryStatus } from "@celsius/shared/src/otp-whatsapp-health";
 import { routeInboundWhatsAppMessage } from "@/lib/whatsapp/route-inbound";
 
 // GET — webhook verification handshake.
@@ -132,6 +134,7 @@ export async function POST(request: NextRequest) {
         console.log(
           `[whatsapp:webhook] status id=${status.id} status=${status.status} recipient=${status.recipient_id ?? "?"}`,
         );
+        await handleOtpDeliveryStatus(getSupabaseAdmin, status);
         if (status.status === "failed") {
           const error = status.errors?.[0];
           await recordCartDeliveryFailure(status.id, error?.message ?? error?.title);
@@ -174,6 +177,7 @@ interface WhatsAppWebhookPayload {
           id: string;
           status: string;
           recipient_id?: string;
+          biz_opaque_callback_data?: string;
           errors?: Array<{ code?: number; title?: string; message?: string }>;
         }>;
       };

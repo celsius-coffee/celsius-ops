@@ -11,8 +11,15 @@ current month.
 
 ## Verified facts
 
-- 2026-12-31 — **Order-to-payment QA (branch `claude/qa-order-to-payment`, PR, not merged: it touches payments, so it
-  waits for the owner's yes).** Every step was run through the real Office and staff routes on a throwaway database.
+- 2026-12-31 — **Login codes move to SMS by themselves when WhatsApp fails, and back (PR, not merged).** Owner:
+  "Autoswitch to sms if failed. After paid, autoswitch back to whatsapp". Cause: Meta's card charge failed on 31 Dec, so
+  from 10 AM every template message was accepted and then failed (paid ~11:20 PM). `packages/shared/src/
+  otp-whatsapp-health.ts`: each code carries a `biz_opaque_callback_data` tag; the backoffice webhook texts a failed code
+  once, and pauses WhatsApp for codes (`app_settings.otp_whatsapp_health`) unless the error is about one customer. While
+  paused, one code every 15 min tries WhatsApp; a delivery ends the pause. `otp_channel` is never changed. Not yet proven:
+  Meta returning the tag in production.
+
+- 2026-12-31 — **Order-to-payment QA (PR #1367, owner chose "Yes, go live" on 1 Jan, 7:30 AM MYT).** Every step was run through the real Office and staff routes on a throwaway database.
   Receiving (`packages/db/src/po-receipt.ts`, shared by both apps): one tap is one delivery, a line that isn't counted keeps
   the order open, the delivery charge stays in the total (99 orders had lost RM2,473.50), counts can't be negative, the
   approver can't count in Office either. Payment: a bank line or proof of payment smaller than the bill records a deposit or

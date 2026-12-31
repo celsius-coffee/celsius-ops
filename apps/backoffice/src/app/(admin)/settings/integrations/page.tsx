@@ -323,6 +323,7 @@ export default function IntegrationsPage() {
   // Login-code channel (app_settings.otp_channel) + WhatsApp template status
   const [otpChannel, setOtpChannel] = useState<"sms" | "whatsapp">("sms");
   const [waOtp, setWaOtp] = useState<{ configured: boolean; template: string; status: string | null; rejectedReason?: string | null; error?: string } | null>(null);
+  const [otpPause, setOtpPause] = useState<{ since?: string; reason?: string } | null>(null);
   const [waOtpBusy, setWaOtpBusy] = useState(false);
   const [waOtpMsg, setWaOtpMsg] = useState<string | null>(null);
 
@@ -379,6 +380,11 @@ export default function IntegrationsPage() {
       const res = await fetch("/api/settings?key=otp_channel");
       const data = await res.json();
       setOtpChannel(data === "whatsapp" ? "whatsapp" : "sms");
+    } catch { /* ignore */ }
+    try {
+      const res = await fetch("/api/settings?key=otp_whatsapp_health");
+      const data = await res.json();
+      setOtpPause(data?.paused ? data : null);
     } catch { /* ignore */ }
     try {
       const res = await fetch("/api/settings/whatsapp-otp");
@@ -738,7 +744,8 @@ export default function IntegrationsPage() {
               <div className="text-sm font-medium text-text">Login codes</div>
               <p className="text-xs text-text-2">
                 How customers get their login and redeem codes. With WhatsApp on, a code that fails
-                on WhatsApp, or a resend within 10 minutes, goes by SMS.
+                on WhatsApp, or a resend within 10 minutes, goes by SMS. If WhatsApp stops working
+                for everyone, all codes go by SMS until it delivers again.
               </p>
             </div>
             <div className="grid gap-2">
@@ -786,6 +793,13 @@ export default function IntegrationsPage() {
                 </button>
               )}
             </div>
+            {otpChannel === "whatsapp" && otpPause && (
+              <p className="text-xs text-amber-600">
+                Codes are going by SMS for now because WhatsApp is failing
+                {otpPause.since && ` since ${new Date(otpPause.since).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", dateStyle: "medium", timeStyle: "short" })}`}
+                {otpPause.reason && ` (${otpPause.reason})`}. They return to WhatsApp on their own once it delivers.
+              </p>
+            )}
             {waOtpMsg && <p className="text-xs text-text-2">{waOtpMsg}</p>}
           </div>
         </div>

@@ -10,8 +10,9 @@
 // and not bundle them for the Edge/browser runtimes (which is what
 // triggers "Ecmascript file had an error" when the chain reaches
 // middleware via packages/shared/src/index.ts).
-import { timingSafeEqual, randomInt } from 'node:crypto';
-import { sendSMS, resolveSmsProvider, providerAutoPrependsSender } from './sms';
+import { timingSafeEqual, randomInt, randomUUID } from 'node:crypto';
+import { sendSMS, resolveSmsProvider } from './sms';
+import { canTryWhatsAppOtp, otpDeliveryTag, otpSmsText, OTP_TTL_MS } from './otp-whatsapp-health';
 import { isWhatsAppOtpConfigured, resolveOtpChannel, sendWhatsAppOtp, type OtpChannel } from './whatsapp-otp';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -64,7 +65,8 @@ export async function sendOTP(
   }
 
   const code = generateOTP();
-  const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes from now
+  const id = randomUUID();
+  const expiresAt = new Date(Date.now() + OTP_TTL_MS);
 
   // WhatsApp first when Office › Integrations says so. A second request for
   // the same phone within RESEND_WINDOW means the first code never arrived
@@ -96,6 +98,7 @@ export async function sendOTP(
   const { error: insertError } = await supabaseAdmin
     .from('otp_codes')
     .insert({
+      id,
       phone: normalizedPhone,
       code,
       purpose,
@@ -113,25 +116,18 @@ export async function sendOTP(
 
   console.log(`[otp] channel=${channel} resend=${isResend} whatsappConfigured=${isWhatsAppOtpConfigured()}`);
 
-  if (channel === 'whatsapp' && !isResend) {
-    const wa = await sendWhatsAppOtp(normalizedPhone, code);
+  // While WhatsApp is failing for everyone, codes go by SMS (./otp-whatsapp-health).
+  if (channel === 'whatsapp' && !isResend && (await canTryWhatsAppOtp(supabaseAdmin))) {
+    const wa = await sendWhatsAppOtp(normalizedPhone, code, otpDeliveryTag(id, expiresAt));
     if (wa.success) {
       return { success: true, expiresAt: expiresAt.getTime(), channel: 'whatsapp' as OtpChannel, ...devCode };
     }
     console.warn('OTP WhatsApp send failed, falling back to SMS:', wa.error);
   }
 
-  // Resolve the active gateway (app_settings toggle → env fallback). SMS123
-  // needs the "RM0 [CelsiusCoffee]" prefix to match approved templates; SMS
-  // Niaga prepends its own "RM0 <SenderID>:" at the gateway, so omit ours there
-  // to avoid a double prefix.
+  // Resolve the active gateway (app_settings toggle → env fallback).
   const provider = await resolveSmsProvider(supabaseAdmin);
-  const prefix = providerAutoPrependsSender(provider) ? '' : 'RM0 [CelsiusCoffee] ';
-  const message = purpose === 'login'
-    ? `${prefix}Your Celsius Coffee verification code is: ${code}. Valid for 5 minutes.`
-    : `${prefix}Your Celsius Coffee redemption code is: ${code}. Valid for 5 minutes.`;
-
-  const result = await sendSMS(normalizedPhone, message, { provider });
+  const result = await sendSMS(normalizedPhone, otpSmsText(code, purpose, provider), { provider });
 
   return {
     success: result.success,
