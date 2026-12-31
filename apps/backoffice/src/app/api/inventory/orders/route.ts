@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
+import { isBuyerOrder } from "@/lib/inventory/buyer-order-tag";
 import { nextOrderNumberBase } from "@/lib/inventory/order-number";
 import { orderGroupState } from "@/lib/supplier-groups/order-state";
 import { guardOrderLinePrices } from "@/lib/inventory/po-price-guard";
@@ -74,6 +75,7 @@ export async function GET(req: NextRequest) {
       createdAt: true,
       outlet: { select: { name: true, code: true } },
       supplier: { select: { id: true, name: true, phone: true, waGroupName: true, depositPercent: true, depositTermsDays: true } },
+      clientRequestId: true,
       createdBy: { select: { name: true } },
       approvedBy: { select: { name: true } },
       items: {
@@ -129,7 +131,7 @@ export async function GET(req: NextRequest) {
     notes: o.notes,
     photos: o.photos,
     deliveryDate: o.deliveryDate?.toISOString().split("T")[0] ?? null,
-    createdBy: o.createdBy.name,
+    createdBy: isBuyerOrder(o.clientRequestId) ? "the Buyer agent" : o.createdBy.name,
     approvedBy: o.approvedBy?.name ?? null,
     approvedAt: o.approvedAt?.toISOString() ?? null,
     sentAt: o.sentAt?.toISOString() ?? null,

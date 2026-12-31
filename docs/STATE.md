@@ -11,6 +11,17 @@ current month.
 
 ## Verified facts
 
+- 2026-12-31 — **Buyer suggests, Tito approves, then the PO goes out (PR, not merged).** Owner: "tito approve first
+  before sending any po." and "so buyer agent will start suggestions first". Who approves is in `app_settings`
+  `po_approvers` (`{approvers, owners, since}`), read by `packages/shared/src/po-approval.ts` in every route that
+  approves or sends: Office PATCH, staff app PATCH (it had no status rules at all before), the 1512 outbox. No row =
+  owners only. A draft can no longer jump to sent; changing lines on an approved order sends it back for approval;
+  orders approved before `since` are left alone. Buyer job **B7** (8 AM) writes one draft PO per supplier and outlet
+  (`lib/inventory/buyer-plan.ts`, `buyer-suggestions.ts`), told apart by `clientRequestId` `buyer:` (untouched, may be
+  refreshed) or `buyer-edited:`. Only items with a finished count in the last 8 days and bought in the last 90: on 31 Dec
+  that was 7 items at Putrajaya, none at Shah Alam or Tamarind, whose counts were still drafts. Many sent orders are never
+  recorded as received, so an order covers its items only until 7 days past its delivery day.
+
 - 2026-12-31 — **Supplier WhatsApp groups linked to suppliers, orders and the Buyer (PR #1364, owner chose
   "Yes, go live"; migration `20261231_220000_supplier_groups` applied 31 Dec, 25 linked, read back).** Owner: "lets link
   the orders, office, buyer with the whatsapp groups and number" (019-785 1512). Reading: `tools/supplier-whatsapp/

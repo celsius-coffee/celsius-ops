@@ -1,5 +1,6 @@
 "use client";
 
+import { usePoApproval } from "@/lib/inventory/use-po-approval";
 import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -183,6 +184,7 @@ export function EditOrderModal({
   // panel actions into this modal so a PO can be progressed without leaving
   // the edit view. Independent of the Save/Upload flow above.
   const [statusBusy, setStatusBusy] = useState(false);
+  const approval = usePoApproval();
 
   // Transition the order's status, then refresh + close. Surfaces the API
   // error inline (toast) and keeps the modal open on failure.
@@ -978,7 +980,10 @@ export function EditOrderModal({
             poView panel. */}
         {order && (order.status !== "COMPLETED" && order.status !== "CANCELLED") && (
           <div className="flex flex-wrap gap-2 border-t pt-3">
-            {(order.status === "DRAFT" || order.status === "PENDING_APPROVAL") && (
+            {(order.status === "DRAFT" || order.status === "PENDING_APPROVAL") && !approval.canApprove && approval.ready && (
+              <p className="self-center text-[13px] text-warn-text">Waiting for {approval.approver} to approve.</p>
+            )}
+            {(order.status === "DRAFT" || order.status === "PENDING_APPROVAL") && approval.canApprove && (
               <Button
                 onClick={() => patchStatus("APPROVED")}
                 disabled={statusBusy || editSaving || uploading}

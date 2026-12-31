@@ -29,8 +29,6 @@ describe("PO status transition table", () => {
 
   it("allows the live UI flows", () => {
     expect(canTransitionPo("DRAFT", "APPROVED")).toBe(true); // edit-modal Approve
-    expect(canTransitionPo("DRAFT", "SENT")).toBe(true); // supplier-chats create+send
-    expect(canTransitionPo("DRAFT", "AWAITING_DELIVERY")).toBe(true); // create page transmit
     expect(canTransitionPo("PENDING_APPROVAL", "APPROVED")).toBe(true);
     expect(canTransitionPo("APPROVED", "SENT")).toBe(true);
     expect(canTransitionPo("SENT", "AWAITING_DELIVERY")).toBe(true);
@@ -42,6 +40,11 @@ describe("PO status transition table", () => {
   it("treats a same-status PATCH as an idempotent no-op", () => {
     expect(canTransitionPo("AWAITING_DELIVERY", "AWAITING_DELIVERY")).toBe(true);
     expect(poTransitionError("AWAITING_DELIVERY", "AWAITING_DELIVERY")).toBeNull();
+  });
+
+  it("never sends a draft: it is approved first", () => {
+    for (const from of ["DRAFT", "PENDING_APPROVAL"] as const)
+      for (const to of ["SENT", "CONFIRMED", "AWAITING_DELIVERY"] as const) expect(canTransitionPo(from, to)).toBe(false);
   });
 
   it("refuses backwards and skipping moves", () => {
