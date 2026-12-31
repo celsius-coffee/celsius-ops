@@ -7,6 +7,7 @@
 // Read-only here. Writes go through whatsapp-store: recordInboundMessage (the
 // webhook) and recordOutboundMessage (the ops-pulse sender + inbox replies).
 
+import { isWhatsAppUserId } from "@celsius/shared";
 import { prisma } from "@/lib/prisma";
 
 const WINDOW_MS = 24 * 60 * 60 * 1000; // WhatsApp free-form customer-service window
@@ -18,6 +19,7 @@ export function digitsOnly(s: string): string {
 // Canonical thread key for a Malaysian mobile: "60" + the last 9 significant
 // digits. Collapses "60123456789" / "+60123456789" / "0123456789" onto ONE key.
 export function canonicalPhone(raw: string): string {
+  if (isWhatsAppUserId(raw)) return raw.trim();
   const d = digitsOnly(raw);
   return d.length < 9 ? d : "60" + d.slice(-9);
 }

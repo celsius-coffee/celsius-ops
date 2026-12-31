@@ -53,6 +53,10 @@ import {
   withCartBrandingNotes,
   selectCartBalanceReminders,
   sendWhatsAppCloudPdf,
+  isWhatsAppUserId,
+  phoneTypedInMessage,
+  whatsAppAddress,
+  whatsAppContactLabel,
   sendWhatsAppCloudTemplate,
   sendWhatsAppCloudText,
   sendWhatsAppCloudLocationRequest,
@@ -116,8 +120,23 @@ export function orderBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_BASE_URL || "https://order.celsiuscoffee.com").replace(/\/$/, "");
 }
 
-function digits(phone: string): string {
-  return phone.replace(/[^0-9]/g, "");
+/** The number a customer typed in their enquiry, when WhatsApp does not show theirs. */
+async function typedPhone(address: string): Promise<string | null> {
+  if (!isWhatsAppUserId(address)) return null;
+  const { data, error } = await getSupabaseAdmin()
+    .from("WhatsAppMessage")
+    .select("body")
+    .eq("direction", "inbound")
+    .eq("fromNumber", address)
+    .ilike("body", "%Phone:%")
+    .order("timestamp", { ascending: false })
+    .limit(5);
+  if (error) console.error("[cart-booking] typed phone not read:", error.message);
+  for (const row of (data ?? []) as Array<{ body: string | null }>) {
+    const phone = phoneTypedInMessage(row.body);
+    if (phone) return phone;
+  }
+  return null;
 }
 
 function newId(): string {
@@ -183,7 +202,7 @@ export async function buildBookingInvoicePdf(
     invoiceNumber,
     bookingRef: booking.id.slice(0, 8).toUpperCase(),
     customerName: booking.customerName || "Customer",
-    phone: booking.phone,
+    phone: isWhatsAppUserId(booking.phone) ? (await typedPhone(booking.phone)) ?? "-" : booking.phone,
     eventDate: complete.eventDate,
     eventTime: booking.eventTime || "",
     venueAddress: booking.location || "",
@@ -450,7 +469,7 @@ export async function upsertQuotedBooking(input: {
   if (missing.length) {
     throw new Error(`Missing details before quoting: ${missing.join(", ")}`);
   }
-  const phone = digits(input.phone);
+  const phone = whatsAppAddress(input.phone);
   const supabase = getSupabaseAdmin();
   const { data: latestBooking, error: latestErr } = await supabase
     .from("CartBooking")
@@ -575,7 +594,7 @@ async function recordOutbound(
       waMessageId: messageId ?? null,
       direction: "outbound",
       fromNumber: (process.env.WHATSAPP_DISPLAY_NUMBER || "").replace(/[^0-9]/g, ""),
-      toNumber: digits(to),
+      toNumber: whatsAppAddress(to),
       type,
       body,
       status,
@@ -609,12 +628,12 @@ async function sendAndRecord(to: string, body: string): Promise<{ ok: boolean; e
   return { ok: true };
 }
 
-function bookingSummary(booking: BookingRow): string {
+async function bookingSummary(booking: BookingRow): Promise<string> {
   const paid = cartAmountPaidRm(booking);
   const total = num(booking.totalRm);
   return [
     booking.customerName ? `Name: ${booking.customerName}` : null,
-    `Phone: +${booking.phone}`,
+    `Phone: ${whatsAppContactLabel(booking.phone, await typedPhone(booking.phone))}`,
     booking.eventDate ? `Date: ${booking.eventDate}` : null,
     booking.eventTime ? `Time: ${booking.eventTime}` : null,
     booking.location ? `Venue: ${booking.location}` : null,
@@ -728,8 +747,8 @@ export async function confirmCartBookingPayment(session: Stripe.Checkout.Session
   // Syafiq is notified only after Stripe payment is confirmed. Never on leads.
   if (!fresh.syafiqNotifiedAt || (!decision.alreadySettled && paymentType === "balance")) {
     const syafiqMsg = decision.paidInFull
-      ? `Coffee cart booking confirmed (paid in full).\n\n` + bookingSummary(fresh)
-      : `Coffee cart booking confirmed (deposit paid).\n\n` + bookingSummary(fresh);
+      ? `Coffee cart booking confirmed (paid in full).\n\n` + (await bookingSummary(fresh))
+      : `Coffee cart booking confirmed (deposit paid).\n\n` + (await bookingSummary(fresh));
     const sent = await sendAndRecord(SYAFIQ_NOTIFY_PHONE, syafiqMsg);
     if (sent.ok) {
       await supabase
