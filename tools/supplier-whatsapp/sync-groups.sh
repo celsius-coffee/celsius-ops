@@ -3,8 +3,8 @@
 #
 # Reads only the folder WhatsApp for Mac saves on this computer, from a private
 # copy that is deleted afterwards. It never opens WhatsApp, sends, replies or
-# marks anything as read. Groups without "celsius"/"celcius" in the name, and
-# every group with "gosam", are left out here, and Office drops any group that
+# marks anything as read. Groups without "celsius"/"celcius" in the name (except
+# the BGS Trading group), and every group with "gosam", are left out here, and Office drops any group that
 # is not linked to a supplier.
 #
 #   sync-groups.sh --make-key     make this Mac's key; prints only its fingerprint
@@ -39,7 +39,8 @@ cp "$SOURCE/ChatStorage.sqlite" "$TMP/chat.sqlite"
 /usr/bin/sqlite3 "$TMP/chat.sqlite" > "$TMP/out.json" <<SQL
 WITH g AS (
   SELECT Z_PK, ZCONTACTJID AS jid, trim(ZPARTNERNAME) AS name FROM ZWACHATSESSION
-  WHERE ZCONTACTJID LIKE '%@g.us' AND (ZPARTNERNAME LIKE '%celsius%' OR ZPARTNERNAME LIKE '%celcius%') AND ZPARTNERNAME NOT LIKE '%gosam%'
+  WHERE ZCONTACTJID LIKE '%@g.us' AND (ZPARTNERNAME LIKE '%celsius%' OR ZPARTNERNAME LIKE '%celcius%'
+    OR ZCONTACTJID = '120363023866450015@g.us') AND ZPARTNERNAME NOT LIKE '%gosam%'
 ), m AS (
   SELECT m.ZSTANZAID AS id, g.jid, cast(m.ZMESSAGEDATE AS integer) + 978307200 AS at, m.ZISFROMME AS mine,
     gm.ZMEMBERJID AS sender_id, coalesce(p.ZPUSHNAME, gm.ZCONTACTNAME, gm.ZFIRSTNAME) AS sender,
