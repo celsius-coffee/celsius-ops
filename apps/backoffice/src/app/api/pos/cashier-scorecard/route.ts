@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requirePosApiAuth } from "@/lib/pos-auth";
 import { getSupabaseAdmin } from "@/lib/pickup/supabase";
 
 /**
@@ -25,6 +26,9 @@ function klTodayStartIso(): string {
 }
 
 export async function GET(req: NextRequest) {
+  const { block } = await requirePosApiAuth(req, "pos/cashier-scorecard");
+  if (block) return block;
+
   const employeeId = req.nextUrl.searchParams.get("employee_id") || "";
   const outletId = req.nextUrl.searchParams.get("outlet_id");
   if (!employeeId) return NextResponse.json({ error: "employee_id required" }, { status: 400 });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requirePosApiAuth } from "@/lib/pos-auth";
 import { getSupabaseAdmin } from "@/lib/pickup/supabase";
 
 /**
@@ -45,6 +46,9 @@ async function resolveStoreId(
 
 // GET /api/pos/ordering-open?outlet_id=outlet-sa → { is_open, store_id }
 export async function GET(req: NextRequest) {
+  const { block } = await requirePosApiAuth(req, "pos/ordering-open");
+  if (block) return block;
+
   const outletId = req.nextUrl.searchParams.get("outlet_id") || "";
   if (!outletId) return NextResponse.json({ error: "outlet_id required" }, { status: 400 });
 
@@ -65,6 +69,9 @@ export async function GET(req: NextRequest) {
 
 // POST /api/pos/ordering-open — body: { outlet_id, is_open }
 export async function POST(req: NextRequest) {
+  const { block } = await requirePosApiAuth(req, "pos/ordering-open");
+  if (block) return block;
+
   let body: { outlet_id?: string; is_open?: boolean };
   try {
     body = await req.json();

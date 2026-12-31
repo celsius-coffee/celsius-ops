@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requirePosApiAuth } from "@/lib/pos-auth";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { isGrabConfigured, markOrderReady } from "@/lib/grab";
 
@@ -54,6 +55,9 @@ function missingServingCol(err: { code?: string; message?: string } | null): boo
 }
 
 export async function POST(req: NextRequest) {
+  const { block } = await requirePosApiAuth(req, "pos/order-status");
+  if (block) return block;
+
   const supabase = getSupabase();
   try {
     const { source, id, status } = await req.json();
