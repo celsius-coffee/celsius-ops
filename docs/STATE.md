@@ -11,6 +11,14 @@ current month.
 
 ## Verified facts
 
+- 2026-12-31 — **Staff ops reminders on WhatsApp removed (PR, not merged).** Owner: "remove
+  staff reminders. no need anymore for ops". Gone, to staff and managers: clock-in, overdue
+  checklist, store status, stock count, audits due, guest feedback, review backlog, roster not
+  published, and the "auto-suppressed" notice. The `ops-nudges` jobs stay but only record to
+  `OpsAlert`, pull in new Google reviews and give overdue checklists an owner (staff performance
+  reads that). `lib/ops-nudges/no-sends.test.ts` guards it. Left on: weekly scoreboard, monthly
+  review-penalty reminder, delivery-arrived question, replies to staff, customer and supplier messages.
+
 - 2026-12-31 — **WhatsApp messages without a phone number (PR, not merged).** People with a
   WhatsApp username can write to us with no `from`, only `from_user_id` ("MY.156..."). The first
   two, 30 and 31 Dec, were cart enquiries: every reply failed and both shared one

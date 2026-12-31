@@ -315,63 +315,6 @@ export function sendScoreboard(phone: string, text: string, templateVar: string)
   return sendProactive(phone, TEMPLATES.scoreboard, text, templateVar);
 }
 
-// ─── Real-time staff nudges (clock-in / stock count) ───────────────────────
-// Gentle, first-person reminders DM'd to the staff member (the manager copy goes
-// out as a normal manager digest). Both ride the generic ops_nudge template.
-export function composeClockInNudge(name: string, outletName: string, startTime: string): string {
-  const first = name.split(" ")[0];
-  return [
-    `Hi ${first}, you're on shift at ${outletName} (${startTime}) but haven't clocked in yet.`,
-    "",
-    "Please clock in now in the staff app. Takes 5 seconds.",
-  ].join("\n");
-}
-
-export function sendClockInNudge(
-  phone: string,
-  name: string,
-  outletName: string,
-  startTime: string,
-): Promise<WhatsAppSendResult> {
-  if (!isWhatsAppConfigured()) return Promise.resolve(NOT_CONFIGURED);
-  const text = composeClockInNudge(name, outletName, startTime);
-  const v = `Clock in for your ${startTime} shift at ${outletName} — you haven't yet.`;
-  return sendProactive(phone, TEMPLATES.nudge, text, v);
-}
-
-export function composeStockCountNudge(outletName: string, full: boolean): string {
-  const label = full ? "Full stock count" : "Stock count";
-  return [
-    `${label} due today at ${outletName}.`,
-    "",
-    `Please do the ${full ? "full count" : "count"} and submit it in the app before end of day.`,
-  ].join("\n");
-}
-
-export function sendStockCountNudge(phone: string, outletName: string, full: boolean): Promise<WhatsAppSendResult> {
-  if (!isWhatsAppConfigured()) return Promise.resolve(NOT_CONFIGURED);
-  const label = full ? "Full stock count" : "Stock count";
-  const v = `${label} due today at ${outletName} — please count + submit before end of day.`;
-  return sendProactive(phone, TEMPLATES.nudge, composeStockCountNudge(outletName, full), v);
-}
-
-// Bad-review nudge to the on-shift team — awareness + service recovery, framed
-// constructively (not blame). `lines` are the new review summaries for the outlet.
-export function composeReviewNudge(outletName: string, lines: string[]): string {
-  return [
-    `Heads up — guest feedback just came in at ${outletName}:`,
-    "",
-    lines.map((l) => `- ${l}`).join("\n"),
-    "",
-    "Let's make the next visit right, and flag to your manager to recover this guest. Reply DONE once handled.",
-  ].join("\n");
-}
-
-export function sendReviewNudge(phone: string, outletName: string, lines: string[]): Promise<WhatsAppSendResult> {
-  // Multi-line list (one review per line) via ops_list; flat ops_nudge fallback.
-  return sendList(phone, `Guest feedback at ${outletName}:`, lines, TEMPLATES.nudge);
-}
-
 // Manager-facing ops digest — professional but casual, no emoji. `headline` sets
 // the ask ("8 staff haven't clocked in yet"); `lines` are the specifics.
 export function composeOpsDigest(headline: string, lines: string[]): string {
@@ -387,24 +330,4 @@ export function composeOpsDigest(headline: string, lines: string[]): string {
 export function sendOpsDigest(phone: string, headline: string, lines: string[]): Promise<WhatsAppSendResult> {
   // Multi-line list (one item per line) via ops_list; flat ops_nudge fallback.
   return sendList(phone, headline, lines, TEMPLATES.nudge);
-}
-
-// Audit nudge — DM'd to the discipline lead (barista -> Syafiq, kitchen -> Chef Bo)
-// with the outlet audits + skill training they owe this week. Rides ops_pulse_audit.
-export function composeAuditNudge(name: string, lines: string[]): string {
-  const first = name.split(" ")[0];
-  return [
-    `Hi ${first}, audit progress this week — ${lines.length} still to do:`,
-    "",
-    lines.map((l) => `- ${l}`).join("\n"),
-    "",
-    "Knock these off and log each report in the app. I'll check in daily.",
-  ].join("\n");
-}
-
-export function sendAuditNudge(phone: string, name: string, lines: string[]): Promise<WhatsAppSendResult> {
-  // Multi-line list (one audit per line) via ops_list; flat ops_pulse_audit fallback.
-  const first = name.split(" ")[0];
-  const headline = `Hi ${first}, ${lines.length} audit${lines.length === 1 ? "" : "s"} due this week:`;
-  return sendList(phone, headline, lines, TEMPLATES.audit);
 }

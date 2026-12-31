@@ -97,7 +97,7 @@ Born 23 Dec 2026 (Ammar: "The objective is to make sure they close deal", "they 
 ## 9. Ops coach (the area manager)
 | Job | Today | Ceiling |
 |---|---|---|
-| O1 Nudges on checklists, clock-ins, counts, reviews | `ops_nudges` | L2 |
+| O1 Records missed checklists, clock-ins, counts, reviews (no messages since 31 Dec 2026) | `ops_nudges` | L2 |
 | O2 KPI pager | `ops_pulse` | L3 |
 | O3 Weekly 4DX scoreboard | `ops_scoreboard` | L3 |
 | O4 Ops intelligence | `ops_intelligence` | L2 |
