@@ -231,6 +231,9 @@ export default function ReceivingsPage() {
 
     // Fetch previous receivings for this order to calculate remaining balance
     const prevReceived: Record<string, number> = {};
+    // The PO's own quantity becomes what arrived after the first delivery, so
+    // the original order is read back from the deliveries.
+    const ordered: Record<string, number> = {};
     try {
       const res = await fetch(`/api/inventory/receivings?orderId=${orderId}`);
       if (res.ok) {
@@ -239,6 +242,7 @@ export default function ReceivingsPage() {
           for (const item of r.items) {
             // Key by product name since productId isn't in the receiving response
             prevReceived[item.product] = (prevReceived[item.product] || 0) + item.receivedQty;
+            ordered[item.product] = Math.max(ordered[item.product] || 0, item.orderedQty ?? 0);
           }
         }
       }
@@ -247,13 +251,14 @@ export default function ReceivingsPage() {
     setReceiveItems(
       order.items.map((i) => {
         const alreadyReceived = prevReceived[i.product] || 0;
-        const remaining = Math.max(0, i.quantity - alreadyReceived);
+        const orderedQty = ordered[i.product] || i.quantity;
+        const remaining = Math.max(0, orderedQty - alreadyReceived);
         return {
           productId: i.productId,
           productPackageId: i.productPackageId,
           product: i.product,
           sku: i.sku,
-          orderedQty: i.quantity,
+          orderedQty,
           alreadyReceived,
           receivedQty: remaining, // Default to remaining balance
           discrepancyReason: "",
@@ -296,21 +301,20 @@ export default function ReceivingsPage() {
         return;
       }
 
+      if (!receiveItems.some((i) => i.receivedQty > 0)) {
+        toast.error("Please enter received quantities for at least one item.");
+        return;
+      }
+      // A line at 0 is sent too: leaving it out made the order look complete.
       const itemsToSubmit = receiveItems
-        .filter((i) => i.receivedQty > 0)
+        .filter((i) => i.receivedQty > 0 || (!isTransfer && i.alreadyReceived < i.orderedQty))
         .map((i) => ({
           productId: i.productId,
           productPackageId: i.productPackageId,
           orderedQty: i.orderedQty,
           receivedQty: i.receivedQty,
-          discrepancyReason: i.receivedQty < i.orderedQty ? (i.discrepancyReason || "short") : null,
+          discrepancyReason: i.receivedQty < i.orderedQty - i.alreadyReceived ? (i.discrepancyReason || "short") : null,
         }));
-
-      if (itemsToSubmit.length === 0) {
-        toast.error("Please enter received quantities for at least one item.");
-        setSaving(false);
-        return;
-      }
 
       const payload: Record<string, unknown> = {
         outletId,
@@ -325,13 +329,20 @@ export default function ReceivingsPage() {
         payload.supplierId = selectedOrder.supplierId;
       }
 
-      await fetch("/api/inventory/receivings", {
+      const res = await fetch("/api/inventory/receivings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(`Not saved. ${[err.error || "Try again.", ...(err.details ?? [])].join(" ")}`, { duration: 10000 });
+        return;
+      }
       setShowReceive(false);
       loadData();
+    } catch {
+      toast.error("Not saved. The connection dropped, try again.");
     } finally {
       setSaving(false);
     }
