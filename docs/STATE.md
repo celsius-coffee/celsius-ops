@@ -11,6 +11,14 @@ current month.
 
 ## Verified facts
 
+- 2026-12-31 — **Login codes move to SMS by themselves when WhatsApp fails, and back (PR, not merged).** Owner:
+  "Autoswitch to sms if failed. After paid, autoswitch back to whatsapp". Cause: Meta's card charge failed on 31 Dec, so
+  from 10 AM every template message was accepted and then failed (paid ~11:20 PM). `packages/shared/src/
+  otp-whatsapp-health.ts`: each code carries a `biz_opaque_callback_data` tag; the backoffice webhook texts a failed code
+  once, and pauses WhatsApp for codes (`app_settings.otp_whatsapp_health`) unless the error is about one customer. While
+  paused, one code every 15 min tries WhatsApp; a delivery ends the pause. `otp_channel` is never changed. Not yet proven:
+  Meta returning the tag in production.
+
 - 2026-12-31 — **Buyer suggests, Tito approves, then the PO goes out (PR, not merged).** Owner: "tito approve first
   before sending any po." and "so buyer agent will start suggestions first". Who approves is in `app_settings`
   `po_approvers` (`{approvers, owners, since}`), read by `packages/shared/src/po-approval.ts` in every route that
