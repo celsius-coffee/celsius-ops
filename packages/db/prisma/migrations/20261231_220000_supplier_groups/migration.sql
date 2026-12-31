@@ -1,6 +1,7 @@
 -- Supplier WhatsApp groups on 019-785 1512, linked to suppliers and their orders.
 --
--- NOT APPLIED. Apply BEFORE the code in the same pull request is deployed: that code
+-- APPLIED to production 31 Dec 2026 (owner's go), before the code
+-- was deployed. It had to come first: the code in the same pull request
 -- reads the two new "Supplier" columns everywhere it loads a supplier.
 -- Additive: two empty columns and two new tables. The code running today is unaffected.
 -- Undo: undo.sql beside this file, after the code is reverted.

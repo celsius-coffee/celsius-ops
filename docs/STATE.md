@@ -11,8 +11,8 @@ current month.
 
 ## Verified facts
 
-- 2026-12-31 — **Supplier WhatsApp groups linked to suppliers, orders and the Buyer (PR open, not live;
-  migration `20261231_220000_supplier_groups` NOT applied, and it must go BEFORE the deploy).** Owner: "lets link
+- 2026-12-31 — **Supplier WhatsApp groups linked to suppliers, orders and the Buyer (PR #1364, owner chose
+  "Yes, go live"; migration `20261231_220000_supplier_groups` applied 31 Dec, 25 linked, read back).** Owner: "lets link
   the orders, office, buyer with the whatsapp groups and number" (019-785 1512). Reading: `tools/supplier-whatsapp/
   sync-groups.sh` on Nabihah's Mac mini posts to `/api/inventory/supplier-groups/sync`; only the 25 groups in
   `Supplier.waGroupJid` are kept, in `SupplierGroupMessage` (apart from `WhatsAppMessage`, so the 5369 agents never
