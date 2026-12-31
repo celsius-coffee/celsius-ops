@@ -5,11 +5,13 @@
 //   B3  daily 7 PM: today's short deliveries worth RM 50 or more
 //   B4  the 1st, 9 AM: last month's supplier scorecard
 //   B5  the 1st, 9 AM: items bought from one supplier only
+//   B6  daily 10 AM: a message to the supplier's WhatsApp group about its late orders, for a person to send
 import type { PrismaClient } from "@prisma/client";
 import type { JobDef } from "../core/run";
 import { proposalsByJob } from "../core/store";
 import { lastWeekStart, mytDay, mytHour, mytStart, weekKey } from "../core/time";
 import { loadDeliveries, loadItemSpend, loadMonthOrders, loadOpenOrders, loadPriceLines } from "./load";
+import { askProposals, verifyAsk } from "./ask-supplier";
 import { SCORECARD_KEY, chaseProposal, verifyChase, priceChanges, priceProposal, scoreSuppliers, scorecardProposal, shortProposal, singleSourceProposal } from "./watch";
 
 type Ctx = { db: PrismaClient };
@@ -80,4 +82,15 @@ export const B5_JOB: JobDef<Ctx> = {
   },
 };
 
-export const BUYER_JOBS = [B1_JOB, B2_JOB, B3_JOB, B4_JOB, B5_JOB];
+export const B6_JOB: JobDef<Ctx> = {
+  agent: "buyer", id: "B6",
+  verify: verifyAsk,
+  due: (now) => mytHour(now) === 10,
+  run: async ({ db }, now) => {
+    const orders = await loadOpenOrders(db, now);
+    const proposals = askProposals(orders, mytDay(now));
+    return { proposals, items: orders.length, note: proposals.length ? `${proposals.length} supplier ${proposals.length === 1 ? "message" : "messages"} to approve` : "No supplier to ask" };
+  },
+};
+
+export const BUYER_JOBS = [B1_JOB, B2_JOB, B3_JOB, B4_JOB, B5_JOB, B6_JOB];

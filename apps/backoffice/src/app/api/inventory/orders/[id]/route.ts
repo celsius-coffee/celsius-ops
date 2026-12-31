@@ -4,6 +4,7 @@ import { AuthError, getUserFromHeaders, requireRole, type SessionUser } from "@/
 import { computeDepositAmount } from "@/lib/inventory/deposit";
 import { mintPlaceholderNumber, placeholderIdsOnCancelledPo } from "@/lib/inventory/placeholder-number";
 import { notePurchaseOrderSentByHand, sendPurchaseOrder } from "@/lib/inventory/procurement-po-send";
+import { orderGroupState } from "@/lib/supplier-groups/order-state";
 import { guardOrderLinePrices, type PoLineInput } from "@/lib/inventory/po-price-guard";
 import { poTransitionError } from "@/lib/inventory/po-status";
 
@@ -43,7 +44,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       },
     });
     if (!order) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    return NextResponse.json(order);
+    const group = await orderGroupState(order.status === "APPROVED" ? [order.id] : []);
+    return NextResponse.json({ ...order, supplierGroup: order.supplier?.waGroupName ? { name: order.supplier.waGroupName, on: group.on, status: group.status.get(order.id) ?? null } : null });
   } catch (err) {
     console.error("[orders/[id] GET]", err);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

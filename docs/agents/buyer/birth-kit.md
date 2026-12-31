@@ -51,6 +51,7 @@ once its checks hold.
 | B3 | **Short deliveries**: lines received 10% or more short, worth RM 50 or more | daily 7 PM | A credit note or the rest is asked for each | L3 to flag |
 | B4 | **Supplier scorecard**: on time (first receiving on or before the delivery day), complete (by value), orders never received; second month below target is called out | the 1st, 9 AM | Ties to the orders and receivings | L3 |
 | B5 | **One supplier only**: items bought for RM 1,000 or more in 90 days from one supplier, with no other listed | the 1st, 9 AM | Every big item has a second supplier listed within a quarter | L3 to flag |
+| B6 | **Ask the supplier**: one ready message per supplier for its WhatsApp group on 019-785 1512, about late orders that were sent, have no bill and no word in the group; goes out only when an owner or admin presses Send | daily 10 AM | Every message sent was approved by a person and named the right orders and group | L1 |
 
 Not built yet, and why:
 - **Order drafting and sending.** The loop already exists (off). It moves under the

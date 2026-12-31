@@ -8,6 +8,7 @@
 // a monthly score per supplier, and items with only one supplier.
 import type { Proposal } from "../core/proposal";
 import { cleanText, isAmount } from "../core/checks";
+import { postedIn, quoteOf, supplierWord, type GroupMessage } from "./group-chat";
 
 const DAY = 86_400_000;
 const rm = (n: number) => `RM ${n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -31,7 +32,31 @@ export type OpenOrder = {
   /** YYYY-MM-DD, Malaysia time; null when no delivery day was set */
   deliveryDate: string | null;
   received: boolean;
+  supplierId?: string | null;
+  createdAt?: string;
+  /** marked as sent in Office */
+  sent?: boolean;
+  /** a real bill from the supplier is on the order */
+  billed?: string | null;
+  /** a message about it already went, or is waiting to go, to the supplier's group */
+  asked?: boolean;
+  /** the supplier's WhatsApp group on 019-785 1512, and what was said there lately */
+  group?: string | null;
+  chat?: GroupMessage[];
 };
+
+/** What to do about one late order, from its bill and the supplier's group. Pure. */
+export function chaseAdvice(o: OpenOrder): string {
+  const receive = `If it came, ${o.outlet} should receive it in the app`;
+  if (o.billed) return `Bill ${o.billed} is in, so it has likely arrived: ${o.outlet} should receive it in the app`;
+  if (o.group) {
+    const c = { ...o, createdAt: o.createdAt ?? "" };
+    const said = supplierWord(c, o.chat ?? []);
+    if (said) return `${o.supplier} in the group on ${dayWords(new Date(Date.parse(said.at) + 8 * 3_600_000).toISOString().slice(0, 10))}: "${quoteOf(said)}". ${receive}`;
+    if (!o.sent && !postedIn(c, o.chat ?? [])) return `It was never marked as sent, and the group shows no such order: check ${o.supplier} got it`;
+  }
+  return `${receive}; if not, ask ${o.supplier}`;
+}
 
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
 
@@ -60,7 +85,7 @@ export function chaseProposal(orders: OpenOrder[], today: string): Proposal | nu
     attention: recent.length ? "warn" : "info",
     facts: [
       ...recent.sort((a, b) => a.deliveryDate!.localeCompare(b.deliveryDate!)).map((o) =>
-        `${o.orderNumber}, ${o.supplier} to ${o.outlet}, ${rm(o.total)}: due ${dayWords(o.deliveryDate!)}, nothing received. If it came, ${o.outlet} should receive it in the app; if not, ask ${o.supplier}`),
+        `${o.orderNumber}, ${o.supplier} to ${o.outlet}, ${rm(o.total)}: due ${dayWords(o.deliveryDate!)}, nothing received. ${chaseAdvice(o)}`),
       ...(backlog.length ? [`${plural(backlog.length, "order")} (${rm(backlogRm)}) are more than ${CHASE_RECENT_DAYS} days past their day and still open: receive them if they came, cancel them if not`] : []),
     ],
     factsShown: 6, decider: "the purchasing person", value: rm(value), amountRm: value,

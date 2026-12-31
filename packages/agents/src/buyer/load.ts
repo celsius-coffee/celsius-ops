@@ -2,12 +2,40 @@
 // orders, their receivings and the supplier price history. Read only.
 import type { PrismaClient } from "@prisma/client";
 import { addDays, mytDay, mytStart } from "../core/time";
+import { OUR_SIDE_GROUPS, type GroupMessage } from "./group-chat";
 import type { Delivery, ItemSpend, OpenOrder, PriceLine, ScoreOrder } from "./watch";
 
-type Db = Pick<PrismaClient, "order" | "receiving" | "supplierProduct">;
+type Db = Pick<PrismaClient, "order" | "receiving" | "supplierProduct" | "supplierGroupMessage" | "supplierOutbox">;
 const DAY = 86_400_000;
 const n = (v: unknown) => Number(v ?? 0);
 const day = (d: Date | null | undefined) => (d ? mytDay(d) : null);
+
+/** Senders who write in several suppliers' groups: our own people. */
+export async function ourSenders(db: Pick<PrismaClient, "supplierGroupMessage">): Promise<Set<string>> {
+  const pairs = await db.supplierGroupMessage.groupBy({ by: ["senderId", "supplierId"], where: { senderId: { not: null } } });
+  const n = new Map<string, number>();
+  for (const p of pairs) n.set(p.senderId!, (n.get(p.senderId!) ?? 0) + 1);
+  return new Set([...n].filter(([, c]) => c >= OUR_SIDE_GROUPS).map(([id]) => id));
+}
+
+/** What was said in these suppliers' groups since `from`, oldest first. */
+async function loadGroupChat(db: Db, supplierIds: string[], from: Date): Promise<Map<string, GroupMessage[]>> {
+  const out = new Map<string, GroupMessage[]>();
+  if (!supplierIds.length) return out;
+  const [rows, ours] = await Promise.all([
+    db.supplierGroupMessage.findMany({ where: { supplierId: { in: supplierIds }, sentAt: { gte: from } }, orderBy: { sentAt: "asc" } }),
+    ourSenders(db),
+  ]);
+  for (const m of rows) {
+    const text = [m.body, m.fileName].filter(Boolean).join(" ");
+    if (!text) continue;
+    out.set(m.supplierId, [...(out.get(m.supplierId) ?? []), { at: m.sentAt.toISOString(), ours: m.fromUs || (!!m.senderId && ours.has(m.senderId)), sender: m.sender, text }]);
+  }
+  return out;
+}
+
+/** A placeholder bill the system made itself proves nothing arrived. */
+const realBill = (no: string) => !/^(GRNI-(?:[A-Z0-9]{2,6}-)?|INV-)\d{3,6}$/i.test(no);
 
 /** Purchase orders still open whose delivery day is in the last 180 days. */
 export async function loadOpenOrders(db: Db, now: Date): Promise<OpenOrder[]> {
@@ -18,11 +46,20 @@ export async function loadOpenOrders(db: Db, now: Date): Promise<OpenOrder[]> {
       deliveryDate: { gte: new Date(now.getTime() - 180 * DAY), lt: now },
     },
     select: {
-      id: true, orderNumber: true, status: true, totalAmount: true, deliveryDate: true,
-      outlet: { select: { name: true } }, supplier: { select: { name: true } }, _count: { select: { receivings: true } },
+      id: true, orderNumber: true, status: true, totalAmount: true, deliveryDate: true, createdAt: true, sentAt: true, supplierId: true,
+      invoices: { select: { invoiceNumber: true } },
+      outlet: { select: { name: true } }, supplier: { select: { name: true, waGroupName: true } }, _count: { select: { receivings: true } },
     },
   });
+  const [chat, sentAlready] = await Promise.all([
+    loadGroupChat(db, [...new Set(rows.filter((o) => o.supplier?.waGroupName).map((o) => o.supplierId!))], new Date(now.getTime() - 21 * DAY)),
+    db.supplierOutbox.findMany({ where: { source: "buyer", status: { in: ["QUEUED", "SENDING", "SENT"] }, approvedAt: { gte: new Date(now.getTime() - 30 * DAY) } }, select: { orderIds: true } }),
+  ]);
+  const asked = new Set(sentAlready.flatMap((m) => m.orderIds));
   return rows.map((o) => ({
+    supplierId: o.supplierId, createdAt: o.createdAt.toISOString(), sent: !!o.sentAt || o.status !== "APPROVED",
+    billed: o.invoices.find((i) => realBill(i.invoiceNumber))?.invoiceNumber ?? null, asked: asked.has(o.id),
+    group: o.supplier?.waGroupName ?? null, chat: chat.get(o.supplierId ?? "") ?? [],
     id: o.id, orderNumber: o.orderNumber, outlet: o.outlet.name, supplier: o.supplier?.name ?? "No supplier", total: n(o.totalAmount),
     status: o.status, deliveryDate: day(o.deliveryDate), received: o._count.receivings > 0,
   }));

@@ -11,6 +11,18 @@ current month.
 
 ## Verified facts
 
+- 2026-12-31 — **Supplier WhatsApp groups linked to suppliers, orders and the Buyer (PR #1364, owner chose
+  "Yes, go live"; migration `20261231_220000_supplier_groups` applied 31 Dec, 25 linked, read back).** Owner: "lets link
+  the orders, office, buyer with the whatsapp groups and number" (019-785 1512). Reading: `tools/supplier-whatsapp/
+  sync-groups.sh` on Nabihah's Mac mini posts to `/api/inventory/supplier-groups/sync`; only the 25 groups in
+  `Supplier.waGroupJid` are kept, in `SupplierGroupMessage` (apart from `WhatsAppMessage`, so the 5369 agents never
+  answer a group). Sending: a person approves the words (Buyer card B6, the chat, or an order) and a `SupplierOutbox`
+  row waits for the phone, through `/api/inventory/supplier-outbox/phone`. Off until `app_settings.supplier_groups`
+  has `sending: true`; that row also holds the SHA-256 of each machine's key. WhatsApp gives no phone numbers in
+  groups and marks nothing as ours, so a sender seen in 3 or more suppliers' groups counts as our own people. Groups
+  rarely quote order numbers (2 of 224 messages), so an order also counts as posted when one of us sent a list
+  naming its outlet.
+
 - 2026-12-31 — **Staff ops reminders on WhatsApp removed (PR, not merged).** Owner: "remove
   staff reminders. no need anymore for ops". Gone, to staff and managers: clock-in, overdue
   checklist, store status, stock count, audits due, guest feedback, review backlog, roster not

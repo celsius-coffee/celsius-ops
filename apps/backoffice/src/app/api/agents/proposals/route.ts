@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { proposalsByKey, agentsLeader, cartCloser, recordDecision } from "@celsius/agents";
+import { proposalsByKey, agentsLeader, buyer, cartCloser, recordDecision } from "@celsius/agents";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +55,8 @@ export async function POST(req: NextRequest) {
     ? await agentsLeader.decideLeaderCard(prisma, p, action, by)
     : p.agent === "cart-closer"
       ? await cartCloser.decideCartCard(prisma, p, action, by)
+    : p.agent === "buyer"
+      ? await buyer.decideBuyerCard(prisma, p, action, { id: user.id, name: by })
     : p.actions.some((a) => a.key === action)
       ? { done: null, ...(await recordDecision(prisma, { key, action, by })) }
       : { done: null, recorded: false, error: `No ${action} on this card` };
