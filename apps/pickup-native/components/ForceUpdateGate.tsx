@@ -109,9 +109,8 @@ export function ForceUpdateGate() {
           lineHeight: 22,
         }}
       >
-        This version can hide orders you already paid for. Update from the
-        {Platform.OS === "ios" ? " App Store" : " Play Store"} to keep seeing
-        your orders.
+        A new version of Celsius Coffee is available. Please update from the
+        {Platform.OS === "ios" ? " App Store" : " Play Store"} to continue.
         {minVersion ? ` Version ${minVersion} or later is required.` : ""}
       </Text>
       {storeUrl ? (
