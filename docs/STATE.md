@@ -11,6 +11,13 @@ current month.
 
 ## Verified facts
 
+- 2027-01-01 — **Buyer's cream default is Rich's (PR from `claude/buyer-prefer-rich-cream`, goes live on merge).** Owner: "emborg
+  whipping cream only if the rich cream not available", "by default rich". `PREFERRED` in `lib/inventory/buyer-plan.ts`:
+  ICEHOT Beverage Foam (the only item Rich's sells us, read as "rich cream") is suggested even without a PO in 90 days,
+  because it has been bought through quick uploads since September; Emborg Whipping Cream is suggested only when no active
+  supplier lists ICEHOT. Out of stock at Rich's: turn the item off on Rich's price list. The same gap hits other items: B7
+  sees POs only, so goods recorded by quick upload don't count as bought.
+
 - 2026-12-31 — **Login codes move to SMS by themselves when WhatsApp fails, and back (PR, not merged).** Owner:
   "Autoswitch to sms if failed. After paid, autoswitch back to whatsapp". Cause: Meta's card charge failed on 31 Dec, so
   from 10 AM every template message was accepted and then failed (paid ~11:20 PM). `packages/shared/src/

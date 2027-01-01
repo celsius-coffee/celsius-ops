@@ -9,6 +9,8 @@
 //   - that outlet bought it in the last 90 days, and it goes to that supplier in
 //     that pack, not to whoever is cheapest on paper;
 //   - no order for it is still on its way.
+//
+// Where two items do the same job, PREFERRED says which one to order.
 import { boundedReorderQty } from "./order-validation";
 
 const DAY = 86_400_000;
@@ -17,12 +19,21 @@ export const BOUGHT_DAYS = 90;
 /** An order this many days past its day no longer counts as on its way: many are never recorded as received. */
 export const LATE_DAYS = 7;
 
+/**
+ * Order `use`, and `fallback` only when no supplier offers `use`: to switch to
+ * the fallback, turn `use` off on its supplier's price list in Office.
+ */
+export const PREFERRED = [
+  // Ammar, 1 Jan 2027: "emborg whipping cream only if the rich cream not available", "by default rich"
+  { use: "0a36486a-332a-4d31-85b6-9a12310ee2d1" /* ICEHOT Beverage Foam, Rich's */, fallback: "d5b82c0e-57e8-4e32-a8a1-c9ab5e6d984b" /* Emborg Whipping Cream */ },
+];
+
 export type PlanPar = { productId: string; outletId: string; name: string; uom: string; parLevel: number; reorderPoint: number; maxLevel: number | null; avgDailyUsage: number | null; shelfLifeDays: number | null };
 export type PlanLine = {
   productId: string; outletId: string; supplierId: string; supplierName: string; packageId: string | null; packSize: number;
   unitPrice: number; status: string; createdAt: Date; deliveryDate: Date | null;
 };
-export type PlanPrice = { supplierId: string; productId: string; packageId: string | null; price: number; moq: number };
+export type PlanPrice = { supplierId: string; productId: string; packageId: string | null; price: number; moq: number; supplierName: string; packSize: number };
 export type PlanInput = {
   now: Date;
   pars: PlanPar[];
@@ -34,6 +45,7 @@ export type PlanInput = {
   bought: PlanLine[];
   /** lines on orders that are not finished, the Buyer's own untouched drafts left out */
   open: Pick<PlanLine, "productId" | "outletId" | "status" | "createdAt" | "deliveryDate">[];
+  /** what suppliers we may order from offer now */
   prices: PlanPrice[];
   /** suggestions a person turned down lately, same key */
   declined: Set<string>;
@@ -60,16 +72,19 @@ export function planOrders(i: PlanInput): SuggestedOrder[] {
     const cur = last.get(key(l));
     if (!cur || l.createdAt > cur.createdAt) last.set(key(l), l);
   }
+  const offered = (productId: string) => i.prices.find((x) => x.productId === productId);
   const orders = new Map<string, SuggestedOrder>();
   for (const p of i.pars) {
     const k = key(p);
     const counted = i.counted.get(k);
-    const from = last.get(k);
+    if (PREFERRED.some((x) => x.fallback === p.productId && offered(x.use))) continue;
+    // A preferred item needs no recent PO: it is often bought without one.
+    const from = last.get(k) ?? (PREFERRED.some((x) => x.use === p.productId) ? offered(p.productId) : undefined);
     const stock = i.stock.get(k);
     if (!from || stock === undefined || !counted || counted.getTime() < i.now.getTime() - COUNT_DAYS * DAY) continue;
     if (stock > p.reorderPoint || p.parLevel <= stock || covered.has(k) || i.declined.has(k)) continue;
     const listed = i.prices.find((x) => x.supplierId === from.supplierId && x.productId === p.productId && x.packageId === from.packageId);
-    const unitPrice = listed?.price || from.unitPrice;
+    const unitPrice = listed?.price || ("unitPrice" in from ? from.unitPrice : from.price);
     if (!(unitPrice > 0)) continue;
     const { orderQty } = boundedReorderQty({
       neededBase: p.parLevel - Math.max(stock, 0),
