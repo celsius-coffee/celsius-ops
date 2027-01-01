@@ -8,7 +8,9 @@
 // a monthly score per supplier, and items with only one supplier.
 import type { Proposal } from "../core/proposal";
 import { cleanText, isAmount } from "../core/checks";
+import { mytDay } from "../core/time";
 import { postedIn, quoteOf, supplierWord, type GroupMessage } from "./group-chat";
+import type { OrderReading } from "./read-chats";
 
 const DAY = 86_400_000;
 const rm = (n: number) => `RM ${n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -43,12 +45,20 @@ export type OpenOrder = {
   /** the supplier's WhatsApp group on 019-785 1512, and what was said there lately */
   group?: string | null;
   chat?: GroupMessage[];
+  /** what the Buyer understood about this order from the whole conversation (B8) */
+  reading?: OrderReading | null;
+  /** who to greet there */
+  contact?: string | null;
 };
 
 /** What to do about one late order, from its bill and the supplier's group. Pure. */
 export function chaseAdvice(o: OpenOrder): string {
   const receive = `If it came, ${o.outlet} should receive it in the app`;
   if (o.billed) return `Bill ${o.billed} is in, so it has likely arrived: ${o.outlet} should receive it in the app`;
+  if (o.reading && o.reading.state !== "asked") {
+    const r = o.reading;
+    return `${o.supplier} in the group on ${dayWords(mytDay(new Date(r.at)))}: "${r.said}"${r.newDate ? ` (now ${dayWords(r.newDate)})` : ""}. ${receive}`;
+  }
   if (o.group) {
     const c = { ...o, createdAt: o.createdAt ?? "" };
     const said = supplierWord(c, o.chat ?? []);

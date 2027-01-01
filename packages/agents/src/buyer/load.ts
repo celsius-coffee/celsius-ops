@@ -3,9 +3,10 @@
 import type { PrismaClient } from "@prisma/client";
 import { addDays, mytDay, mytStart } from "../core/time";
 import { OUR_SIDE_GROUPS, type GroupMessage } from "./group-chat";
+import { loadReadings } from "./read-chats";
 import type { Delivery, ItemSpend, OpenOrder, PriceLine, ScoreOrder } from "./watch";
 
-type Db = Pick<PrismaClient, "order" | "receiving" | "supplierProduct" | "supplierGroupMessage" | "supplierOutbox">;
+type Db = Pick<PrismaClient, "order" | "receiving" | "supplierProduct" | "supplierGroupMessage" | "supplierOutbox" | "appConfig">;
 const DAY = 86_400_000;
 const n = (v: unknown) => Number(v ?? 0);
 const day = (d: Date | null | undefined) => (d ? mytDay(d) : null);
@@ -51,15 +52,18 @@ export async function loadOpenOrders(db: Db, now: Date): Promise<OpenOrder[]> {
       outlet: { select: { name: true } }, supplier: { select: { name: true, waGroupName: true } }, _count: { select: { receivings: true } },
     },
   });
-  const [chat, sentAlready] = await Promise.all([
+  const [chat, sentAlready, readings] = await Promise.all([
     loadGroupChat(db, [...new Set(rows.filter((o) => o.supplier?.waGroupName).map((o) => o.supplierId!))], new Date(now.getTime() - 21 * DAY)),
     db.supplierOutbox.findMany({ where: { source: "buyer", status: { in: ["QUEUED", "SENDING", "SENT"] }, approvedAt: { gte: new Date(now.getTime() - 30 * DAY) } }, select: { orderIds: true } }),
+    loadReadings(db),
   ]);
   const asked = new Set(sentAlready.flatMap((m) => m.orderIds));
   return rows.map((o) => ({
     supplierId: o.supplierId, createdAt: o.createdAt.toISOString(), sent: !!o.sentAt || o.status !== "APPROVED",
     billed: o.invoices.find((i) => realBill(i.invoiceNumber))?.invoiceNumber ?? null, asked: asked.has(o.id),
     group: o.supplier?.waGroupName ?? null, chat: chat.get(o.supplierId ?? "") ?? [],
+    reading: readings.get(o.supplierId ?? "")?.orders.filter((r) => r.orderNumber === o.orderNumber).sort((a, b) => b.at.localeCompare(a.at))[0] ?? null,
+    contact: readings.get(o.supplierId ?? "")?.contact ?? null,
     id: o.id, orderNumber: o.orderNumber, outlet: o.outlet.name, supplier: o.supplier?.name ?? "No supplier", total: n(o.totalAmount),
     status: o.status, deliveryDate: day(o.deliveryDate), received: o._count.receivings > 0,
   }));

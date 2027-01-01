@@ -12,6 +12,22 @@ export const OUR_SIDE_GROUPS = 3;
 /** "Celsius Coffee Putrajaya" → "putrajaya" */
 export const outletWord = (outlet: string) => outlet.replace(/celsius|coffee|sdn|bhd/gi, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
+/** What the groups call each outlet besides its name in Office (read from the supplier chats, Jul to Dec 2026). */
+const OUTLET_ALSO: Record<string, string[]> = {
+  putrajaya: ["putra", "conezion"],
+  tamarind: ["cyberjaya", "cyber", "tsq"],
+  "shah alam": ["sa"],
+};
+
+/** Whether the text names this outlet, by its name or by what the groups call it. */
+export function namesOutlet(text: string, outlet: string): boolean {
+  const word = outletWord(outlet);
+  if (!word) return false;
+  const also = Object.entries(OUTLET_ALSO).find(([k]) => word.includes(k));
+  const t = text.toLowerCase();
+  return t.includes(word) || (!!also && (t.includes(also[0]) || also[1].some((w) => new RegExp(`\\b${w}\\b`).test(t))));
+}
+
 export const quotes = (text: string, orderNumber: string) => {
   const flat = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
   return !!orderNumber && flat(text).includes(flat(orderNumber));
@@ -23,10 +39,9 @@ export type ChatOrder = { orderNumber: string; outlet: string; createdAt: string
 
 /** The message that put this order to the supplier, if the group shows one. */
 export function postedIn(order: ChatOrder, chat: GroupMessage[]): GroupMessage | null {
-  const word = outletWord(order.outlet);
   const until = order.deliveryDate ? `${order.deliveryDate}T23:59:59+08:00` : null;
   return chat.find((m) => quotes(m.text, order.orderNumber))
-    ?? chat.find((m) => m.ours && word !== "" && m.text.toLowerCase().includes(word) && isList(m.text)
+    ?? chat.find((m) => m.ours && namesOutlet(m.text, order.outlet) && isList(m.text)
       && Date.parse(m.at) >= Date.parse(order.createdAt) && (!until || Date.parse(m.at) <= Date.parse(until)))
     ?? null;
 }
@@ -35,9 +50,8 @@ export function postedIn(order: ChatOrder, chat: GroupMessage[]): GroupMessage |
 export function supplierWord(order: ChatOrder, chat: GroupMessage[]): GroupMessage | null {
   if (!order.deliveryDate) return null;
   const from = Date.parse(`${order.deliveryDate}T00:00:00+08:00`);
-  const word = outletWord(order.outlet);
   return [...chat].sort((a, b) => b.at.localeCompare(a.at)).find((m) => !m.ours && Date.parse(m.at) >= from
-    && (quotes(m.text, order.orderNumber) || (word !== "" && m.text.toLowerCase().includes(word)))) ?? null;
+    && (quotes(m.text, order.orderNumber) || namesOutlet(m.text, order.outlet))) ?? null;
 }
 
 /** One line of a message, short enough for a card. */
