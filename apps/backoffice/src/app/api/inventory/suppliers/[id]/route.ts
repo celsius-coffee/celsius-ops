@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { isPayerRole } from "@/lib/inventory/payment-guards";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAuth(req);
@@ -13,7 +14,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const {
       name, phone, email, location, leadTimeDays, status, tags, moq,
       paymentTerms, deliveryDays, notes,
-      bankName, bankAccountNumber, bankAccountName,
+      bankName, bankAccountNumber, bankAccountName, registrationNumber, paymentHold,
       depositPercent, depositTermsDays, automationMode,
     } = body;
     const data: Record<string, unknown> = {};
@@ -31,6 +32,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (bankName !== undefined) data.bankName = bankName;
     if (bankAccountNumber !== undefined) data.bankAccountNumber = bankAccountNumber;
     if (bankAccountName !== undefined) data.bankAccountName = bankAccountName;
+    if (registrationNumber !== undefined) data.registrationNumber = registrationNumber || null;
+    // A hold keeps the supplier out of the bank payment files, so only a payer may change it.
+    if (paymentHold !== undefined) {
+      const now = await prisma.supplier.findUnique({ where: { id }, select: { paymentHold: true } });
+      if ((now?.paymentHold ?? null) !== (paymentHold || null)) {
+        if (!isPayerRole(auth.user.role)) return NextResponse.json({ error: "Only a manager or owner can change a payment hold." }, { status: 403 });
+        data.paymentHold = paymentHold || null;
+      }
+    }
     // Empty string / null from the form → clear the field; integer otherwise
     if (depositPercent !== undefined) {
       data.depositPercent = depositPercent === "" || depositPercent === null ? null : parseInt(depositPercent, 10);

@@ -298,6 +298,7 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Bills",
         items: [
           { label: "Bills", href: "/inventory/invoices", icon: <ClipboardList className={ICON_SIZE} />, moduleKey: "inventory:invoices" },
+          { label: "Pay suppliers", href: "/inventory/supplier-payments", icon: <Landmark className={ICON_SIZE} />, moduleKey: "inventory:invoices" },
           { label: "Bill match", href: "/inventory/reconciliation", icon: <Scale className={ICON_SIZE} />, moduleKey: "inventory:invoices" },
         ],
       },

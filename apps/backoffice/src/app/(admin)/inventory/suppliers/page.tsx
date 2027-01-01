@@ -25,6 +25,8 @@ type Supplier = {
   bankName: string | null;
   bankAccountNumber: string | null;
   bankAccountName: string | null;
+  registrationNumber: string | null;
+  paymentHold: string | null;
   depositPercent: number | null;
   depositTermsDays: number | null;
   deliveryDays: string[];
@@ -44,6 +46,8 @@ type SupplierForm = {
   bankName: string;
   bankAccountNumber: string;
   bankAccountName: string;
+  registrationNumber: string;
+  paymentHold: string;
   depositPercent: string;
   depositTermsDays: string;
   email: string;
@@ -57,7 +61,7 @@ type ProductPackageOption = { id: string; sku: string; name: string; label: stri
 type ProductOption = { id: string; name: string; sku: string; baseUom: string; packages: ProductPackageOption[] };
 type SkuOption = { productId: string; packageId: string | null; productName: string; sku: string; packageLabel: string };
 
-const emptyForm: SupplierForm = { name: "", location: "", phone: "", supplierCode: "", leadTimeDays: "1", tags: "", bankName: "", bankAccountNumber: "", bankAccountName: "", depositPercent: "", depositTermsDays: "", email: "", deliveryDays: [], moq: "", paymentTerms: "", notes: "" };
+const emptyForm: SupplierForm = { name: "", location: "", phone: "", supplierCode: "", leadTimeDays: "1", tags: "", bankName: "", bankAccountNumber: "", bankAccountName: "", registrationNumber: "", paymentHold: "", depositPercent: "", depositTermsDays: "", email: "", deliveryDays: [], moq: "", paymentTerms: "", notes: "" };
 
 export default function SuppliersPage() {
   return <Suspense><Suppliers /></Suspense>;
@@ -107,7 +111,7 @@ function Suppliers() {
       name: supplier.name, location: supplier.location, phone: supplier.phone,
       supplierCode: supplier.code, leadTimeDays: String(supplier.leadTimeDays || 1),
       tags: supplier.tags.join(", "),
-      bankName: supplier.bankName ?? "", bankAccountNumber: supplier.bankAccountNumber ?? "", bankAccountName: supplier.bankAccountName ?? "",
+      bankName: supplier.bankName ?? "", bankAccountNumber: supplier.bankAccountNumber ?? "", bankAccountName: supplier.bankAccountName ?? "", registrationNumber: supplier.registrationNumber ?? "", paymentHold: supplier.paymentHold ?? "",
       depositPercent: supplier.depositPercent ? String(supplier.depositPercent) : "", depositTermsDays: supplier.depositTermsDays ? String(supplier.depositTermsDays) : "",
       email: supplier.email, deliveryDays: supplier.deliveryDays, moq: supplier.moq, paymentTerms: supplier.paymentTerms, notes: supplier.notes,
     });
@@ -133,6 +137,8 @@ function Suppliers() {
           bankName: form.bankName || null,
           bankAccountNumber: form.bankAccountNumber || null,
           bankAccountName: form.bankAccountName || null,
+          registrationNumber: form.registrationNumber.trim() || null,
+          paymentHold: form.paymentHold.trim() || null,
           depositPercent: form.depositPercent ? parseInt(form.depositPercent) : null,
           depositTermsDays: form.depositTermsDays ? parseInt(form.depositTermsDays) : null,
           email: form.email.trim() || null,
@@ -292,7 +298,7 @@ function Suppliers() {
     ? [
         ["Phone", opened.phone], ["Email", opened.email], ["Location", opened.location],
         ["Delivers", deliversText(opened)], ["Smallest order", opened.moq], ["We pay", wePayText(opened)],
-        ["Bank", bankShort(opened)], ["Account name", opened.bankAccountName ?? ""],
+        ["Bank", bankShort(opened)], ["Account name", opened.bankAccountName ?? ""], ["Registration number", opened.registrationNumber ?? ""], ["Payment on hold", opened.paymentHold ?? ""],
         ["Supplier code", opened.code], ["Tags", opened.tags.join(", ")],
       ]
     : [];
@@ -463,6 +469,14 @@ function Suppliers() {
                 <div>
                   <label className="text-xs font-medium text-text-2">Account name</label>
                   <Input className="mt-1" placeholder="e.g. Supplier Sdn Bhd" value={form.bankAccountName} onChange={(e) => updateField("bankAccountName", e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="sup-reg" className="text-xs font-medium text-text-2">Registration number</label>
+                  <Input id="sup-reg" className="mt-1" placeholder="e.g. 202203208254" value={form.registrationNumber} onChange={(e) => updateField("registrationNumber", e.target.value)} />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="sup-hold" className="text-xs font-medium text-text-2">Hold payments, and why</label>
+                  <Input id="sup-hold" className="mt-1" placeholder="Leave empty to pay as usual" value={form.paymentHold} onChange={(e) => updateField("paymentHold", e.target.value)} />
                 </div>
               </div>
             </div>
