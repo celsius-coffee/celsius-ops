@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareBill, documentDigits, lineKey, linkLines, pickMatch, sameDocumentNumber, type DeliverySide, type ReadLine } from "./delivery-match";
+import { compareBill, documentDigits, lineKey, linkLines, pickMatch, pickOrder, sameDocumentNumber, type DeliverySide, type ReadLine } from "./delivery-match";
 
 const day = (d: number) => new Date(`2027-01-${String(d).padStart(2, "0")}T04:00:00Z`);
 const delivery: DeliverySide = { supplierId: "s1", outletId: "o1", number: "IVCT-16222", date: day(5), total: 100, productIds: ["milk", "oat"], paper: "INVOICE" };
@@ -55,7 +55,7 @@ describe("linking lines to items", () => {
     supplierProducts: new Set(["milk"]),
     packages: new Map([["milk", ["btl", "ctn"]], ["beef", []]]),
   };
-  const line: ReadLine = { text: "Fresh milk", quantity: 2, uom: "btl", productId: "milk", productPackageId: "btl", sure: true };
+  const line: ReadLine = { text: "Fresh milk", quantity: 2, uom: "btl", unitPrice: null, productId: "milk", productPackageId: "btl", sure: true };
   const state = (l: Partial<ReadLine>) => linkLines([{ ...line, ...l }], ctx)[0];
 
   it("links a sure line for an item the supplier sells", () => {
@@ -71,7 +71,34 @@ describe("linking lines to items", () => {
     expect(state({ productId: "gone" })).toMatchObject({ state: "open", productId: null });
   });
   it("uses what a person chose for the same wording before", () => {
-    expect(linkLines([{ text: "f milk 1l", quantity: 1, uom: "ctn", productId: null, productPackageId: null, sure: false }], ctx)[0])
+    expect(linkLines([{ text: "f milk 1l", quantity: 1, uom: "ctn", unitPrice: null, productId: null, productPackageId: null, sure: false }], ctx)[0])
       .toMatchObject({ state: "linked", productId: "milk", productPackageId: "ctn" });
+  });
+});
+
+describe("finding the order for a delivery", () => {
+  const order = (id: string, productIds: string[], d = 4, billNumbers: string[] = []) => ({ id, number: `CC-CC001-${id}`, date: day(d), productIds, billNumbers });
+  const paper = { poNumber: null, documentNumber: "DO-555", date: day(5), productIds: ["milk", "oat"], openLines: 0 };
+  const pick = (orders: ReturnType<typeof order>[], p = {}) => {
+    const r = pickOrder(orders, { ...paper, ...p });
+    return r && [r.order.id, r.certain];
+  };
+  it("takes the order that shares the items", () => {
+    expect(pick([order("0101", ["milk", "oat"]), order("0102", ["beef"])])).toEqual(["0101", true]);
+    expect(pick([order("0101", ["milk"]), order("0102", ["milk", "oat"])])).toEqual(["0102", true]);
+  });
+  it("goes by our order number or the number of the order's bill first", () => {
+    expect(pick([order("0101", ["milk", "oat"]), order("0102", ["beef"])], { poNumber: "cc cc001 0102" })).toEqual(["0102", true]);
+    expect(pick([order("0101", ["milk", "oat"]), order("0102", ["beef"], 4, ["00555"])])).toEqual(["0102", true]);
+  });
+  it("finds no order when nothing is shared, and none when none is open", () => {
+    expect(pick([order("0101", ["beef"])])).toBeNull();
+    expect(pick([])).toBeNull();
+    expect(pick([], { poNumber: "CC-CC001-0101" })).toBeNull();
+  });
+  it("asks when two orders fit equally, when little is shared, or when lines aren't known yet", () => {
+    expect(pick([order("0101", ["milk", "oat"], 1), order("0102", ["milk", "oat"], 4)])).toEqual(["0102", false]);
+    expect(pick([order("0101", ["milk", "beef", "egg", "jam"])], { productIds: ["milk", "oat", "tea"] })).toEqual(["0101", false]);
+    expect(pick([order("0101", ["beef"])], { openLines: 1 })).toEqual(["0101", false]);
   });
 });

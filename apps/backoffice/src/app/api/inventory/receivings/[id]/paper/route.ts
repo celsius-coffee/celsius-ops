@@ -3,7 +3,7 @@ import { verifyServiceToken } from "@celsius/auth";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { isPayerRole } from "@/lib/inventory/payment-guards";
-import { answerBill, DeliveryRefused, linkByHand, paperReadOf, readDelivery } from "@/lib/inventory/read-delivery";
+import { answerBill, answerOrder, DeliveryRefused, linkByHand, paperReadOf, readDelivery } from "@/lib/inventory/read-delivery";
 
 export const maxDuration = 120;
 
@@ -20,15 +20,19 @@ export async function GET(req: NextRequest, { params }: Params) {
   const bill = read?.question
     ? await prisma.invoice.findUnique({ where: { id: read.question.invoiceId }, select: { id: true, invoiceNumber: true, billRef: true, amount: true, issueDate: true, outlet: { select: { name: true } } } })
     : null;
+  const order = read?.orderQuestion
+    ? await prisma.order.findUnique({ where: { id: read.orderQuestion }, select: { id: true, orderNumber: true, createdAt: true, items: { select: { product: { select: { name: true } } } } } })
+    : null;
   return NextResponse.json({
     photos: row.invoicePhotos,
     read,
     supplierId: row.supplierId,
+    order: order && { id: order.id, number: order.orderNumber, date: order.createdAt.toISOString(), items: order.items.map((i) => i.product.name) },
     bill: bill && { id: bill.id, number: bill.invoiceNumber, ref: bill.billRef, amount: Number(bill.amount), issueDate: bill.issueDate.toISOString(), outlet: bill.outlet.name },
   });
 }
 
-/** read: read the photos (the staff app calls this too). link: link the open lines. bill: is this bill for it? */
+/** read: read the photos (the staff app calls this too). link: link the open lines. bill, order: is this one for it? */
 export async function POST(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
@@ -47,6 +51,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     if (body.action === "bill" && typeof body.invoiceId === "string" && typeof body.same === "boolean") {
       return NextResponse.json({ read: await answerBill(id, body.invoiceId, body.same, caller.id) });
+    }
+    if (body.action === "order" && typeof body.orderId === "string" && typeof body.same === "boolean") {
+      return NextResponse.json({ read: await answerOrder(id, body.orderId, body.same) });
     }
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   } catch (err) {

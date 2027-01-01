@@ -1,4 +1,4 @@
-// Ask Office to read the photo of a delivery that has no order. Office holds the
+// Ask Office to read the photo of a delivery and find its order. Office holds the
 // reading, the item matching and the stock rules (its lib/inventory/read-delivery.ts).
 // If this call is lost, Office's procurement loop reads the photo later.
 

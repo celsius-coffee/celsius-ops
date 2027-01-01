@@ -89,6 +89,7 @@ type ReceiveLineItem = {
 const PAPER_TODO = {
   reading: () => "Reading the photo",
   unread: () => "Couldn't read it",
+  order: () => "Check the order",
   bill: () => "Check the bill",
   lines: (n: number) => `${n} ${n === 1 ? "line" : "lines"} to link`,
 };

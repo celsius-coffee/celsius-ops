@@ -15,12 +15,13 @@ import {
   orderNotReceivableMessage,
 } from "@/lib/inventory/payment-guards";
 
-/** Where the photo of a delivery without an order has got to, or null when there is nothing to do. */
+/** Where the photo of a delivery has got to, or null when there is nothing to do. */
 function paperState(r: { orderId: string | null; transferId: string | null; invoiceId: string | null; paperRead: unknown; items: unknown[] }, photos: number) {
-  if (r.orderId || r.transferId) return null;
+  if (r.transferId) return null;
   const read = paperReadOf(r.paperRead);
-  if (!read) return r.items.length || r.invoiceId || !photos ? null : { todo: "reading" as const };
+  if (!read) return r.orderId || r.items.length || r.invoiceId || !photos ? null : { todo: "reading" as const };
   if (read.status === "failed") return { todo: "unread" as const };
+  if (read.orderQuestion) return { todo: "order" as const };
   if (read.question) return { todo: "bill" as const };
   const open = openPaperLines(read);
   return open ? { todo: "lines" as const, open } : { todo: null, alreadyIn: read.alreadyIn };

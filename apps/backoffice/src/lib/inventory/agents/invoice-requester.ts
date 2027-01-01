@@ -15,7 +15,7 @@
  * so a PO is asked at most once but a failed attempt retries on a later cron
  * pass. Never throws.
  */
-import type { OrderStatus } from "@celsius/db";
+import { isDeliveryOrder, type OrderStatus } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { sendWhatsAppText, sendWhatsAppTemplate } from "@/lib/whatsapp";
 import { recordOutboundMessage } from "@/lib/whatsapp-store";
@@ -69,6 +69,7 @@ export async function runInvoiceRequests(): Promise<InvoiceRequestSummary> {
     select: {
       id: true,
       orderNumber: true,
+      clientRequestId: true,
       supplier: { select: { id: true, name: true, phone: true } },
       invoices: { select: { invoiceNumber: true, status: true, dueDate: true } },
     },
@@ -83,7 +84,8 @@ export async function runInvoiceRequests(): Promise<InvoiceRequestSummary> {
     (i.invoiceNumber.startsWith("INV-") || i.invoiceNumber.startsWith("GRNI-")) &&
     i.dueDate == null &&
     i.status === "PENDING";
-  const orders = candidates.filter((o) => o.invoices.every(isPlaceholder)).slice(0, 100);
+  // An order we recorded from a delivery photo has a number the supplier never saw.
+  const orders = candidates.filter((o) => !isDeliveryOrder(o.clientRequestId) && o.invoices.every(isPlaceholder)).slice(0, 100);
 
   let requested = 0;
   let skipped = 0;

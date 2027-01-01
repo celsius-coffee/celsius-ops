@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest, after } from "next/server";
 import {
-  isWaitingForInvoice, moveStock, nextPlaceholderNumber, openPaperLines, PAPER_NOTE, paperUse, parseDeliveryPaper, poLineFor,
+  isDeliveryOrder, isWaitingForCount, isWaitingForInvoice, moveStock, nextPlaceholderNumber, openPaperLines, PAPER_NOTE, paperUse, parseDeliveryPaper, poLineFor,
   reconcilePoReceipts, resolveReceiptPackages, usualDeposit, withNumberRetry,
   type PaperRead,
 } from "@celsius/db";
@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
         notes: true,
         paperRead: true,
         receivedAt: true,
-        order: { select: { orderNumber: true } },
+        order: { select: { orderNumber: true, clientRequestId: true, approvedById: true } },
         invoice: { select: { billRef: true } },
         outlet: { select: { name: true } },
         supplier: { select: { name: true } },
@@ -100,10 +100,12 @@ export async function GET(req: NextRequest) {
     return {
       id: r.id,
       orderId: r.orderId,
-      orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? "No order",
+      orderNumber: (isDeliveryOrder(r.order?.clientRequestId) ? null : r.order?.orderNumber) ?? r.invoice?.billRef ?? "No order",
       outlet: r.outlet.name,
       supplier: r.supplier?.name ?? read?.supplierName ?? null,
-      // Where the photo of a delivery without an order has got to.
+      // The system found its order; staff can still say what really came.
+      toCount: isWaitingForCount(r) && (r.order?.approvedById !== session.id || session.role === "OWNER" || session.role === "ADMIN"),
+      // Where the photo has got to.
       paper: r.orderId || r.items.length || (!read && photoCount === 0) ? null : !read ? "reading" : read.status === "failed" ? "unread" : null,
       linesForOffice: openPaperLines(read),
       receivedBy: r.receivedBy.name,
@@ -144,8 +146,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Every item needs a count of 0 or more." }, { status: 400 });
   }
   const photos: string[] = Array.isArray(invoicePhotos) ? invoicePhotos.filter((p) => typeof p === "string" && p) : [];
-  // Without an order the photo is enough: the system reads it and links the
-  // lines to items (owner, 1 Jan 2027). With an order the count is needed.
+  // The photo is enough: the system reads it, links the lines to items and
+  // finds the order (owner, 1 Jan 2027). The manager app still sends the order
+  // and the count together.
   if (items.length === 0 && (orderId || photos.length === 0)) {
     return NextResponse.json({ error: orderId ? "Count at least one item." : "Take a photo of the DO or invoice." }, { status: 400 });
   }
@@ -204,10 +207,9 @@ export async function POST(req: NextRequest) {
           // The same photo sent again after a dropped connection.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('receive:' || ${session.id}::text, 0))`;
           const again = await tx.receiving.findFirst({
-            where: { receivedById: session.id, outletId, orderId: null, createdAt: { gte: new Date(Date.now() - REPEAT_MS) }, invoicePhotos: { equals: photos } },
-            select: { id: true },
+            where: { receivedById: session.id, outletId, createdAt: { gte: new Date(Date.now() - REPEAT_MS) }, invoicePhotos: { equals: photos } },
           });
-          if (again) throw refuse(409, "This delivery is already saved.");
+          if (again) return { receiving: again, readInvoiceId: null, repeat: true };
         }
 
         // Resolve every line to a package BEFORE writing anything: goods are
@@ -268,7 +270,7 @@ export async function POST(req: NextRequest) {
           refId: receiving.id,
           actorId: session.id,
         });
-        if (!order) return { receiving, readInvoiceId: null };
+        if (!order) return { receiving, readInvoiceId: null, repeat: false };
 
         // The PO follows what arrived. A short delivery stays open for the
         // balance; if the supplier won't send it, procurement closes the PO.
@@ -309,7 +311,7 @@ export async function POST(req: NextRequest) {
           });
           if (use.read) readInvoiceId = created.id;
         }
-        return { receiving, readInvoiceId };
+        return { receiving, readInvoiceId, repeat: false };
       },
       { timeout: 20_000 },
     );
@@ -322,7 +324,8 @@ export async function POST(req: NextRequest) {
     console.error("[staff receivings] save failed:", err);
     return NextResponse.json({ error: "Couldn't record this delivery. Nothing was saved, try again." }, { status: 500 });
   }
-  const { receiving, readInvoiceId } = saved;
+  const { receiving, readInvoiceId, repeat } = saved;
+  if (repeat) return NextResponse.json({ id: receiving.id });
 
   // Read the invoice's number, dates and amount off the photo, for procurement
   // to confirm. `after` keeps the function alive until the read finishes.
@@ -336,8 +339,9 @@ export async function POST(req: NextRequest) {
     action: "receive",
     module: "receivings",
     targetId: receiving.id,
-    details: readPaper ? "Delivery photo, no order" : `Received ${items.length} items${orderId ? ` for order` : " (no order)"}`,
+    details: readPaper ? "Delivery photo" : `Received ${items.length} items${orderId ? ` for order` : " (no order)"}`,
   });
 
-  return NextResponse.json(receiving, { status: 201 });
+  // Without the photos, which the app has just sent.
+  return NextResponse.json({ id: receiving.id }, { status: 201 });
 }

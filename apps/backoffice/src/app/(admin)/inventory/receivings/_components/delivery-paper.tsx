@@ -1,7 +1,7 @@
 "use client";
 
-// A delivery staff photographed without an order: the photos, what the system
-// read, the lines it wasn't sure of, and the bill it may belong to.
+// A delivery staff photographed: the photos, what the system read, the lines it
+// wasn't sure of, and the order and bill it may belong to.
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -16,6 +16,7 @@ type Paper = {
   photos: string[];
   read: PaperRead | null;
   supplierId: string | null;
+  order: { id: string; number: string; date: string; items: string[] } | null;
   bill: { id: string; number: string; ref: string | null; amount: number; issueDate: string; outlet: string } | null;
 };
 type Product = { id: string; name: string; sku: string; baseUom: string; isActive: boolean; packages: { id: string; name: string; label: string }[] };
@@ -102,6 +103,19 @@ export function DeliveryPaper({ id, onSaved }: { id: string; onSaved: () => void
         <p className="text-sm text-text-2">
           {read.alreadyIn === "bill" ? "These goods were already added with the bill, so stock wasn't changed." : "This paper was photographed twice, so stock was added once."}
         </p>
+      )}
+
+      {read?.orderQuestion && (
+        <div className="rounded-lg border border-line bg-surface p-3">
+          <p className="text-sm font-medium text-text">Is this delivery for this order?</p>
+          <p className="mt-0.5 text-sm text-text-2">
+            {data.order ? `${data.order.number} · ${new Date(data.order.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · ${data.order.items.join(", ")}` : "The order was removed."}
+          </p>
+          <div className="mt-2 flex gap-2">
+            {data.order && <Button size="sm" disabled={busy} onClick={() => send({ action: "order", orderId: read.orderQuestion, same: true }, "Order matched")}>Yes, match it</Button>}
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => send({ action: "order", orderId: read.orderQuestion, same: false }, "Saved")}>{data.order ? "No, a different delivery" : "Continue without it"}</Button>
+          </div>
+        </div>
       )}
 
       {read?.question && (

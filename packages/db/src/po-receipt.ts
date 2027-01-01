@@ -42,6 +42,21 @@ export function poAfterReceipts(lines: PoLine[], received: ReceivedLine[], deliv
   };
 }
 
+/**
+ * What was ordered on a PO line, in base units. Receiving overwrites the line's
+ * own quantity, so once something came in, the deliveries hold the target.
+ */
+export function orderedOnLine<L extends { productId: string; productPackageId: string | null; quantity: unknown; productPackage: Pack }>(
+  lines: L[],
+  line: L,
+  received: { productId: string; productPackageId: string | null; orderedQty: unknown; productPackage: Pack }[],
+): number {
+  const saved = received.filter((r) => r.orderedQty !== null && poLineFor(lines, r) === line).map((r) => Number(r.orderedQty) * packFactor(r.productPackage));
+  return saved.length ? Math.max(...saved) : Number(line.quantity) * packFactor(line.productPackage);
+}
+type Pack = { conversionFactor: unknown } | null;
+export const packFactor = (p: Pack) => Number(p?.conversionFactor ?? 1) || 1;
+
 /** Bring the PO in line with everything received against it. Call with the order row locked. */
 export async function reconcilePoReceipts(tx: Prisma.TransactionClient, orderId: string): Promise<{ total: number; stillToCome: boolean }> {
   const pkg = { select: { conversionFactor: true } } as const;

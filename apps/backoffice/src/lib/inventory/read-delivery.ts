@@ -1,13 +1,15 @@
-// A delivery with no purchase order: staff photograph the delivery order or
-// invoice and nothing else. This reads the photos, links each line to an item,
-// adds the linked lines to stock, and ties the delivery to its supplier bill,
-// whichever of the two came first. Goods are never added twice, and a doubtful
-// line or match waits for a person in Office > Deliveries.
+// Staff photograph the delivery order or invoice and choose nothing. This reads
+// the photos, links each line to an item, adds the linked lines to stock, finds
+// the order (or records one, see delivery-order.ts), and ties the delivery to
+// its supplier bill, whichever of the two came first. Goods are never added
+// twice, and a doubtful line or match waits for a person in Office > Deliveries.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { Prisma, resolveReceiptPackages, type PaperLine, type PaperRead } from "@celsius/db";
+import { Prisma, resolveReceiptPackages, withNumberRetry, type PaperLine, type PaperRead } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { moveStockByPackages } from "@/lib/stock";
+import { isPlaceholderNumber } from "./placeholder-number";
+import { linkBill, placeOrder } from "./delivery-order";
 import { receiveAgainstBill } from "./receive-against-bill";
 import { compareBill, lineKey, linkLines, pickMatch, sameDocumentNumber, SAME_NUMBER_DAYS, type DeliverySide, type ReadLine } from "./delivery-match";
 
@@ -16,12 +18,13 @@ const DAY_MS = 86_400_000;
 const asJson = (read: PaperRead) => read as unknown as Prisma.InputJsonValue;
 export const paperReadOf = (value: unknown) => (value ?? null) as PaperRead | null;
 
-/** Staff deliveries with no order, no transfer and no bill yet. */
-const WAITING = { orderId: null, transferId: null, invoiceId: null } as const;
+/** Staff deliveries with no transfer and no bill yet. */
+const WAITING = { transferId: null, invoiceId: null } as const;
 
 const deliverySelect = {
   id: true, orderId: true, transferId: true, invoiceId: true, outletId: true, supplierId: true, receivedById: true, receivedAt: true, paperRead: true,
   items: { select: { productId: true } },
+  order: { select: { invoices: { select: { invoiceNumber: true } } } },
 } satisfies Prisma.ReceivingSelect;
 type Delivery = Prisma.ReceivingGetPayload<{ select: typeof deliverySelect }>;
 
@@ -58,6 +61,8 @@ const billSide = (b: Bill) => ({
   supplierId: b.supplierId, outletId: b.outletId, number: b.invoiceNumber, date: b.issueDate, total: Number(b.amount),
   productIds: b.lines.flatMap((l) => (l.productId ? [l.productId] : [])),
 });
+/** Its order has the supplier's bill already, so no other bill is looked for. */
+const billed = (d: Delivery) => !!d.order?.invoices.some((i) => !isPlaceholderNumber(i.invoiceNumber));
 const goodsAreIn = (b: Bill) => b.receivings.length > 0 || (b.order?.receivings.length ?? 0) > 0;
 const daysFrom = (a: Date) => (b: Date) => Math.abs(a.getTime() - b.getTime()) / DAY_MS;
 
@@ -75,7 +80,8 @@ async function findBill(tx: Tx, d: Delivery, read: PaperRead) {
     select: billSelect,
   });
   // A purchase order's bill only matters when that order's goods are already in.
-  const usable = bills.filter((b) => !b.orderId || goodsAreIn(b));
+  // The bill of this delivery's own order is its bill already.
+  const usable = bills.filter((b) => !b.orderId || (b.orderId !== d.orderId && goodsAreIn(b)));
   return pickMatch(
     usable,
     (b) => {
@@ -117,7 +123,7 @@ const goods = (lines: PaperLine[]) =>
 async function settle(tx: Tx, d: Delivery, read: PaperRead, actorId: string | null) {
   const earlier = d.supplierId && read.documentNumber
     ? await tx.receiving.findMany({
-        where: { id: { not: d.id }, outletId: d.outletId, supplierId: d.supplierId, orderId: null, paperRead: { not: Prisma.DbNull }, receivedAt: { gte: new Date(d.receivedAt.getTime() - 14 * DAY_MS) } },
+        where: { id: { not: d.id }, outletId: d.outletId, supplierId: d.supplierId, paperRead: { not: Prisma.DbNull }, receivedAt: { gte: new Date(d.receivedAt.getTime() - 14 * DAY_MS) } },
         select: { invoiceId: true, paperRead: true },
       })
     : [];
@@ -139,6 +145,8 @@ async function settle(tx: Tx, d: Delivery, read: PaperRead, actorId: string | nu
   }
   if (!read.alreadyIn && read.question?.hold !== "delivery") await addGoods(tx, d, goods(read.lines), actorId);
   await tx.receiving.update({ where: { id: d.id }, data: { supplierId: d.supplierId, invoiceId, paperRead: asJson(read) } });
+  read = await placeOrder(tx, d.id, read);
+  await linkBill(tx, d.id);
   return read;
 }
 
@@ -220,12 +228,14 @@ Return only a JSON object:
   "supplier_name": name as printed or null,
   "invoice_number": string or null,
   "do_number": string or null,
+  "our_po_number": our own order number if printed (it looks like CC-CC001-0123), or null,
   "date": "YYYY-MM-DD" or null (dates on the paper are day first),
   "total": number or null (the final total, not a subtotal),
   "lines": [{
     "text": the item's words exactly as printed,
     "quantity": number delivered, in the unit printed, or null if unreadable,
     "uom": unit as printed or null,
+    "unit_price": price of one printed unit or null,
     "product_ref": "P.." or null,
     "package_ref": "K.." of that item that equals ONE printed unit, or "LOOSE" when the quantity is in the item's loose unit, or null,
     "sure": true only if both the item and the package are certain
@@ -248,7 +258,7 @@ List every goods line once, even if the paper shows it on both a delivery order 
     const loose = l.package_ref === "LOOSE";
     const pack = packageRef.get(str(l.package_ref) ?? "") ?? null;
     return {
-      text: str(l.text) ?? "Unreadable line", quantity: num(l.quantity), uom: str(l.uom),
+      text: str(l.text) ?? "Unreadable line", quantity: num(l.quantity), uom: str(l.uom), unitPrice: num(l.unit_price),
       productId: productRef.get(str(l.product_ref) ?? "") ?? null,
       productPackageId: pack,
       sure: l.sure === true && (loose || pack !== null),
@@ -263,6 +273,7 @@ List every goods line once, even if the paper shows it on both a delivery order 
     paper,
     supplierName: str(raw.supplier_name),
     documentNumber: str(raw.invoice_number) ?? str(raw.do_number),
+    poNumber: str(raw.our_po_number),
     documentDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date)) ? String(raw.date) : null,
     total: num(raw.total),
     lines: linkLines(lines, {
@@ -273,21 +284,24 @@ List every goods line once, even if the paper shows it on both a delivery order 
     alreadyIn: null,
     question: null,
     notBills: [],
+    orderQuestion: null,
+    notOrders: [],
+    countedAt: null,
   };
 
-  return prisma.$transaction(async (tx) => {
+  return withNumberRetry(() => prisma.$transaction(async (tx) => {
     const d = await loadLocked(tx, id);
     if (!d) return null;
     const now = paperReadOf(d.paperRead);
     if (now?.status === "read" || d.items.length || d.invoiceId) return now;
     return settle(tx, { ...d, supplierId }, read, d.receivedById);
-  }, { timeout: 20_000 });
+  }, { timeout: 20_000 }));
 }
 
 async function failRead(id: string): Promise<PaperRead> {
   const read: PaperRead = {
     status: "failed", readAt: new Date().toISOString(), paper: null, supplierName: null, documentNumber: null,
-    documentDate: null, total: null, lines: [], alreadyIn: null, question: null, notBills: [],
+    poNumber: null, documentDate: null, total: null, lines: [], alreadyIn: null, question: null, notBills: [], orderQuestion: null, notOrders: [], countedAt: null,
   };
   await prisma.receiving.updateMany({ where: { id, paperRead: { equals: Prisma.DbNull } }, data: { paperRead: asJson(read) } });
   return read;
@@ -319,7 +333,7 @@ export type LineChoice = { index: number; skip?: boolean; productId?: string; pr
 
 /** Link the open lines, and name the supplier when the paper didn't. */
 export async function linkByHand(id: string, input: { supplierId?: string | null; lines: LineChoice[] }, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+  return withNumberRetry(() => prisma.$transaction(async (tx) => {
     const d = await loadLocked(tx, id);
     const read = paperReadOf(d?.paperRead);
     if (!d || !read || read.status !== "read") throw new DeliveryRefused("This delivery hasn't been read yet.");
@@ -349,6 +363,9 @@ export async function linkByHand(id: string, input: { supplierId?: string | null
     });
     const next: PaperRead = { ...read, lines };
     const held = read.question?.hold === "delivery";
+    // Staff counted this delivery, so an item in the count is in stock already.
+    const inCount = new Set(read.countedAt ? d.items.map((i) => i.productId) : []);
+    const fresh = goods(lines.filter((_, i) => byIndex.has(i))).filter((g) => !inCount.has(g.productId));
 
     if (nameSupplier) {
       // Nothing could be matched or remembered without the supplier. Goods
@@ -356,20 +373,20 @@ export async function linkByHand(id: string, input: { supplierId?: string | null
       const withSupplier = { ...d, supplierId: nameSupplier };
       const found = d.items.length === 0 ? null : await findBill(tx, withSupplier, next);
       if (d.items.length === 0) return settle(tx, withSupplier, next, actorId);
-      await addGoods(tx, d, goods(lines.filter((_, i) => byIndex.has(i))), actorId);
+      await addGoods(tx, d, fresh, actorId);
       const saved: PaperRead = found ? { ...next, question: { invoiceId: found.match.id, hold: null } } : next;
       await tx.receiving.update({ where: { id }, data: { supplierId: nameSupplier, paperRead: asJson(saved) } });
-      return saved;
+      return placeOrder(tx, id, saved);
     }
-    if (!held) await addGoods(tx, d, goods(lines.filter((_, i) => byIndex.has(i))), actorId);
+    if (!held) await addGoods(tx, d, fresh, actorId);
     await tx.receiving.update({ where: { id }, data: { paperRead: asJson(next) } });
-    return next;
-  }, { timeout: 20_000 });
+    return placeOrder(tx, id, next);
+  }, { timeout: 20_000 }));
 }
 
 /** Is this bill for this delivery? Yes ties them; no lets both stand, goods included. */
 export async function answerBill(id: string, invoiceId: string, same: boolean, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+  return withNumberRetry(() => prisma.$transaction(async (tx) => {
     const d = await loadLocked(tx, id);
     const read = paperReadOf(d?.paperRead);
     if (!d || !read?.question || read.question.invoiceId !== invoiceId) throw new DeliveryRefused("This was already answered. Reload the page.");
@@ -382,6 +399,8 @@ export async function answerBill(id: string, invoiceId: string, same: boolean, a
       if (hold === "delivery") next = { ...next, alreadyIn: "bill" };
       if (hold === "bill") next = await topUp(tx, d, next, bill.lines, actorId);
       await tx.receiving.update({ where: { id }, data: { invoiceId, paperRead: asJson(next) } });
+      next = await placeOrder(tx, id, next);
+      await linkBill(tx, id);
       return next;
     }
     next = { ...next, notBills: [...next.notBills, invoiceId] };
@@ -395,8 +414,19 @@ export async function answerBill(id: string, invoiceId: string, same: boolean, a
       });
     }
     await tx.receiving.update({ where: { id }, data: { paperRead: asJson(next) } });
-    return next;
-  }, { timeout: 20_000 });
+    return placeOrder(tx, id, next);
+  }, { timeout: 20_000 }));
+}
+
+/** Is this delivery for that order? No looks for another one, or records the delivery as its own. */
+export async function answerOrder(id: string, orderId: string, same: boolean) {
+  return withNumberRetry(() => prisma.$transaction(async (tx) => {
+    const d = await loadLocked(tx, id);
+    const read = paperReadOf(d?.paperRead);
+    if (!d || d.orderId || !read?.orderQuestion || read.orderQuestion !== orderId) throw new DeliveryRefused("This was already answered. Reload the page.");
+    const next: PaperRead = { ...read, orderQuestion: null, notOrders: same ? read.notOrders : [...read.notOrders, orderId] };
+    return placeOrder(tx, id, next, same ? orderId : null);
+  }, { timeout: 20_000 }));
 }
 
 /** The bill's items were checked by a person, so they fill in what the photo didn't give. */
@@ -432,7 +462,7 @@ export async function receiveOrMatch(tx: Tx, input: Parameters<typeof receiveAga
   const found = pickMatch(
     waiting.filter((d) => {
       const read = paperReadOf(d.paperRead);
-      return read?.status === "read" && !read.alreadyIn && !read.question;
+      return read?.status === "read" && !read.alreadyIn && !read.question && !billed(d);
     }),
     (d) => compareBill(billSide(bill), sideOf(d, paperReadOf(d.paperRead)!)),
     (d) => away(d.receivedAt),
@@ -448,6 +478,8 @@ export async function receiveOrMatch(tx: Tx, input: Parameters<typeof receiveAga
   const lines = input.items.map((i, idx) => ({ productId: i.productId, productPackageId: input.resolved[idx].productPackageId, quantity: i.quantity }));
   const next = await topUp(tx, d, read, lines, input.receivedById);
   await tx.receiving.update({ where: { id: d.id }, data: { invoiceId: bill.id, paperRead: asJson(next) } });
+  await placeOrder(tx, d.id, next);
+  await linkBill(tx, d.id);
   return { id: d.id, matched: "yes" };
 }
 
@@ -465,12 +497,13 @@ export async function matchWaitingDeliveries(): Promise<{ linked: number; asked:
     await prisma.$transaction(async (tx) => {
       const d = await loadLocked(tx, row.id);
       const now = paperReadOf(d?.paperRead);
-      if (!d || d.invoiceId || !now || now.question || now.alreadyIn) return;
+      if (!d || d.invoiceId || !now || now.question || now.alreadyIn || billed(d)) return;
       const found = await findBill(tx, d, now);
       if (!found) return;
       // Goods on both sides means they may be in stock twice: a person looks.
       if (found.certain && !goodsAreIn(found.match)) {
         await tx.receiving.update({ where: { id: d.id }, data: { invoiceId: found.match.id } });
+        await linkBill(tx, d.id);
         out.linked++;
       } else {
         await tx.receiving.update({ where: { id: d.id }, data: { paperRead: asJson({ ...now, question: { invoiceId: found.match.id, hold: null } }) } });
@@ -485,7 +518,7 @@ export async function matchWaitingDeliveries(): Promise<{ linked: number; asked:
 export async function readMissedDeliveries(limit = 5): Promise<number> {
   const rows = await prisma.receiving.findMany({
     where: {
-      ...WAITING, paperRead: { equals: Prisma.DbNull }, items: { none: {} }, NOT: { invoicePhotos: { isEmpty: true } },
+      ...WAITING, orderId: null, paperRead: { equals: Prisma.DbNull }, items: { none: {} }, NOT: { invoicePhotos: { isEmpty: true } },
       receivedAt: { gte: new Date(Date.now() - 7 * DAY_MS), lte: new Date(Date.now() - 5 * 60_000) },
     },
     select: { id: true },

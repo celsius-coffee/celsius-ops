@@ -69,7 +69,7 @@ export function lineKey(text: string, uom: string | null): string {
 }
 
 /** One line as the model read it. */
-export type ReadLine = { text: string; quantity: number | null; uom: string | null; productId: string | null; productPackageId: string | null; sure: boolean };
+export type ReadLine = { text: string; quantity: number | null; uom: string | null; unitPrice: number | null; productId: string | null; productPackageId: string | null; sure: boolean };
 
 /**
  * Link each line to an item. A line is linked by itself only when a person
@@ -99,6 +99,7 @@ export function linkLines(
       text: l.text,
       quantity: counted ? l.quantity : null,
       uom: l.uom,
+      unitPrice: l.unitPrice !== null && l.unitPrice > 0 ? l.unitPrice : null,
       // Kept on an open line too, as the suggestion the Office starts from.
       productId: packages ? product.productId : null,
       productPackageId: packageFits ? product.productPackageId : null,
@@ -106,4 +107,34 @@ export function linkLines(
       by: linked ? "system" : null,
     };
   });
+}
+
+export type OpenOrder = { id: string; number: string; date: Date; productIds: string[]; billNumbers: string[] };
+
+const plain = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/**
+ * The open order a delivery is for. The orders are already this supplier's and
+ * outlet's. Certain when the paper carries our order number or the number of a
+ * bill on the order, or when one order shares the most items. Null = no order.
+ */
+export function pickOrder(
+  orders: OpenOrder[],
+  paper: { poNumber: string | null; documentNumber: string | null; date: Date; productIds: string[]; openLines: number },
+): { order: OpenOrder; certain: boolean } | null {
+  const printed = paper.poNumber ? plain(paper.poNumber) : "";
+  const named = orders.filter((o) => plain(o.number) === printed || o.billNumbers.some((n) => sameDocumentNumber(n, paper.documentNumber)));
+  if (named.length === 1) return { order: named[0], certain: true };
+
+  const ours = new Set(paper.productIds);
+  const away = (o: OpenOrder) => Math.abs(o.date.getTime() - paper.date.getTime());
+  const ranked = (named.length ? named : orders)
+    .map((o) => ({ o, shared: new Set(o.productIds.filter((id) => ours.has(id))).size, size: new Set(o.productIds).size }))
+    .sort((a, b) => b.shared - a.shared || away(a.o) - away(b.o));
+  const best = ranked[0];
+  if (!best) return null;
+  // Nothing in common: another delivery, unless some lines aren't known yet.
+  if (best.shared === 0) return named.length || paper.openLines > 0 ? { order: best.o, certain: false } : null;
+  const enough = best.shared * 2 >= Math.min(best.size, ours.size);
+  return { order: best.o, certain: enough && ranked[1]?.shared !== best.shared };
 }
