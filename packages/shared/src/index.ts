@@ -353,29 +353,25 @@ export function formatWhatsAppOrder(params: {
   items: Array<{ name: string; quantity: number; uom: string }>;
   deliveryDate?: string;
   address?: string;
+  notes?: string;
 }): string {
-  const { outletName, orderNumber, date, items, deliveryDate, address } = params;
+  const { outletName, orderNumber, date, items, deliveryDate, address, notes } = params;
 
-  let message = `📋 *Order from ${outletName}*\n`;
-  message += `Date: ${date}\n`;
-  message += `PO #: ${orderNumber}\n\n`;
-
-  items.forEach((item, i) => {
+  const lines = items.map((item, i) => {
     // Strip a redundant leading "1 " from the pack label and separate qty with "×" so the order
     // quantity never runs into a unit that starts with a number (e.g. "2 1 Cake (12 slices)").
     const unit = item.uom.replace(/^\s*1\s+/, "").trim();
-    message += `${i + 1}. ${item.name} — ${item.quantity} × ${unit}\n`;
+    return `${i + 1}. ${item.name}: ${item.quantity} × ${unit}`;
   });
-
-  if (deliveryDate) {
-    message += `\nDelivery: ${deliveryDate}`;
-  }
-  if (address) {
-    message += `\nOutlet: ${address}`;
-  }
-
-  message += `\n\nThank you! 🙏`;
-  return message;
+  return [
+    "Hi, here's our order.",
+    [`*Purchase order ${orderNumber}*`, `Outlet: ${outletName}`, address && `Address: ${address}`, `Order date: ${date}`, deliveryDate && `Delivery date: ${deliveryDate}`]
+      .filter(Boolean).join("\n"),
+    lines.join("\n"),
+    notes && `Notes: ${notes}`,
+    "Can you confirm the items and delivery date? Thanks.",
+    "Tito, Celsius Coffee",
+  ].filter(Boolean).join("\n\n");
 }
 
 // Calculate variance percentage

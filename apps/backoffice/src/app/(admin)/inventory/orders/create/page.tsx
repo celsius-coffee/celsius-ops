@@ -4,7 +4,7 @@ import { usePoApproval } from "@/lib/inventory/use-po-approval";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
-import { orderWhatsAppLinks } from "@/lib/inventory/order-message";
+import { PO_NUMBER_PENDING, buildOrderMessage, orderWhatsAppLinks } from "@/lib/inventory/order-message";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -151,12 +151,6 @@ function addDays(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
   return d.toISOString().split("T")[0];
-}
-
-function formatDeliveryDate(dateStr: string): string {
-  if (!dateStr) return "";
-  const d = new Date(dateStr + "T00:00:00");
-  return d.toLocaleDateString("en-MY", { weekday: "short", day: "2-digit", month: "short" });
 }
 
 // ── Searchable Supplier Combobox (portal-based to avoid overflow clipping) ──
@@ -611,15 +605,10 @@ export default function CreateOrderPage() {
     if (!group) return;
     const outlet = outlets.find((b) => b.id === selectedOutletId);
     const deliveryDate = deliveryDates[group.supplierId] || null;
-    const today = new Date().toLocaleDateString("en-MY", { day: "2-digit", month: "2-digit", year: "numeric" });
-    let message = `📋 *Order from Celsius Coffee*\n`;
-    message += `Outlet: ${outlet?.name || "—"}\nDate: ${today}\n\n`;
-    group.items.forEach((item, i) => {
-      message += `${i + 1}. ${item.name} — ${item.quantity} ${item.packageLabel}\n`;
+    const message = buildOrderMessage({
+      orderNumber: PO_NUMBER_PENDING, outletName: (outlet?.name ?? "").replace(/^Celsius Coffee\s*/i, "") || "Celsius Coffee", deliveryDate, notes: orderNotes,
+      items: group.items.map((i) => ({ name: i.name, quantity: i.quantity, unit: i.packageLabel })),
     });
-    if (deliveryDate) message += `\nDelivery: ${formatDeliveryDate(deliveryDate)}`;
-    if (orderNotes) message += `\nNotes: ${orderNotes}`;
-    message += `\n\nThank you! 🙏`;
     setWhatsappDialog({ open: true, supplier, supplierId: group.supplierId, message, phone: group.phone, items: group.items });
   };
 
@@ -683,7 +672,7 @@ export default function CreateOrderPage() {
       // (group OR contact) from their list and the message is pre-filled.
       // WhatsApp doesn't expose group IDs in their deep-link API, so the
       // picker is the only way to send to a group with prefilled text.
-      const message = whatsappDialog.message.replace("\nDate: ", () => `\nPO #: ${created.orderNumber}\nDate: `);
+      const message = whatsappDialog.message.replace(PO_NUMBER_PENDING, () => created.orderNumber);
       const links = orderWhatsAppLinks(whatsappDialog.phone, message);
       window.open(whatsappMode === "direct" && links.direct ? links.direct : links.picker, "_blank");
 

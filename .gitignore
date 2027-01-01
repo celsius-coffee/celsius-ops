@@ -10,3 +10,4 @@ android/
 !apps/order/android/
 .next/
 .vercel
+__pycache__/

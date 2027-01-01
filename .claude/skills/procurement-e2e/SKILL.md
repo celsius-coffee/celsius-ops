@@ -82,3 +82,6 @@ the sections above._
   the finance client), and fire the same request twice with `Promise.all`: that is how the
   double receipt on a double tap showed up. Always test a payment SMALLER than the bill
   too; bank matching and proof of payment both used to mark the whole bill PAID.
+- **2027-01-02** — To test what the procurement phone would send, never use the phone: run
+  `tools/supplier-whatsapp/samsung_sender.py` against `fake_adb.py` with `OFFICE_URL` pointing at the real route handlers on a
+  local Postgres. That is how a childless XML node counting as false (every button "not found") showed up before any phone did.

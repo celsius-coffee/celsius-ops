@@ -53,10 +53,12 @@ once its checks hold.
 | B5 | **One supplier only**: items bought for RM 1,000 or more in 90 days from one supplier, with no other listed | the 1st, 9 AM | Every big item has a second supplier listed within a quarter | L3 to flag |
 | B6 | **Ask the supplier**: one ready message per supplier for its WhatsApp group on 019-785 1512, about late orders that were sent, have no bill and no word in the group; goes out only when an owner or admin presses Send | daily 10 AM | Every message sent was approved by a person and named the right orders and group | L1 |
 | B7 | **Suggest orders**: one draft PO per supplier and outlet for items at or below their reorder point, counted in the last 8 days and bought in the last 90, from the supplier and in the pack last bought. Refreshes its own untouched drafts; never adds one beside a person's draft; a deleted suggestion stays away 3 days | daily 8 AM | No order goes to a supplier unapproved; most suggestions are approved with few changes | L1 |
+| B8 | **Read the supplier groups**: each group with something new is read with its whole history (how the supplier orders, cut-offs, delivery days, what went wrong before), then kept as where it stands: each open order asked, confirmed, changed, on the way or a problem, and whether they wait on us. Drafts a professional reply when they do; lists orders typed in the group that Office doesn't have. B1 and B6 use it, so an order the supplier answered is not chased | every 30 min, 8 AM to 9 PM | Every claim points at a real message; every reply sent was approved by a person | L1 |
 
 Not built yet, and why:
 - **Order sending.** The Buyer suggests (B7), a named approver approves
   (`app_settings` `po_approvers`, packages/shared po-approval.ts), a person sends.
+  019-785 1512 can send them too once an owner sets `supplier_groups.sendOrders`.
 - **Supplier confirmation.** Nothing records it today. Needs the supplier chat on,
   or a "confirmed" tap.
 - **Payment requests with no delivery.** The order–delivery–bill match belongs to

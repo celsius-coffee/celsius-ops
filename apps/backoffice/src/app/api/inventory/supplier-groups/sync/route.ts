@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 // supplier is kept: anything else (Gosamē's groups above all) is dropped here
 // too, whatever the reader sends. Posting the same messages again adds nothing.
 export async function POST(req: NextRequest) {
-  if (!(await bridgeAllowed(req.headers, "reader"))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // the sender's Mac puts in the older exported chats (tools/supplier-whatsapp/import_exports.py)
+  if (!(await bridgeAllowed(req.headers, "reader")) && !(await bridgeAllowed(req.headers, "phone"))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const data = parseSync(await req.json().catch(() => null));
   if (!data) return NextResponse.json({ error: "groups and messages (2,000 at most) required" }, { status: 400 });
 
