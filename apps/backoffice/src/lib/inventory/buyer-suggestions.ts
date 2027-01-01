@@ -35,7 +35,11 @@ export async function loadPlan(now: Date): Promise<SuggestedOrder[]> {
       select: { productId: true, productPackageId: true, unitPrice: true, productPackage: { select: { conversionFactor: true } }, order: { select: orderFields } },
     }),
     prisma.orderItem.findMany({ where: { order: { orderType: "PURCHASE_ORDER", status: { in: UNFINISHED } } }, select: { productId: true, order: { select: orderFields } } }),
-    prisma.supplierProduct.findMany({ where: { isActive: true, price: { gt: 0 } }, select: { supplierId: true, productId: true, productPackageId: true, price: true, moq: true } }),
+    prisma.supplierProduct.findMany({
+      where: { isActive: true, price: { gt: 0 }, product: { isActive: true }, supplier: { status: "ACTIVE", name: { notIn: NOT_SUPPLIERS } } },
+      select: { supplierId: true, productId: true, productPackageId: true, price: true, moq: true, supplier: { select: { name: true } }, productPackage: { select: { conversionFactor: true } } },
+      orderBy: { price: "asc" },
+    }),
     prisma.orderItem.findMany({
       where: { order: { status: "CANCELLED", clientRequestId: { startsWith: "buyer" }, updatedAt: { gte: new Date(now.getTime() - DECLINED_DAYS * DAY) } } },
       select: { productId: true, order: { select: { outletId: true } } },
@@ -64,7 +68,7 @@ export async function loadPlan(now: Date): Promise<SuggestedOrder[]> {
     open: open.filter((l) => !(l.order.status === "DRAFT" && isBuyerDraft(l.order.clientRequestId))).map((l) => ({
       productId: l.productId, outletId: l.order.outletId, status: l.order.status, createdAt: l.order.createdAt, deliveryDate: l.order.deliveryDate,
     })),
-    prices: prices.map((p) => ({ supplierId: p.supplierId, productId: p.productId, packageId: p.productPackageId, price: Number(p.price), moq: Number(p.moq ?? 0) })),
+    prices: prices.map((p) => ({ supplierId: p.supplierId, productId: p.productId, packageId: p.productPackageId, price: Number(p.price), moq: Number(p.moq ?? 0), supplierName: p.supplier.name, packSize: Number(p.productPackage?.conversionFactor ?? 1) || 1 })),
     declined: new Set(declined.map((d) => `${d.productId}_${d.order.outletId}`)),
   });
 }
