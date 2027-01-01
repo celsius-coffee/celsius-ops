@@ -12,8 +12,12 @@
  */
 import { NextResponse, NextRequest } from "next/server";
 import { verifyPin } from "@/lib/pos-auth";
+import { pinAttemptsExceeded } from "@/lib/pos-pin-limit";
 
 export async function POST(req: NextRequest) {
+  const tooMany = await pinAttemptsExceeded(req, "manager");
+  if (tooMany) return tooMany;
+
   try {
     const { pin } = await req.json();
     if (!pin || pin.length < 4) {
