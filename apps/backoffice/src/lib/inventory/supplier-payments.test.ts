@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { m2uBank, m2uCsv, m2uName, m2uProblems, m2uReference, type M2uFile } from "./m2u-biz-file";
-import { feedProblem, quotesNumber, selectPayments, type Debit, type OtherBill, type PayBill } from "./supplier-payments";
+import { chosenPayments, feedProblem, paymentKey, quotesNumber, selectPayments, type Debit, type OtherBill, type PayBill } from "./supplier-payments";
 
 const supplier = { id: "s1", name: "JS Breadserie", bankName: "MAYBANK BERHAD", accountNumber: "5120 0000 0001", accountName: "JS Breadserie Enterprise", registrationNumber: "202203208254", hold: null };
 const bill = (o: Partial<PayBill> = {}): PayBill => ({
@@ -115,6 +115,16 @@ describe("what goes in the file", () => {
   it("stops at 100 payments and leaves the rest for the next file", () => {
     const r = pick(Array.from({ length: 103 }, (_, i) => bill({ id: `b${i}`, number: `SO-${10000 + i}` })));
     expect([r.ready.length, r.later.length]).toEqual([100, 3]);
+  });
+
+  it("takes only the ticked bills, as they were shown", () => {
+    const { ready } = pick([bill(), bill({ id: "b2", number: "SO-00930" })]);
+    const keys = ready.map(paymentKey);
+    expect(chosenPayments(ready, [keys[1]])?.map((r) => r.billId)).toEqual(["b2"]);
+    expect(chosenPayments(ready, keys)?.length).toBe(2);
+    expect(chosenPayments(ready, [])).toBeNull();
+    expect(chosenPayments(ready, [keys[0], "b9:100:MAYBANK:1"])).toBeNull(); // no longer payable
+    expect(chosenPayments(ready, [keys[0].replace("25050", "99")])).toBeNull(); // amount changed since
   });
 
   it("does not trust an old bank feed", () => {
