@@ -15,7 +15,9 @@ current month.
   `claude/staff-sunday-count-receiving`, NOT merged, migration NOT applied).** Owner: "stock count now only every sunday",
   "no need the daily weekly monthly tabs", "capture do / inv", "can also receive without order for now. they just capture the
   do / inv", "auto link with sku", and "RM40, taken from checklists". Count rules are in `packages/db/src/stock-count.ts` (day
-  turns at 5 AM, finish by Monday 12 PM). The allowance scores finishing the Sunday counts on time, never the size of a
+  turns at 5 AM, finish by Monday 12 PM). The allowance's RM40 covers the Sunday counts and receiving (owner:
+  "kiraan stock dan receiving is in allowance"): the average of counts on time and deliveries recorded in the staff app
+  (`recordedDeliveries`; scored from `RECEIVING_SCORED_FROM` 2027-01-03, move it if go-live slips), never the size of a
   difference; 2027-01 onwards only. Every delivery from the web app is a `Receiving` with photos: Office `lib/inventory/read-delivery.ts`
   reads them (`Receiving.paperRead`), links lines to items, adds stock once, and ties the delivery to a bill that came by
   another route (`delivery-match.ts`: same supplier, same digits; unsure pairs are asked in Office > Deliveries). The staff app

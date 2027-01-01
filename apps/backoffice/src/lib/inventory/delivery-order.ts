@@ -72,7 +72,7 @@ export async function placeOrder(tx: Tx, receivingId: string, read: PaperRead, c
     chosen = found?.order.id ?? null;
   }
 
-  const next: PaperRead = { ...read, orderQuestion: null };
+  const next: PaperRead = { ...read, orderQuestion: null, matchedAt: chosen ? new Date().toISOString() : null };
   if (chosen) {
     await receiveOn(tx, d, chosen, next);
   } else if (d.invoice?.paymentType !== "STAFF_CLAIM" && !d.invoice?.orderId) {

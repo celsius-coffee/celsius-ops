@@ -93,7 +93,7 @@ export default function AllowancesPage() {
         </label>
         {rules && (
           <span className="ml-auto text-xs text-text-2">
-            RM {rules.pool} pool · checklist {rules.leverChecklist} / stock count {rules.leverStockCount} / phone {rules.leverPhone} / serving {rules.leverServing} / audit {rules.leverAudit}
+            RM {rules.pool} pool · checklist {rules.leverChecklist} / stock count and receiving {rules.leverStockCount} / phone {rules.leverPhone} / serving {rules.leverServing} / audit {rules.leverAudit}
             {/* The pool and lever splits live on the allowance-rules page —
                 working-time has no allowance fields at all. */}
             <Link href="/hr/settings/allowances" className="ml-2 text-brand-text hover:underline">Configure →</Link>

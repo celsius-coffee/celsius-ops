@@ -286,6 +286,7 @@ List every goods line once, even if the paper shows it on both a delivery order 
     notBills: [],
     orderQuestion: null,
     notOrders: [],
+    matchedAt: null,
     countedAt: null,
   };
 
@@ -301,7 +302,7 @@ List every goods line once, even if the paper shows it on both a delivery order 
 async function failRead(id: string): Promise<PaperRead> {
   const read: PaperRead = {
     status: "failed", readAt: new Date().toISOString(), paper: null, supplierName: null, documentNumber: null,
-    poNumber: null, documentDate: null, total: null, lines: [], alreadyIn: null, question: null, notBills: [], orderQuestion: null, notOrders: [], countedAt: null,
+    poNumber: null, documentDate: null, total: null, lines: [], alreadyIn: null, question: null, notBills: [], orderQuestion: null, notOrders: [], matchedAt: null, countedAt: null,
   };
   await prisma.receiving.updateMany({ where: { id, paperRead: { equals: Prisma.DbNull } }, data: { paperRead: asJson(read) } });
   return read;

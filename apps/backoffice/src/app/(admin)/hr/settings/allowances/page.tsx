@@ -133,7 +133,7 @@ export default function AllowanceSettingsPage() {
             <Field label="Audit (outlet)">
               <input type="number" value={form.perf_lever_audit} onChange={num("perf_lever_audit")} className="input" min={0} />
             </Field>
-            <Field label="Sunday stock count (outlet)">
+            <Field label="Stock count and receiving (outlet)">
               <input type="number" value={form.perf_lever_stock_count} onChange={num("perf_lever_stock_count")} className="input" min={0} />
             </Field>
           </div>
@@ -142,10 +142,10 @@ export default function AllowanceSettingsPage() {
         <div className="mt-5">
           <h3 className="text-sm font-semibold mb-2">Lever thresholds (full / half / none)</h3>
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Checklist and stock count — full at completion % ≥">
+            <Field label="Checklist, stock count and receiving — full at completion % ≥">
               <input type="number" value={form.checklist_full_pct} onChange={num("checklist_full_pct")} className="input" min={0} max={100} />
             </Field>
-            <Field label="Checklist and stock count — half at completion % ≥">
+            <Field label="Checklist, stock count and receiving — half at completion % ≥">
               <input type="number" value={form.checklist_half_pct} onChange={num("checklist_half_pct")} className="input" min={0} max={100} />
             </Field>
             <Field label="Phone & Audit — full at achievement % ≥">

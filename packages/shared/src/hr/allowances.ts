@@ -11,9 +11,11 @@
 //           → ≤15 min full · 15-20 min half · >20 min none   (all roles, shift-wide)
 //     • Audit (RM40) = your outlet's audit overallScore this month
 //           → ≥70% full · 50-69% half · <50% none   (all roles, shift-wide; follows phone tier)
-//     • Stock count (RM40) = Sunday counts finished by noon on Monday at the
-//       outlet(s) you worked that week → ≥90% full · 70-89% half · <70% none
-//       (all roles; owner 1 Jan 2027, its RM40 came out of Checklist's RM80).
+//     • Stock count and receiving (RM40) = the average of two rates at the
+//       outlet(s) you worked: Sunday counts finished by noon on Monday, and
+//       deliveries recorded in the staff app → ≥90% full · 70-89% half · <70%
+//       none (all roles; owner 1 Jan 2027, its RM40 came out of Checklist's
+//       RM80, and "kiraan stock dan receiving is in allowance").
 //       Months before STOCK_COUNT_LEVER_FROM keep the old four levers.
 //   A lever that doesn't apply to a person (kitchen never runs the register)
 //   drops and its RM REDISTRIBUTES across their applicable levers.
@@ -29,6 +31,9 @@ import { fetchAllRows } from "./fetch-all";
 /** First month the stock count lever is paid. Earlier months keep Checklist's full share. */
 export const STOCK_COUNT_LEVER_FROM = "2027-01";
 
+/** Deliveries before the photo-first receiving went live are not scored. */
+export const RECEIVING_SCORED_FROM = "2027-01-03";
+
 // ─── Injected dependencies ──────────────────────────────────────────────────
 // This engine is shared by Office and the staff app (owner, 4 Dec 2026: "the
 // staff app works out allowances the same way Office does"). Each app binds
@@ -40,12 +45,17 @@ type PrismaLike = {
   checklist: { findMany(args: unknown): Promise<{ status: string }[]> };
   auditReport: { findMany(args: unknown): Promise<{ overallScore: unknown }[]> };
   stockCount: { findMany(args: unknown): Promise<SundayCountRow[]> };
+  receiving: { findMany(args: unknown): Promise<DeliveryRow[]> };
 };
 type SundayCountRow = { outletId: string; countDate: Date; submittedAt: Date | null; notes: string | null };
+type DeliveryRow = {
+  receivedAt: Date; paperRead: unknown; orderId: string | null; invoiceId: string | null;
+  invoice: { issueDate: Date; paymentType: string } | null;
+};
 
 export type AllowanceEngineDeps = {
   supabase: SupabaseClient;
-  /** The app's PrismaClient. Typed structurally: only five reads are used. */
+  /** The app's PrismaClient. Typed structurally: only six reads are used. */
   prisma: unknown;
   /** The Sunday count rules (packages/db/src/stock-count.ts). */
   sundayCounts: {
@@ -53,6 +63,8 @@ export type AllowanceEngineDeps = {
     deadline: (sunday: string) => Date;
     isDone: (sunday: string, counts: SundayCountRow[]) => boolean;
   };
+  /** What counts as a recorded delivery (packages/db/src/receiving-paper.ts). */
+  recordedDeliveries: (rows: DeliveryRow[], from: Date, to: Date, now: Date) => { done: number; total: number };
   computeLateMinutes: (clockIn: string | Date, scheduledStart: string | null | undefined, shiftDateMyt: string | null | undefined) => number;
   mytDateString: (iso: string | Date) => string;
   getMYTToday: () => string;
@@ -262,7 +274,7 @@ const LEVER_LABEL: Record<AllowanceLeverKey, string> = {
   phone: "Phone capture",
   serving: "Serving time",
   audit: "Audit score",
-  stock_count: "Sunday stock count",
+  stock_count: "Stock count and receiving",
 };
 
 type RawLever = { tier: AllowanceTier; applicable: boolean; detail: string; score: number };
@@ -461,7 +473,7 @@ export async function computeAllowancesForUser(
     scoreServingTime(logs, loyaltyByUuid, monthStartIso, monthEndIso, r),
     scoreAudit(workedOutletUuids, monthStartIso, monthEndIso, r),
     keys.includes("stock_count")
-      ? scoreStockCount(logs, monthStart, monthEnd, new Date(), r)
+      ? scoreStockAndReceiving(logs, monthStart, monthEnd, new Date(), r)
       : Promise.resolve<RawLever>({ tier: "under", applicable: false, detail: "", score: 0 }),
   ]);
   const raw: Record<AllowanceLeverKey, RawLever> = { checklist: rawChecklist, phone: rawPhone, serving: rawServing, audit: rawAudit, stock_count: rawStockCount };
@@ -736,11 +748,41 @@ async function scoreAudit(workedOutletUuids: string[], monthStartIso: string, mo
   return { tier, applicable: true, detail: `${reports.length} audit${reports.length > 1 ? "s" : ""} avg ${avg}%`, score: avg };
 }
 
+// Stock count and receiving (shift-wide): the average of the two rates, or the
+// only one there is. Both pay for doing the job, never for what it showed.
+async function scoreStockAndReceiving(logs: AttendanceLog[], monthStart: string, monthEnd: string, now: Date, r: AllowanceRules): Promise<RawLever> {
+  const parts = (await Promise.all([countSundays(logs, monthStart, monthEnd, now), countDeliveries(logs, monthStart, monthEnd, now)]))
+    .filter((p) => p.total > 0);
+  if (parts.length === 0) return { tier: "under", applicable: false, detail: "no Sunday count or delivery yet", score: 0 };
+  const pct = Math.round(parts.reduce((s, p) => s + (p.done / p.total) * 100, 0) / parts.length);
+  const tier: AllowanceTier = pct >= r.checklistFullPct ? "perform" : pct >= r.checklistHalfPct ? "ok" : "under";
+  return { tier, applicable: true, detail: parts.map((p) => `${p.done} of ${p.total} ${p.what}`).join(", "), score: pct };
+}
+
+type Part = { done: number; total: number; what: string };
+
+// Deliveries of the month at the outlet(s) you worked, like the audit score.
+async function countDeliveries(logs: AttendanceLog[], monthStart: string, monthEnd: string, now: Date): Promise<Part> {
+  const what = "deliveries recorded";
+  const outlets = [...new Set(logs.flatMap((l) => l.outlet_id ?? []))];
+  const from = new Date(`${monthStart > RECEIVING_SCORED_FROM ? monthStart : RECEIVING_SCORED_FROM}T00:00:00+08:00`);
+  const to = new Date(`${monthEnd}T23:59:59+08:00`);
+  if (outlets.length === 0 || from > to) return { done: 0, total: 0, what };
+  const window = { gte: from, lte: to };
+  const rows = await (deps().prisma as PrismaLike).receiving.findMany({
+    // A bill can be entered weeks after the goods came, so it goes by its own date.
+    where: { outletId: { in: outlets }, transferId: null, OR: [{ receivedAt: window }, { invoice: { issueDate: window } }] },
+    select: { receivedAt: true, paperRead: true, orderId: true, invoiceId: true, invoice: { select: { issueDate: true, paymentType: true } } },
+  });
+  return { ...deps().recordedDeliveries(rows, from, to, now), what };
+}
+
 // Sunday stock count (shift-wide): of the Sundays in the month whose deadline
 // has passed, how many were counted on time at the outlet(s) you worked in the
 // seven days up to that Sunday. Pays for finishing the count, never for its
 // result: paying for "no differences" would pay people to hide them.
-async function scoreStockCount(logs: AttendanceLog[], monthStart: string, monthEnd: string, now: Date, r: AllowanceRules): Promise<RawLever> {
+async function countSundays(logs: AttendanceLog[], monthStart: string, monthEnd: string, now: Date): Promise<Part> {
+  const what = "Sunday counts on time";
   const { sundaysBetween, deadline, isDone } = deps().sundayCounts;
   const due = sundaysBetween(monthStart, monthEnd)
     .filter((sunday) => deadline(sunday) <= now)
@@ -753,7 +795,7 @@ async function scoreStockCount(logs: AttendanceLog[], monthStart: string, monthE
       );
       return [...outlets].map((outletId) => ({ sunday, outletId }));
     });
-  if (due.length === 0) return { tier: "under", applicable: false, detail: "no Sunday count due yet", score: 0 };
+  if (due.length === 0) return { done: 0, total: 0, what };
   const counts = await (deps().prisma as PrismaLike).stockCount.findMany({
     where: {
       outletId: { in: [...new Set(due.map((d) => d.outletId))] },
@@ -764,7 +806,5 @@ async function scoreStockCount(logs: AttendanceLog[], monthStart: string, monthE
     select: { outletId: true, countDate: true, submittedAt: true, notes: true },
   });
   const done = due.filter((d) => isDone(d.sunday, counts.filter((c) => c.outletId === d.outletId))).length;
-  const pct = Math.round((done / due.length) * 100);
-  const tier: AllowanceTier = pct >= r.checklistFullPct ? "perform" : pct >= r.checklistHalfPct ? "ok" : "under";
-  return { tier, applicable: true, detail: `${done} of ${due.length} Sunday counts done on time`, score: pct };
+  return { done, total: due.length, what };
 }

@@ -77,6 +77,8 @@ export type PaperRead = {
   orderQuestion: string | null;
   /** Orders a person said are not for this delivery. */
   notOrders: string[];
+  /** When it was matched to an order that someone placed. */
+  matchedAt: string | null;
   /** When staff counted it against its order. */
   countedAt: string | null;
 };
@@ -102,4 +104,45 @@ const COUNT_HOURS = 24;
 export function isWaitingForCount(d: { receivedAt: Date; paperRead: unknown; order: { clientRequestId: string | null } | null }): boolean {
   const read = d.paperRead as PaperRead | null;
   return !!d.order && !isDeliveryOrder(d.order.clientRequestId) && read?.status === "read" && !read.countedAt && Date.now() - d.receivedAt.getTime() < COUNT_HOURS * 3_600_000;
+}
+
+/** A match found this soon after the photo is one staff saw while the goods were still at the door. */
+const MATCH_SEEN_MS = 3_600_000;
+
+export type ScoredDelivery = {
+  receivedAt: Date;
+  paperRead: unknown;
+  orderId: string | null;
+  invoiceId: string | null;
+  invoice: { issueDate: Date; paymentType: string } | null;
+};
+
+/**
+ * For the performance allowance: of an outlet's deliveries dated from `from` to
+ * `to`, how many did the outlet record? A delivery the Office had to enter from
+ * the supplier's bill was missed. One matched to its order at the door and never
+ * counted was missed too. Differences never matter here.
+ */
+export function recordedDeliveries(rows: ScoredDelivery[], from: Date, to: Date, now: Date): { done: number; total: number } {
+  const photographed = new Set(rows.flatMap((r) => (r.paperRead && r.invoiceId ? [r.invoiceId] : [])));
+  let done = 0;
+  let total = 0;
+  for (const r of rows) {
+    const read = r.paperRead as PaperRead | null;
+    const fromBill = !read && !!r.invoiceId;
+    const date = fromBill && r.invoice ? r.invoice.issueDate : r.receivedAt;
+    if (date < from || date > to) continue;
+    if (fromBill) {
+      // Something a staff member bought is not a delivery to the outlet.
+      if (r.invoice?.paymentType === "STAFF_CLAIM" || photographed.has(r.invoiceId!)) continue;
+      total++;
+      continue;
+    }
+    if (read?.alreadyIn === "delivery") continue;
+    const toCount = !!read?.matchedAt && !read.countedAt && Date.parse(read.matchedAt) - r.receivedAt.getTime() < MATCH_SEEN_MS;
+    if (toCount && now.getTime() - r.receivedAt.getTime() < COUNT_HOURS * 3_600_000) continue;
+    total++;
+    if (!toCount) done++;
+  }
+  return { done, total };
 }
