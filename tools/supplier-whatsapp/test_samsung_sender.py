@@ -74,10 +74,14 @@ class Sender(unittest.TestCase):
         self.assertEqual((self.sent(), self.o["log"]), ([], []))
 
     def test_stops_and_keeps_the_message_waiting(self):
-        for bad in [{"number": "+60 12-345 6789"}, {"locked": True}, {"awake": False}, {"force_user": 0}]:
+        for bad in [{"number": "+60 12-345 6789"}, {"locked": True}, {"awake": False}, {"force_user": 0}, {"app": "com.android.chrome"}, {"blank": 10 ** 6}]:
             with self.subTest(bad):
                 self.set_phone(**bad); r = self.run_it()
                 self.assertEqual((r.returncode, self.sent(), self.o["log"]), (1, [], []), r.stdout + r.stderr)
+
+    def test_asks_again_while_android_switches_screens(self):
+        self.set_phone(blank=4); r = self.run_it()
+        self.assertEqual(len(self.sent()), 1, r.stdout + r.stderr)
 
     def test_waits_while_another_program_has_the_phone(self):
         with open(self.env["PHONE_LOCK"], "a") as f:

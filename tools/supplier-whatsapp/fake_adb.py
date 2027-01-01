@@ -43,6 +43,8 @@ def tap(y):
 
 if cmd == "dumpsys power": print("mWakefulness=" + ("Awake" if s.get("awake", True) else "Asleep"))
 elif cmd == "dumpsys window policy": print("showing=" + ("true" if s.get("locked") else "false"))
+elif cmd == "dumpsys activity activities" and s.get("blank", 0) > 0: s["blank"] -= 1
+elif cmd == "dumpsys activity activities" and s.get("app"): print("  topResumedActivity=ActivityRecord{1 u95 %s/.Main t1}" % s["app"])
 elif cmd == "dumpsys activity activities":
     print("  topResumedActivity=ActivityRecord{1 u%d com.whatsapp/.%s t1}" % (s["user"], "profile.ProfileInfoActivity" if s["view"] == "profile" else "home.ui.HomeActivity"))
 elif cmd.startswith("rm -f"): pass

@@ -84,7 +84,12 @@ class Phone:
 
     def foreground(self):
         """The screen on top must be WhatsApp of the right user, before anything is read or tapped."""
-        top = re.findall(r"topResumedActivity=.*", self.shell("dumpsys activity activities"))
+        for _ in range(6):
+            top = re.findall(r"topResumedActivity=.*", self.shell("dumpsys activity activities"))
+            if top:
+                break
+            # between two screens Android names no app for a moment: ask again, never go on without an answer
+            time.sleep(WAIT)
         if not top or not all(re.search(r"\bu%d %s/" % (self.user, re.escape(PKG)), t) for t in top):
             raise Stop("WhatsApp of user %d is not on top: %s" % (self.user, (top or ["nothing"])[0][:120]))
         return top[0]
@@ -344,6 +349,7 @@ def main(args):
         with PhoneLock():
             phone.ready()
             check_number(phone)
+            phone.shell("input keyevent KEYCODE_HOME")  # the phone is shared: don't leave WhatsApp open
         print("Ready: 019-785 1512 is open on the phone. No chat was opened.")
         return 0
     if len(args) == 2 and args[0] == "--rehearse":
