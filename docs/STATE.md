@@ -11,6 +11,15 @@ current month.
 
 ## Verified facts
 
+### Supplier bulk payment file, Maybank2u Biz (2 Jan 2027, PR #1371, owner: "Yes, go live")
+- Bills > Pay suppliers makes one file per company in the layout of the bank's `Payment_Template.xlsx` saved as CSV. `lib/inventory/m2u-biz-file.ts` holds the bank's layout and limits only; `supplier-payments.ts` decides what is payable and why the rest waits; swap the first for Maybank2E.
+- The template has no field for the supplier's email or mobile, and demands a registration number for every Maybank payee (`Supplier.registrationNumber`).
+- Making a file moves its bills to INITIATED. INITIATED bills never enter a file; cancelling a file puts them back.
+- A bill waits when the bank feed quotes its number, when the feed is over 3 days old, when its number is on another bill, or when it or its supplier has a `paymentHold`.
+- Not proven until the first real upload: that the bank accepts the file, and the old-style registration numbers (Milk n Moka, NYC Treats, Ultra Green). Try one small file first.
+- Migration `124_supplier_payment_files` applied 2 Jan 2027 and read back. Undo: revert the PR, then `undo.sql` in `20270102_010000_supplier_payment_files`.
+- `requireRole(req, ...)` fails at runtime in Next 16 (`headers.get is not a function`); pass `req.headers`.
+
 - 2027-01-02 — **Buyer reads the supplier groups (B8) and the Samsung sender is written; SENDING IS OFF (PR from
   `claude/samsung-sender`).** Owner, 2 Jan: "connect it end to end. but dont activate the sending part yet" and "make sure the
   buyers agent reads all the chats and understand the convo and flow. also the tone of ordering aswell. make it professional".
