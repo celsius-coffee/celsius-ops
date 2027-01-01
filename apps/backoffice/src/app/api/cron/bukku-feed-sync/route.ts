@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { syncBukkuFeedLedger, feedProblems } from "@/lib/finance/bukku-feed-sync";
 import { applyApMatches } from "@/lib/finance/ap-match";
+import { settlePaymentFiles } from "@/lib/inventory/payment-file-settle";
 import { applyVerifiedReview } from "@/lib/finance/agents/ap-verifier";
 import { createWagePaymentSlips } from "@/lib/finance/payment-slips";
 import { postBankLinesToGl } from "@/lib/finance/gl-posting";
@@ -74,6 +75,19 @@ export async function GET(req: NextRequest) {
   //    paid via POP (dropping them out of P&L opex). Open invoices are NOT
   //    marked paid from the bank statement here — that's the EOM bank
   //    reconciliation's job (ap-match-apply, markOpenPaid:true).
+  //    Exception: bills in a payment file (Bills > Pay suppliers). Office made
+  //    that payment itself, so its transfer in the feed is the proof.
+  await step("paymentFiles", async () => {
+    const r = await settlePaymentFiles();
+    const wrong = r.missing + r.returned + r.unclear;
+    if (wrong > 0) {
+      await logAgentAction({
+        agentKey: "finance_ap_match_apply", kind: "escalation",
+        summary: `Supplier payment files: ${r.missing} not in the bank feed, ${r.returned} came back, ${r.unclear} unclear. See Bills > Pay suppliers`, meta: r,
+      });
+    }
+    return r;
+  });
   await step("apMatchAuto", async () => ({ applied: (await applyApMatches({ commit: true, sinceDays: 120 })).applied }));
   await step("apMatchReview", async () => {
     const r = await applyVerifiedReview({ commit: true, sinceDays: 120 });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { AuthError } from "@/lib/auth";
 import { statusAfterCancelledPayment } from "@/lib/inventory/payment-guards";
+import { paymentFileStates } from "@/lib/inventory/payment-file-settle";
 import { requirePaymentFileUser } from "@/lib/inventory/supplier-payment-access";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -35,6 +36,8 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
     const { id } = await params;
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('supplier-payment-file'))`;
+      const sent = [...(await paymentFileStates(tx)).values()].some((b) => b.fileId === id && ["found", "paid", "unclear"].includes(b.result.state));
+      if (sent) throw new AuthError("The bank feed shows money sent for this file, so it can't be cancelled. Mark the payments that failed one by one.", 409);
       const done = await tx.paymentFile.updateMany({ where: { id, cancelledAt: null }, data: { cancelledAt: new Date(), cancelledById: user.id } });
       if (done.count === 0) throw new AuthError("This file is already cancelled or does not exist.", 409);
       const file = await tx.paymentFile.findUniqueOrThrow({ where: { id } });

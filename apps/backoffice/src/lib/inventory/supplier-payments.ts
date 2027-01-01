@@ -2,8 +2,8 @@
  * Which supplier bills go into the next bank payment file, and why the others
  * wait. Pure: supplier-payment-data.ts reads the database.
  *
- * Owner's rules (Dec 2026): people don't pick or key supplier payments, the
- * list follows from the bills and the bank feed; the bank feed says what is
+ * Owner's rules (Dec 2026): people don't key supplier payments, the list follows
+ * from the bills and the bank feed, and a person may untick bills (2 Jan 2027); the bank feed says what is
  * paid; one transfer per bill, quoting the supplier's own invoice number; no
  * payment without an invoice number and file; each company pays its own bills.
  */
@@ -178,9 +178,14 @@ export function selectPayments(bills: PayBill[], others: OtherBill[], debits: De
   return { ready, held, later, totalCents: total };
 }
 
-/** The list a person saw, so a file is only made from that same list. */
-export function listKey(ready: ReadyPayment[]): string {
-  return ready.map((r) => `${r.billId}:${r.payment.cents}:${r.payment.bank}:${r.payment.account}`).join("|");
+/** One payment as the person saw it, so a file never pays another amount or account. */
+export const paymentKey = (r: ReadyPayment) => `${r.billId}:${r.payment.cents}:${r.payment.bank}:${r.payment.account}`;
+
+/** The ticked payments, or null when one of them is not payable as it was shown. */
+export function chosenPayments(ready: ReadyPayment[], keys: string[]): ReadyPayment[] | null {
+  const wanted = new Set(keys);
+  const chosen = ready.filter((r) => wanted.has(paymentKey(r)));
+  return chosen.length > 0 && chosen.length === wanted.size ? chosen : null;
 }
 
 /** Why the bank feed can't be trusted for this company today, or null. */

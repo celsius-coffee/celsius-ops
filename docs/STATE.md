@@ -17,6 +17,14 @@ current month.
 - Making a file moves its bills to INITIATED. INITIATED bills never enter a file; cancelling a file puts them back.
 - A bill waits when the bank feed quotes its number, when the feed is over 3 days old, when its number is on another bill, or when it or its supplier has a `paymentHold`.
 - Not proven until the first real upload: that the bank accepts the file, and the old-style registration numbers (Milk n Moka, NYC Treats, Ultra Green). Try one small file first.
+- Follow-up on `claude/pay-suppliers-select-and-settle` (owner, 2 Jan: "can we also select one by one", "after payment, it will reconcile right?"):
+  bills are ticked one by one (the server takes only payments still payable as shown), the last bank balance is compared with the ticked total,
+  and `payment-file-state.ts` reads the feed for each bill of a file: paid, waiting, missing (2 working days past the payment date), came back, unclear.
+  `settlePaymentFiles` runs in `bukku-feed-sync` and marks a bill paid on company + exact amount + invoice number. Only bills in a file; other
+  "payment started" bills still wait for Telegram proof or month end (draft #1339 is about those).
+- A GIRO that fails comes back as a credit "GIRO INWARD RETURN CREDIT M <ref> <our reference> 04INVALID ACC NO". Before this, such a bill stayed "already sent".
+- Maybank2u Biz: the approver ticks payments; an unticked one is rejected, not kept (bank FAQ, A8). Approve before 4:30 PM on the payment date (A15).
+- Not proven: whether the bank shows a bulk file as one debit or one per payment. If it is one debit, nothing settles and bills show as missing.
 - Migration `124_supplier_payment_files` applied 2 Jan 2027 and read back. Undo: revert the PR, then `undo.sql` in `20270102_010000_supplier_payment_files`.
 - `requireRole(req, ...)` fails at runtime in Next 16 (`headers.get is not a function`); pass `req.headers`.
 

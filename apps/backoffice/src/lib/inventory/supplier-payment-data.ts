@@ -2,6 +2,7 @@
 import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { mytTodayStr } from "./myt-today";
+import { returnedDebits } from "./payment-file-state";
 import { FILE_STATUSES, feedProblem, selectPayments, type Debit, type PayBill } from "./supplier-payments";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -10,10 +11,28 @@ const HISTORY_DAYS = 400;
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
+/** "CELSIUS COFFEE SDN. BHD. (4384)" is the account of "CELSIUS COFFEE SDN. BHD." */
+export const bankCompany = (accountName: string | null) => (accountName ?? "").replace(/\s*\(\d+\)\s*$/, "");
+
+/** The last day each company's bank feed reaches, and the balance that day. */
+export async function latestFeed(db: Db, since: Date): Promise<Map<string, { day: string; balance: number }>> {
+  const statements = await db.bankStatement.findMany({
+    where: { lines: { some: { txnDate: { gte: since } } } },
+    select: { accountName: true, closingBalance: true, lines: { orderBy: { txnDate: "desc" }, take: 1, select: { txnDate: true } } },
+  });
+  const latest = new Map<string, { day: string; balance: number }>();
+  for (const s of statements) {
+    const company = bankCompany(s.accountName);
+    const d = s.lines[0] && day(s.lines[0].txnDate);
+    if (d && d > (latest.get(company)?.day ?? "")) latest.set(company, { day: d, balance: Number(s.closingBalance) });
+  }
+  return latest;
+}
+
 export async function loadSupplierPayments(payDate: string, db: Db = prisma) {
   const today = mytTodayStr();
   const since = new Date(Date.parse(today) - HISTORY_DAYS * 86_400_000);
-  const [bills, outlets, lastLines] = await Promise.all([
+  const [bills, outlets, feed] = await Promise.all([
     db.invoice.findMany({
       where: {
         status: { in: [...FILE_STATUSES] },
@@ -28,17 +47,14 @@ export async function loadSupplierPayments(payDate: string, db: Db = prisma) {
       },
     }),
     db.outlet.findMany({ where: { companyName: { not: null } }, select: { companyName: true } }),
-    db.bankStatement.findMany({
-      where: { statementDate: { gte: since } },
-      select: { accountName: true, lines: { orderBy: { txnDate: "desc" }, take: 1, select: { txnDate: true } } },
-    }),
+    latestFeed(db, since),
   ]);
   const supplierIds = [...new Set(bills.flatMap((b) => (b.supplier ? [b.supplier.id] : [])))];
-  const [others, debits] = await Promise.all([
+  const [others, bankLines] = await Promise.all([
     db.invoice.findMany({ where: { supplierId: { in: supplierIds } }, select: { id: true, supplierId: true, invoiceNumber: true, status: true } }),
     db.bankStatementLine.findMany({
-      where: { direction: "DR", txnDate: { gte: since } },
-      select: { txnDate: true, amount: true, description: true, reference: true, apInvoiceId: true },
+      where: { txnDate: { gte: since }, OR: [{ direction: "DR" }, { description: { contains: "RETURN", mode: "insensitive" } }, { description: { contains: "REVERS", mode: "insensitive" } }] },
+      select: { txnDate: true, amount: true, description: true, reference: true, direction: true, apInvoiceId: true },
     }),
   ]);
 
@@ -62,24 +78,21 @@ export async function loadSupplierPayments(payDate: string, db: Db = prisma) {
     },
   }));
   const otherBills = others.map((o) => ({ id: o.id, supplierId: o.supplierId, number: o.invoiceNumber, status: o.status }));
-  const bankDebits: Debit[] = debits.map((d) => ({
-    date: day(d.txnDate), amount: Number(d.amount), description: `${d.description} ${d.reference ?? ""}`, billId: d.apInvoiceId,
+  const side = (direction: "DR" | "CR"): Debit[] => bankLines.filter((l) => l.direction === direction).map((l) => ({
+    date: day(l.txnDate), amount: Number(l.amount), description: `${l.description} ${l.reference ?? ""}`, billId: l.apInvoiceId,
   }));
-
-  // "CELSIUS COFFEE SDN. BHD. (4384)" is the account of "CELSIUS COFFEE SDN. BHD."
-  const lastLine = new Map<string, string>();
-  for (const s of lastLines) {
-    const company = (s.accountName ?? "").replace(/\s*\(\d+\)\s*$/, "");
-    const d = s.lines[0] && day(s.lines[0].txnDate);
-    if (d && d > (lastLine.get(company) ?? "")) lastLine.set(company, d);
-  }
+  // Money the bank sent back did not pay anything.
+  const sent = side("DR");
+  const back = returnedDebits(sent, side("CR"));
+  const bankDebits = sent.filter((d) => !back.has(d));
 
   const companies: (string | null)[] = [...new Set(outlets.map((o) => o.companyName!))].sort();
   if (payBills.some((b) => !b.company)) companies.push(null);
   return companies.map((company) => ({
     company,
-    bankFeedTo: company ? lastLine.get(company) ?? null : null,
-    problem: company ? feedProblem(lastLine.get(company) ?? null, today) : null,
+    bankFeedTo: (company && feed.get(company)?.day) || null,
+    balance: company ? feed.get(company)?.balance ?? null : null,
+    problem: company ? feedProblem(feed.get(company)?.day ?? null, today) : null,
     ...selectPayments(payBills.filter((b) => b.company === company), otherBills, bankDebits, payDate),
   }));
 }
