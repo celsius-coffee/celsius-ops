@@ -6,7 +6,7 @@
 // agent_actions). Reads only. A read that fails throws: a colony with numbers
 // missing would look like agents that did nothing.
 import { prisma } from "@/lib/prisma";
-import { JOBS, ROLES, agentsLeader, pausedAgents, roleOfAutomation, type PauseEntry } from "@celsius/agents";
+import { JOBS, LINKS, ROLES, TRUST_DAYS, agentsLeader, loadTrust, pausedAgents, roleOfAutomation, type PauseEntry } from "@celsius/agents";
 import { LEVEL_INDEX, ROLE_GROUPS, autonomyOf, nextReviewDay, resultOf, reviewStatus, trainingWeek } from "./colony-rules";
 
 const DAY = 86_400_000;
@@ -38,7 +38,12 @@ export type ColonyAgent = {
 export type LevelChange = { agent: string; job: string; name: string; level: string; since: string; why: string };
 export type ReviewCard = { agent: string; ymd: string; status: ReturnType<typeof reviewStatus>; waiting: boolean; summary: string; verdicts: agentsLeader.Verdict[] };
 export type ColonyRole = { key: string; name: string; born: boolean };
+/** One agent using another's work. `outlets`: set when it waits on the forecast proving itself, outlet by outlet. */
+export type ColonyLink = { from: string; to: string; what: string; outlets: { name: string; on: boolean; days: number; missPct: number | null; lastWeekMissPct: number | null }[] | null };
 export type Colony = {
+  links: ColonyLink[];
+  /** scored days a forecast needs before other agents use it */
+  trustDays: number;
   agents: ColonyAgent[];
   board: { autonomyPct: number; atCeiling: number; jobs: number; items: number; touches: number; material: number; lessons: number };
   roles: ColonyRole[];
@@ -51,11 +56,14 @@ export type Colony = {
 type ReviewRow = { status: string; summary: string | null; payload: { agent?: string; ymd?: string; verdicts?: agentsLeader.Verdict[] } | null; action: string | null };
 
 export async function loadColony(now = new Date()): Promise<Colony> {
-  const [board, levels, lessons, paused, costs, reviewRows] = await Promise.all([
+  const [board, levels, lessons, paused, trust1, trust7, outlets, costs, reviewRows] = await Promise.all([
     agentsLeader.currentScoreboard({ db: prisma }, now),
     agentsLeader.readLevels(prisma),
     agentsLeader.readLessons(prisma),
     pausedAgents(prisma),
+    loadTrust(prisma, 1, now),
+    loadTrust(prisma, 7, now),
+    prisma.outlet.findMany({ select: { id: true, name: true } }),
     prisma.$queryRaw<{ agent_key: string; usd: number }[]>`
       select agent_key, coalesce(sum(cost_usd), 0)::float as usd from agent_actions
       where at >= ${new Date(now.getTime() - 30 * DAY)} group by agent_key`,
@@ -120,10 +128,16 @@ export async function loadColony(now = new Date()): Promise<Colony> {
   });
 
   const roles: ColonyRole[] = ROLES.map((r) => ({ key: r.key, name: r.name, born: !!r.birth }));
+  const links: ColonyLink[] = LINKS.map(({ horizon, ...l }) => ({
+    ...l,
+    outlets: horizon ? [...(horizon === 1 ? trust1 : trust7)].map(([id, t]) => ({
+      name: outlets.find((o) => o.id === id)?.name ?? id, on: t.ok && !paused.forecaster, days: t.days, missPct: t.missPct, lastWeekMissPct: t.lastWeekMissPct,
+    })).sort((a, b) => a.name.localeCompare(b.name)) : null,
+  }));
   const all = agents.flatMap((a) => a.jobs);
   const total = (f: (a: ColonyAgent) => number) => agents.reduce((s, a) => s + f(a), 0);
   return {
-    agents, roles, changes, reviews, nextReview: nextReviewDay(now),
+    agents, roles, links, trustDays: TRUST_DAYS, changes, reviews, nextReview: nextReviewDay(now),
     groups: ROLE_GROUPS.map((g) => ({ ...g, roles: g.roles.flatMap((k) => roles.filter((r) => r.key === k)) })),
     board: {
       autonomyPct: board.autonomyPct, jobs: all.length, atCeiling: all.filter((j) => j.level === j.ceiling).length,

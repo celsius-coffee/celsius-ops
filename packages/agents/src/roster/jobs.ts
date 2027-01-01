@@ -9,6 +9,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { ForecastSales } from "../forecaster/load";
 import type { JobDef } from "../core/run";
 import { addDays, lastWeekStart, mytDay, mytHour, weekKey } from "../core/time";
+import { slowService, trustedForecast } from "../links";
 import { attendanceDay, attendanceProposal, labourProposal, nextWeekProposal, per1k, undecidedProposal, type LabourWeek } from "./checks";
 import { loadAttendanceDay, loadHours, loadRosterOutlets, loadUndecided, loadWeekRosters, salesBetween } from "./load";
 
@@ -29,8 +30,8 @@ export const R1_JOB: JobDef<Ctx> = {
   due: (now) => mytHour(now) === 10 && [4, 6].includes(weekday(now)),
   run: async ({ db }, now) => {
     const today = mytDay(now), week = nextMonday(today);
-    const rosters = await loadWeekRosters(db, week);
-    const p = nextWeekProposal(week, today, rosters);
+    const [rosters, slow, expected] = await Promise.all([loadWeekRosters(db, week), slowService(db, now), trustedForecast(db, 7, now)]);
+    const p = nextWeekProposal(week, today, rosters, { slow, expected });
     return { proposals: p ? [p] : [], items: rosters.length, note: p ? p.summary : `Every outlet's roster for the week of ${week} is published` };
   },
 };

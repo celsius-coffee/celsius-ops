@@ -5,6 +5,8 @@
 // second one is added beside it.
 import { randomUUID } from "node:crypto";
 import type { OrderStatus } from "@celsius/db";
+import { countDoubt, proposalsByKey, stockController, weekMoves } from "@celsius/agents";
+import { forecastSales } from "@/lib/agents/forecast-sales";
 import { prisma } from "@/lib/prisma";
 import { nextOrderNumberBase } from "./order-number";
 import { BUYER_TAG, isBuyerDraft } from "./buyer-order-tag";
@@ -28,7 +30,7 @@ export async function loadPlan(now: Date): Promise<SuggestedOrder[]> {
     prisma.stockBalance.groupBy({ by: ["productId", "outletId"], _sum: { quantity: true } }),
     prisma.stockCountItem.findMany({
       where: { countedQty: { not: null }, stockCount: { status: { in: ["SUBMITTED", "REVIEWED"] }, countDate: { gte: new Date(now.getTime() - COUNT_DAYS * DAY) } } },
-      select: { productId: true, stockCount: { select: { outletId: true, countDate: true } } },
+      select: { productId: true, stockCount: { select: { id: true, outletId: true, countDate: true } } },
     }),
     prisma.orderItem.findMany({
       where: { order: { orderType: "PURCHASE_ORDER", status: { in: ORDERED }, createdAt: { gte: new Date(now.getTime() - BOUGHT_DAYS * DAY) }, supplier: { status: "ACTIVE", name: { notIn: NOT_SUPPLIERS } } } },
@@ -46,14 +48,28 @@ export async function loadPlan(now: Date): Promise<SuggestedOrder[]> {
     }),
   ]);
   const counted = new Map<string, Date>();
+  const lastCount = new Map<string, string>();
   for (const c of counts) {
     const k = `${c.productId}_${c.stockCount.outletId}`;
     const cur = counted.get(k);
-    if (!cur || c.stockCount.countDate > cur) counted.set(k, c.stockCount.countDate);
+    if (cur && c.stockCount.countDate <= cur) continue;
+    counted.set(k, c.stockCount.countDate);
+    lastCount.set(k, c.stockCount.id);
+  }
+  // what the Stock controller said about those counts, unless a person already checked it, and the Forecaster's week
+  const [checks, moves] = await Promise.all([
+    proposalsByKey(prisma, [...new Set(lastCount.values())].map(stockController.COUNT_KEY)),
+    weekMoves(prisma, forecastSales(), now),
+  ]);
+  const doubts = new Map<string, string>();
+  for (const [k, countId] of lastCount) {
+    const card = checks?.get(stockController.COUNT_KEY(countId));
+    const why = card && card.status !== "decided" ? countDoubt(card.payload, k.split("_")[0]) : null;
+    if (why) doubts.set(k, why);
   }
   const num = (v: unknown) => (v == null ? null : Number(v));
   return planOrders({
-    now,
+    now, doubts, moves,
     pars: pars.map((p) => ({
       productId: p.productId, outletId: p.outletId, name: p.product.name, uom: p.product.baseUom, shelfLifeDays: p.product.shelfLifeDays,
       parLevel: Number(p.parLevel), reorderPoint: Number(p.reorderPoint), maxLevel: num(p.maxLevel), avgDailyUsage: num(p.avgDailyUsage),

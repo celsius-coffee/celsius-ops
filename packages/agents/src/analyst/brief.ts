@@ -17,7 +17,7 @@ const dayWords = (ymd: string) => `${DAYS[new Date(`${ymd}T00:00:00Z`).getUTCDay
 /** A day this far off its usual is called out. */
 export const OFF_PCT = 15;
 
-export type OutletDay = { outlet: string; sales: number; orders: number; usualSales: number | null; usualOrders: number | null };
+export type OutletDay = { outlet: string; sales: number; orders: number; usualSales: number | null; usualOrders: number | null; /** orders the Forecaster expects today, where trusted */ expectedToday?: number };
 export type Waiting = { agent: string; open: number; urgent: number; top: string[] };
 
 export const median = (xs: number[]) => {
@@ -49,6 +49,7 @@ export function briefProposal(day: string, today: string, outlets: OutletDay[], 
         const avg = o.orders ? o.sales / o.orders : 0;
         return `${o.outlet}: ${rm(o.sales)}, ${plural(o.orders, "order")}, ${rm(avg)} an order${p != null ? ` (${p >= 0 ? "+" : ""}${p}% on its usual ${rm(o.usualSales!)})` : ""}${o.sales === 0 ? ". No sales recorded: check the till and the sales feed" : ""}`;
       }),
+      ...(trading.some((o) => o.expectedToday) ? [`Expected today (Forecaster): ${trading.filter((o) => o.expectedToday).map((o) => `${o.outlet} ${plural(Math.round(o.expectedToday!), "order")}`).join(", ")}`] : []),
       ...waiting.filter((w) => w.open).sort((a, b) => b.urgent - a.urgent || b.open - a.open).map((w) =>
         `${w.agent}: ${plural(w.open, "card")} waiting${w.urgent ? `, ${w.urgent} urgent` : ""}${w.top.length ? ` (${w.top.join("; ")})` : ""}`),
     ],

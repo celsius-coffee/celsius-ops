@@ -4,6 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { ForecastSales } from "../forecaster/load";
 import type { JobDef } from "../core/run";
 import { addDays, mytDay, mytHour, mytStart } from "../core/time";
+import { trustedForecast } from "../links";
 import { briefProposal, median, verifyBrief, type OutletDay, type Waiting } from "./brief";
 
 type Ctx = { db: PrismaClient; sales?: ForecastSales; names?: Record<string, string> };
@@ -32,6 +33,7 @@ export const A1_JOB: JobDef<Ctx> = {
     if (!sales) return { proposals: [], status: "failed", issues: ["The runner gave the Analyst no sales to read."], note: "Needs Office's sales" };
     const today = mytDay(now), day = addDays(today, -1);
     const outlets = await sales.outlets();
+    const forecast = await trustedForecast(db, 1, now);
     const rows: OutletDay[] = [];
     for (const o of outlets) {
       const [y, ...past] = await Promise.all([day, ...[7, 14, 21, 28].map((d) => addDays(day, -d))].map((d) => dayTotals(sales, o.id, d)));
@@ -40,6 +42,7 @@ export const A1_JOB: JobDef<Ctx> = {
         outlet: o.name, sales: y.sales, orders: y.orders,
         usualSales: traded.length >= 2 ? median(traded.map((p) => p.sales)) : null,
         usualOrders: traded.length >= 2 ? median(traded.map((p) => p.orders)) : null,
+        expectedToday: forecast.get(o.id)?.find((e) => e.date === today)?.orders,
       });
     }
     const waiting = await loadWaiting(db, names);

@@ -22,7 +22,26 @@ export type WeekRoster = { outletId: string; outlet: string; status: "missing" |
 
 export const NEXT_KEY = (weekStart: string, day: string) => `roster:next:${weekStart}:${day}`;
 
-export function nextWeekProposal(weekStart: string, today: string, rosters: WeekRoster[]): Proposal | null {
+/** What other agents say about the week, for whoever writes the roster (../links.ts). */
+export type WeekHints = { slow?: Map<string, string[]>; expected?: Map<string, { date: string; orders: number }[]> };
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** One line per agent's word on outlets whose roster is still to write. Pure. */
+export function hintFacts(weekStart: string, rosters: WeekRoster[], hints: WeekHints): string[] {
+  const slow = rosters.filter((r) => hints.slow?.get(r.outlet)?.length);
+  const busy = rosters.flatMap((r) => {
+    const week = (hints.expected?.get(r.outletId) ?? []).filter((d) => d.date >= weekStart);
+    if (week.length < 3) return [];
+    const top = week.reduce((a, d) => (d.orders > a.orders ? d : a));
+    return [`${r.outlet} ${WEEKDAYS[new Date(`${top.date}T00:00:00Z`).getUTCDay()]} (${Math.round(top.orders)} orders)`];
+  });
+  return [
+    ...(slow.length ? [`Floor planner: half or more of these orders took over 10 min last week, so check peak cover: ${slow.map((r) => `${r.outlet} (${hints.slow!.get(r.outlet)!.join(", ")})`).join("; ")}`] : []),
+    ...(busy.length ? [`Forecaster, busiest day it can see so far: ${busy.join(", ")}`] : []),
+  ];
+}
+
+export function nextWeekProposal(weekStart: string, today: string, rosters: WeekRoster[], hints: WeekHints = {}): Proposal | null {
   const notOut = rosters.filter((r) => r.status !== "published");
   if (!notOut.length) return null;
   const missing = notOut.filter((r) => r.status === "missing" || r.shifts === 0);
@@ -35,6 +54,7 @@ export function nextWeekProposal(weekStart: string, today: string, rosters: Week
     facts: [
       ...(missing.length ? [`No roster yet: ${list(missing.map((r) => r.outlet))}. Office can draft one from the shift templates`] : []),
       ...drafts.map((r) => `${r.outlet}: drafted (${plural(r.shifts, "shift")}), not published`),
+      ...hintFacts(weekStart, notOut, hints),
       "Publish by Friday so staff see their shifts before the weekend",
     ],
     decider: "the outlet manager", actions: [{ key: "handled", label: "Done", primary: true }],

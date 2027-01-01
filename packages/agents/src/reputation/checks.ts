@@ -20,17 +20,21 @@ export type BadReview = { id: string; outlet: string; reviewer: string | null; r
 
 export const BAD_KEY = (day: string) => `reputation:bad:${day}`;
 
-export function badReviewsProposal(today: string, reviews: BadReview[]): Proposal | null {
+export function badReviewsProposal(today: string, reviews: BadReview[], slow: Map<string, string[]> = new Map()): Proposal | null {
   if (!reviews.length) return null;
   const sorted = [...reviews].sort((a, b) => a.rating - b.rating || a.drafted.localeCompare(b.drafted));
+  const slowHere = [...new Set(sorted.map((r) => r.outlet))].filter((o) => slow.get(o)?.length);
   const old = reviews.filter((r) => daysBetween(r.drafted, today) > 2).length;
   return {
     key: BAD_KEY(today), agent: "reputation", job: "RP1", outletId: null, level: "L1",
     title: "Bad reviews with no reply", label: "Reviews",
     summary: `${plural(reviews.length, "bad review")} (1 to 3 stars) with a reply drafted and not posted${old ? `, ${old} older than 2 days` : ""}`,
     attention: old ? "warn" : "info",
-    facts: sorted.map((r) => `${r.outlet}, ${r.rating}★${r.reviewer ? ` from ${r.reviewer}` : ""}, ${dayWords(r.drafted)}: "${(r.comment ?? "no text").slice(0, 80)}"`),
-    factsShown: 6, decider: "the outlet manager",
+    facts: [
+      ...(slowHere.length ? [`Floor planner: half or more of these orders took over 10 min last week: ${slowHere.map((o) => `${o} (${slow.get(o)!.join(", ")})`).join("; ")}`] : []),
+      ...sorted.map((r) => `${r.outlet}, ${r.rating}★${r.reviewer ? ` from ${r.reviewer}` : ""}, ${dayWords(r.drafted)}: "${(r.comment ?? "no text").slice(0, 80)}"`),
+    ],
+    factsShown: 7, decider: "the outlet manager",
     actions: [{ key: "handled", label: "Replied", primary: true }],
     expiresAt: endOfDayMyt(today), payload: { reviews: sorted.map((r) => r.id) },
   };

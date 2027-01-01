@@ -9,6 +9,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { JobDef } from "../core/run";
 import { addDays, lastWeekStart, mytDay, mytHour, weekKey } from "../core/time";
 import { loadOpenBills, loadPaidBills, loadUnbilledLines, loadWarnedBills } from "./load";
+import { shortByOrder } from "../links";
 import { noBillProposal, openProposal, paidTwice, twiceProposal, warnedProposal } from "./checks";
 
 type Ctx = { db: PrismaClient };
@@ -44,7 +45,7 @@ export const P3_JOB: JobDef<Ctx> = {
   agent: "payables", id: "P3",
   due: (now) => mytHour(now) === 9 && monday(now),
   run: async ({ db }, now) => {
-    const bills = await loadOpenBills(db);
+    const bills = await loadOpenBills(db, await shortByOrder(db, now));
     const p = openProposal(weekKey(now), mytDay(now), bills);
     return { proposals: p ? [p] : [], items: bills.length, note: p ? p.summary : "No open bills" };
   },

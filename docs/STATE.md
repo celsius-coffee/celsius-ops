@@ -11,6 +11,14 @@ current month.
 
 ## Verified facts
 
+- 2027-01-02 — **Agents use each other's work (PR from `claude/agents-linked`, live on merge).** Ammar: "link each other".
+  `packages/agents/src/links.ts` holds every link; the colony's Team tab lists them. On at once: the Stock controller's
+  doubts about a count go on the Buyer's suggested lines (3 of 15 on 2 Jan), the Buyer's short deliveries on Payables'
+  open bills, the Floor planner's slow channels on Roster R1 and Reputation RP1. The Forecaster's links (Kitchen
+  planner, Analyst, Buyer, Roster) switch on per outlet by themselves once `trustOf` holds. On 2 Jan none did: 8 days
+  scored, and day-ahead it was worse than last week's same day at Putrajaya (18.4% against 16.4%) and Tamarind (35.9%
+  against 29.5%), level at Shah Alam (11.7% against 11.8%).
+
 - 2027-01-02 — **Buyer reads the supplier groups (B8) and the Samsung sender is written; SENDING IS OFF (PR from
   `claude/samsung-sender`).** Owner, 2 Jan: "connect it end to end. but dont activate the sending part yet" and "make sure the
   buyers agent reads all the chats and understand the convo and flow. also the tone of ordering aswell. make it professional".
