@@ -23,6 +23,8 @@ export async function GET(request: NextRequest) {
       bankName: true,
       bankAccountNumber: true,
       bankAccountName: true,
+      registrationNumber: true,
+      paymentHold: true,
       depositPercent: true,
       depositTermsDays: true,
       deliveryDays: true,
@@ -56,6 +58,8 @@ export async function GET(request: NextRequest) {
     bankName: s.bankName ?? null,
     bankAccountNumber: s.bankAccountNumber ?? null,
     bankAccountName: s.bankAccountName ?? null,
+    registrationNumber: s.registrationNumber ?? null,
+    paymentHold: s.paymentHold ?? null,
     depositPercent: s.depositPercent ?? null,
     depositTermsDays: s.depositTermsDays ?? null,
     deliveryDays: s.deliveryDays,
@@ -82,7 +86,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const {
     name, supplierCode, phone, email, location, leadTimeDays,
-    bankName, bankAccountNumber, bankAccountName,
+    bankName, bankAccountNumber, bankAccountName, registrationNumber, paymentHold,
     depositPercent, depositTermsDays, tags, deliveryDays, moq, paymentTerms, notes,
   } = body;
 
@@ -97,6 +101,8 @@ export async function POST(req: NextRequest) {
       bankName: bankName || null,
       bankAccountNumber: bankAccountNumber || null,
       bankAccountName: bankAccountName || null,
+      registrationNumber: registrationNumber || null,
+      paymentHold: paymentHold || null,
       depositPercent: depositPercent ? parseInt(depositPercent) : null,
       depositTermsDays: depositTermsDays ? parseInt(depositTermsDays) : null,
       tags: Array.isArray(tags) ? tags : [],

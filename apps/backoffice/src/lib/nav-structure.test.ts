@@ -64,7 +64,7 @@ describe("shell placement", () => {
     const p = locate("/inventory/reconciliation", owner);
     expect(p?.section.label).toBe("Orders");
     expect(p?.page?.label).toBe("Bills");
-    expect(p?.page?.tabs.map((t) => t.label)).toEqual(["Bills", "Bill match"]);
+    expect(p?.page?.tabs.map((t) => t.label)).toEqual(["Bills", "Pay suppliers", "Bill match"]);
   });
 
   it("a deep URL under a page still lands on that page", () => {

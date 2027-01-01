@@ -11,6 +11,15 @@ current month.
 
 ## Verified facts
 
+### Supplier bulk payment file, Maybank2u Biz (2 Jan 2027, PR open, migration NOT applied)
+- Bills > Pay suppliers makes one file per company in the layout of the bank's `Payment_Template.xlsx` saved as CSV. `lib/inventory/m2u-biz-file.ts` holds the bank's layout and limits only; `supplier-payments.ts` decides what is payable and why the rest waits; swap the first for Maybank2E.
+- The template has no field for the supplier's email or mobile, and demands a registration number for every Maybank payee (`Supplier.registrationNumber`).
+- Making a file moves its bills to INITIATED. INITIATED bills never enter a file; cancelling a file puts them back.
+- A bill waits when the bank feed quotes its number, when the feed is over 3 days old, when its number is on another bill, or when it or its supplier has a `paymentHold`.
+- Not proven until the first real upload: that the bank accepts the file, and the old-style registration numbers (Milk n Moka, NYC Treats, Ultra Green). Try one small file first.
+- Apply `20270102_010000_supplier_payment_files` BEFORE merging, then remove it from KNOWN_UNAPPLIED.json and copy it to `supabase/migrations/`.
+- `requireRole(req, ...)` fails at runtime in Next 16 (`headers.get is not a function`); pass `req.headers`.
+
 - 2027-01-01 — **Staff app: Sunday count, photo-first receiving, stock count in the allowance (PR #1369,
   owner chose "Go live and send the memo" on 1 Jan, 11:18 PM MYT; migration 122 applied).** Owner: "stock count now only every sunday",
   "no need the daily weekly monthly tabs", "capture do / inv", "can also receive without order for now. they just capture the
