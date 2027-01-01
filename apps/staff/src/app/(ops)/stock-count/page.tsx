@@ -18,6 +18,7 @@ import {
   Delete,
   Users,
   AlertTriangle,
+  CalendarDays,
 } from "lucide-react";
 import { formatTime } from "@/lib/format-time";
 
@@ -98,32 +99,37 @@ interface PendingSave {
   countedQty: number | null;
 }
 
-const STORAGE_KEY = "celsius-stock-check-draft-v2";
+const STORAGE_KEY = "celsius-stock-check-draft-v3";
 
-function loadDraft(freq: string): Record<string, ItemCount> {
+function loadDraft(): Record<string, ItemCount> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
     const data = JSON.parse(raw);
-    if (data.frequency !== freq) return {};
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
     if (data.date !== today) { localStorage.removeItem(STORAGE_KEY); return {}; }
     return data.items || {};
   } catch { return {}; }
 }
 
-function saveDraft(freq: string, items: Record<string, ItemCount>) {
+function saveDraft(items: Record<string, ItemCount>) {
   try {
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ frequency: freq, date: today, items }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ date: today, items }));
   } catch { /* ignore */ }
 }
 
+/** "Sunday, 3 January": the next count day, in Malaysia time. */
+function nextSunday(now = new Date()): string {
+  const day = new Date(now.getTime() + 8 * 3_600_000);
+  day.setUTCDate(day.getUTCDate() + ((7 - day.getUTCDay()) % 7));
+  return day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+}
+
 export default function StockCheckPage() {
-  const [frequency, setFrequency] = useState<"daily" | "weekly" | "monthly">("daily");
   const [search, setSearch] = useState("");
   const [collapsedAreas, setCollapsedAreas] = useState<Set<string>>(new Set());
-  const [counts, setCounts] = useState<Record<string, ItemCount>>(() => loadDraft("daily"));
+  const [counts, setCounts] = useState<Record<string, ItemCount>>(() => loadDraft());
   const [lastSaved, setLastSaved] = useState<string | null>(null);
 
   // Keypad state
@@ -175,7 +181,7 @@ export default function StockCheckPage() {
   const [stalePrompt, setStalePrompt] = useState<{ daysOpen: number; reason: string } | null>(null);
 
   // ── Schedule (soft block) ──
-  // Weekly counts belong on Thursday and monthly counts on the month boundary.
+  // The count belongs on Sunday.
   // `schedule` is read on load so the banner warns before anyone walks the
   // shelves; `schedulePrompt` is the finalize-time ask for a reason when a
   // census is being closed outside its window anyway.
@@ -184,6 +190,9 @@ export default function StockCheckPage() {
     expectedLabel: string;
     actualLabel: string;
   } | null>(null);
+  // Tapped "Count anyway" on a day that isn't Sunday.
+  const [countAnyway, setCountAnyway] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [schedulePrompt, setSchedulePrompt] = useState<{
     expectedLabel: string;
     actualLabel: string;
@@ -206,10 +215,10 @@ export default function StockCheckPage() {
   // Autosave
   useEffect(() => {
     if (Object.keys(counts).length > 0) {
-      saveDraft(frequency, counts);
+      saveDraft(counts);
       setLastSaved(formatTime(Date.now()));
     }
-  }, [counts, frequency]);
+  }, [counts]);
 
   // Fetch data
   useEffect(() => {
@@ -235,15 +244,15 @@ export default function StockCheckPage() {
   }, []);
 
   // ── Active-count hydration ──
-  // Fetches the in-progress DRAFT count for this outlet+frequency (or the
+  // Fetches the in-progress DRAFT count for this outlet (or the
   // "already submitted today" stub if there isn't one). Sets countId,
   // hydrates serverItems, and overlays the server state on top of any
-  // localStorage draft. Runs on mount + when frequency changes + after
+  // localStorage draft. Runs on mount + after
   // startNewOverride flips (so finalizing then starting fresh refetches).
   const fetchActive = useCallback(async () => {
     if (!user?.outletId) return;
     try {
-      const res = await fetch(`/api/stock-checks/active?frequency=${frequency.toUpperCase()}`);
+      const res = await fetch("/api/stock-checks/active?frequency=WEEKLY");
       if (!res.ok) return;
       const data: {
         active: {
@@ -313,7 +322,7 @@ export default function StockCheckPage() {
     } catch {
       /* swallow — offline or transient; localStorage still works */
     }
-  }, [frequency, user?.outletId]);
+  }, [user?.outletId]);
 
   useEffect(() => {
     if (!loading && user) fetchActive();
@@ -391,24 +400,11 @@ export default function StockCheckPage() {
     };
   }, [countId, fetchActive]);
 
-  // Group + filter by frequency.
-  //
-  // Only the DAILY sheet is a subset — the short list of fast movers the team
-  // walks every morning (owner's call 2026-08-06: beans, milk, ice hot, roti,
-  // udang, cooking cream, duck, lamb). WEEKLY and MONTHLY are both a full
-  // census of every product, so `checkFrequency` decides one thing only:
-  // whether an item appears on the daily sheet.
-  //
-  // Weekly used to list only DAILY+WEEKLY items, which meant the weekly count
-  // could never see the bulk of the store and no shrinkage figure could be
-  // derived from it.
+  // Every product, grouped by where it is kept. The Sunday count is the whole
+  // store, so nothing is left off the sheet.
   const groupedData: GroupedArea[] = useMemo(() => {
-    const freqKey = frequency.toUpperCase();
-    const filtered = freqKey === "DAILY"
-      ? products.filter((p) => p.checkFrequency === "DAILY")
-      : products;
     const groups: Record<string, Product[]> = {};
-    for (const p of filtered) {
+    for (const p of products) {
       const area = p.storageArea || "UNCATEGORIZED";
       if (!groups[area]) groups[area] = [];
       groups[area].push(p);
@@ -423,7 +419,7 @@ export default function StockCheckPage() {
       return a.localeCompare(b);
     });
     return sortedKeys.map((area) => ({ area, items: groups[area] }));
-  }, [products, frequency]);
+  }, [products]);
 
   const displayLabel = (area: string) =>
     STORAGE_AREA_LABELS[area] || area.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -535,7 +531,7 @@ export default function StockCheckPage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            frequency: frequency.toUpperCase(),
+            frequency: "WEEKLY",
             ...(expiredActionRef.current ? { expiredAction: expiredActionRef.current } : {}),
             items: [
               {
@@ -589,7 +585,7 @@ export default function StockCheckPage() {
         return false;
       }
     },
-    [user, frequency, countId],
+    [user, countId],
   );
 
   const keypadConfirm = async () => {
@@ -640,7 +636,7 @@ export default function StockCheckPage() {
       return;
     }
     if (!countId) {
-      const msg = "No active count to finalize. Tap an item first.";
+      const msg = "Count an item first.";
       setError(msg);
       toast.error(msg);
       return;
@@ -654,7 +650,7 @@ export default function StockCheckPage() {
 
     setSubmitting(true);
     setError(null);
-    const pendingToastId = toast.loading("Finalizing stock count…");
+    const pendingToastId = toast.loading("Saving the count…");
     try {
       const res = await fetch(`/api/stock-checks/${countId}/finalize`, {
         method: "POST",
@@ -683,7 +679,7 @@ export default function StockCheckPage() {
           toast.dismiss(pendingToastId);
           return;
         }
-        throw new Error(errBody?.error || "Finalize failed");
+        throw new Error(errBody?.error || "Couldn't finish the count. Try again.");
       }
       answeredReasonsRef.current = {};
       setStalePrompt(null);
@@ -695,9 +691,9 @@ export default function StockCheckPage() {
       setExpiredCount(null);
       setExpiredAction(null);
       try { localStorage.removeItem(STORAGE_KEY); } catch { /* iOS private mode */ }
-      toast.success(`Stock count finalized (${countedItems} items)`, { id: pendingToastId });
+      toast.success(`Count finished, ${countedItems} items`, { id: pendingToastId });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Finalize failed";
+      const msg = err instanceof Error ? err.message : "Couldn't finish the count. Try again.";
       setError(msg);
       toast.error(msg, { id: pendingToastId });
     } finally {
@@ -705,28 +701,21 @@ export default function StockCheckPage() {
     }
   };
 
-  const switchFrequency = (f: "daily" | "weekly" | "monthly") => {
-    setFrequency(f);
-    setCounts(loadDraft(f));
-    setCollapsedAreas(new Set());
-    setSubmitted(false);
-  };
-
   // Reset = nuke local + server. Without the DELETE call, the 3-second
   // polling would re-hydrate the cleared local state from the still-alive
   // DRAFT count and the reset would silently undo itself.
   const resetCheck = async () => {
     if (countId) {
-      const toastId = toast.loading("Resetting count…");
+      const toastId = toast.loading("Clearing the count…");
       try {
         const res = await fetch(`/api/stock-checks/${countId}`, { method: "DELETE" });
         if (!res.ok) {
           const body = await res.json().catch(() => null);
-          throw new Error(body?.error || "Reset failed");
+          throw new Error(body?.error || "Couldn't clear the count");
         }
-        toast.success("Count reset", { id: toastId });
+        toast.success("Count cleared", { id: toastId });
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Reset failed", { id: toastId });
+        toast.error(err instanceof Error ? err.message : "Couldn't clear the count", { id: toastId });
         return;
       }
     }
@@ -785,8 +774,8 @@ export default function StockCheckPage() {
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-ok-soft">
             <Check className="h-8 w-8 text-ok-text" />
           </div>
-          <h2 className="mt-4 text-lg font-semibold text-text">Stock count finalised</h2>
-          <p className="mt-1 text-sm text-text-3">Your count has been recorded.</p>
+          <h2 className="mt-4 text-lg font-semibold text-text">Stock count finished</h2>
+          <p className="mt-1 text-sm text-text-3">Thank you. The office will check any difference with what was sold.</p>
           <Button
             className="mt-6 bg-ink hover:bg-ink-hover"
             onClick={() => {
@@ -802,7 +791,7 @@ export default function StockCheckPage() {
   }
 
   // "Today's count is done" — read-only view shown when a SUBMITTED count
-  // exists for this outlet+frequency and the user hasn't tapped "Start new
+  // exists for this outlet and the user hasn't tapped "Start new
   // count" yet. Mirrors the design decision: don't block re-counts, but
   // make people explicitly opt in.
   if (submittedToday && !startNewOverride) {
@@ -815,9 +804,9 @@ export default function StockCheckPage() {
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-ok-soft">
             <Check className="h-8 w-8 text-ok-text" />
           </div>
-          <h2 className="mt-4 text-lg font-semibold text-text">Today&apos;s {frequency} count is done</h2>
+          <h2 className="mt-4 text-lg font-semibold text-text">The stock count is done</h2>
           <p className="mt-1 text-sm text-text-3 text-center">
-            Finalized by {finalizerName}
+            Finished by {finalizerName}
             {finalizedTime && <> at {formatTime(finalizedTime)}</>}
           </p>
           <Button
@@ -834,44 +823,49 @@ export default function StockCheckPage() {
     );
   }
 
+  // Another day, nothing started: say when the count is instead of opening the sheet.
+  if (schedule?.offSchedule && !countId && !countAnyway && countedItems === 0) {
+    return (
+      <>
+        <TopBar title="Stock count" />
+        <div className="flex flex-col items-center px-4 py-20 text-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-sunken">
+            <CalendarDays className="h-8 w-8 text-text-3" />
+          </div>
+          <h2 className="mt-4 text-lg font-semibold text-text">Stock count is every Sunday</h2>
+          <p className="mt-1 max-w-xs text-sm text-text-2">
+            The next one is {nextSunday()}, at closing time.
+          </p>
+          <Button variant="outline" className="mt-6 h-12" onClick={() => setCountAnyway(true)}>
+            Count anyway
+          </Button>
+          <p className="mt-2 max-w-xs text-xs text-text-3">Only if your manager asked for it. You&apos;ll be asked why.</p>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <TopBar title="Stock count" />
 
-      {/* Frequency tabs + progress */}
+      {/* Progress, who is counting and search, in one bar that stays on top */}
       <div className="sticky top-0 z-40 border-b border-line bg-surface">
-        <div className="px-4 pt-3 pb-2">
-          <div className="mx-auto flex max-w-lg items-center gap-1">
-            {(["daily", "weekly", "monthly"] as const).map((f) => (
-              <button
-                key={f}
-                onClick={() => switchFrequency(f)}
-                className={`rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors ${
-                  frequency === f
-                    ? "bg-ink text-on-ink"
-                    : "bg-sunken text-text-3 hover:bg-line"
-                }`}
-              >
-                {f}
-              </button>
-            ))}
-            {countedItems > 0 && (
-              <button
-                onClick={resetCheck}
-                className="ml-auto flex items-center gap-1 text-xs text-text-3 hover:text-text-2"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Reset
-              </button>
-            )}
-          </div>
-
-          {/* Progress */}
-          <div className="mt-2 flex items-center justify-between text-xs">
+        <div className="mx-auto max-w-lg px-4 pb-2 pt-3">
+          <div className="flex items-center justify-between text-xs">
             <span className="text-text-3">
               <span className="font-semibold text-text">{countedItems}/{totalItems}</span> counted
               {lastSaved && <span className="ml-2 text-ok">· saved {lastSaved}</span>}
             </span>
+            {countedItems > 0 && (
+              <button
+                onClick={() => setConfirmReset(true)}
+                className="-my-2 ml-auto mr-2 flex min-h-11 items-center gap-1 px-2 text-xs text-text-3 hover:text-text-2"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Start over
+              </button>
+            )}
             <Badge
               variant={countedItems === totalItems ? "default" : "secondary"}
               className={countedItems === totalItems ? "bg-ok" : ""}
@@ -904,13 +898,7 @@ export default function StockCheckPage() {
               ))}
             </div>
           )}
-        </div>
-      </div>
-
-      {/* Search */}
-      <div className="sticky top-[105px] z-30 border-b border-line bg-surface px-4 py-2">
-        <div className="mx-auto max-w-lg">
-          <div className="relative">
+          <div className="relative mt-2">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-3" />
             <Input
               placeholder="Search product..."
@@ -937,8 +925,7 @@ export default function StockCheckPage() {
           <div className="mx-auto flex max-w-lg items-start gap-2 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn-text">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              The {frequency} count is due <span className="font-medium">{schedule.expectedLabel}</span>.
-              Today is {schedule.actualLabel} — you can still count, but you&apos;ll be asked why.
+              Stock count is every Sunday. You can still count today, but you&apos;ll be asked why.
             </span>
           </div>
         </div>
@@ -1000,7 +987,7 @@ export default function StockCheckPage() {
                       return (
                         <Card
                           key={item.id}
-                          className={`overflow-hidden transition-all active:scale-[0.98] ${isCounted ? "border-ok/30 bg-ok-soft/30" : "bg-surface"}`}
+                          className={`overflow-hidden py-0 transition-all active:scale-[0.98] ${isCounted ? "border-ok/30 bg-ok-soft/30" : "bg-surface"}`}
                           onClick={() => openKeypad(item)}
                         >
                           <div className="flex items-center gap-3 px-3 py-3 cursor-pointer">
@@ -1053,9 +1040,9 @@ export default function StockCheckPage() {
             onClick={() => handleSubmit()}
           >
             {submitting ? (
-              <><Loader2 className="mr-1.5 h-5 w-5 animate-spin" /> Finalizing...</>
+              <><Loader2 className="mr-1.5 h-5 w-5 animate-spin" /> Saving...</>
             ) : (
-              `Finalize Count (${countedItems}/${totalItems})`
+              countedItems < totalItems ? `${totalItems - countedItems} left to count` : "Finish count"
             )}
           </Button>
         </div>
@@ -1110,7 +1097,7 @@ export default function StockCheckPage() {
                   // today server-side on the next save.
                   setExpiredAction("continue");
                   setExpiredCount(null);
-                  toast("Count re-dated to today — carry on where you left off.");
+                  toast("The count is now dated today. Carry on where you left off.");
                 }}
               >
                 Continue it (re-date to today)
@@ -1135,7 +1122,7 @@ export default function StockCheckPage() {
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-base font-semibold text-text">
-                  Open {stalePrompt.daysOpen === 1 ? "a day" : `${stalePrompt.daysOpen} days`} — when was this counted?
+                  Open {stalePrompt.daysOpen === 1 ? "a day" : `${stalePrompt.daysOpen} days`}. When was this counted?
                 </h3>
                 <p className="mt-1 text-sm text-text-3">
                   A manager will review it. Say which day(s) the stock was physically counted so the
@@ -1159,7 +1146,7 @@ export default function StockCheckPage() {
                 disabled={stalePrompt.reason.trim().length < 3 || submitting}
                 onClick={() => void handleSubmit({ staleReason: stalePrompt.reason.trim() })}
               >
-                Finalize
+                Finish count
               </Button>
             </div>
           </div>
@@ -1178,11 +1165,10 @@ export default function StockCheckPage() {
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-base font-semibold text-text">
-                  This {frequency} count isn&apos;t due today
+                  Why are you counting today?
                 </h3>
                 <p className="mt-1 text-sm text-text-3">
-                  It&apos;s due {schedulePrompt.expectedLabel}, and today is {schedulePrompt.actualLabel}.
-                  Say why you&apos;re counting now and a manager will review it.
+                  Stock count is every Sunday. Say why you are counting on another day and a manager will review it.
                 </p>
               </div>
             </div>
@@ -1202,7 +1188,29 @@ export default function StockCheckPage() {
                 disabled={schedulePrompt.reason.trim().length < 3 || submitting}
                 onClick={() => void handleSubmit({ scheduleReason: schedulePrompt.reason.trim() })}
               >
-                Finalize
+                Finish count
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Start over ── clears what everyone counted, so it asks first. */}
+      {confirmReset && (
+        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center">
+          <div className="w-full max-w-md rounded-t-2xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-2xl sm:pb-5">
+            <h3 className="text-base font-semibold text-text">Clear the whole count?</h3>
+            <p className="mt-1 text-sm text-text-3">
+              All {countedItems} counted items are deleted{contributors.length > 1 ? ", including what your teammates counted" : ""}. This can&apos;t be undone.
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <Button variant="outline" className="h-12" onClick={() => setConfirmReset(false)}>Keep counting</Button>
+              <Button
+                variant="outline"
+                className="h-12 border-danger/30 text-danger-text hover:bg-danger-soft"
+                onClick={() => { setConfirmReset(false); void resetCheck(); }}
+              >
+                Clear it
               </Button>
             </div>
           </div>

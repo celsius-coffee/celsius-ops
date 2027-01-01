@@ -720,6 +720,10 @@ model Receiving {
   receivedAt    DateTime        @default(now())
   status        ReceivingStatus @default(COMPLETE)
   invoicePhotos String[]        @default([])
+  // What the system read off the photos of a delivery with no purchase order,
+  // and how each line was linked to an item. Shape: PaperRead in
+  // packages/db/src/receiving-paper.ts. Null = not read (yet).
+  paperRead     Json?
   notes         String?
   createdAt     DateTime        @default(now())
 

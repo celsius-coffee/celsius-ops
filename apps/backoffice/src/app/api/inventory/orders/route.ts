@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
+import { isDeliveryOrder } from "@celsius/db";
 import { isBuyerOrder } from "@/lib/inventory/buyer-order-tag";
 import { nextOrderNumberBase } from "@/lib/inventory/order-number";
 import { orderGroupState } from "@/lib/supplier-groups/order-state";
@@ -131,7 +132,7 @@ export async function GET(req: NextRequest) {
     notes: o.notes,
     photos: o.photos,
     deliveryDate: o.deliveryDate?.toISOString().split("T")[0] ?? null,
-    createdBy: isBuyerOrder(o.clientRequestId) ? "the Buyer agent" : o.createdBy.name,
+    createdBy: isBuyerOrder(o.clientRequestId) ? "the Buyer agent" : isDeliveryOrder(o.clientRequestId) ? "the system from a delivery photo" : o.createdBy.name,
     approvedBy: o.approvedBy?.name ?? null,
     approvedAt: o.approvedAt?.toISOString() ?? null,
     sentAt: o.sentAt?.toISOString() ?? null,

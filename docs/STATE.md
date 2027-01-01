@@ -11,6 +11,27 @@ current month.
 
 ## Verified facts
 
+- 2027-01-01 — **Staff app: Sunday count, photo-first receiving, stock count in the allowance (PR #1369,
+  owner chose "Go live and send the memo" on 1 Jan, 11:18 PM MYT; migration 122 applied).** Owner: "stock count now only every sunday",
+  "no need the daily weekly monthly tabs", "capture do / inv", "can also receive without order for now. they just capture the
+  do / inv", "auto link with sku", and "RM40, taken from checklists". Count rules are in `packages/db/src/stock-count.ts` (day
+  turns at 5 AM, finish by Monday 12 PM). The allowance's RM40 covers the Sunday counts and receiving (owner:
+  "kiraan stock dan receiving is in allowance"): the average of counts on time and deliveries recorded in the staff app
+  (`recordedDeliveries`; scored from `RECEIVING_SCORED_FROM` 2027-01-03, move it if go-live slips), never the size of a
+  difference; 2027-01 onwards only. Every delivery from the web app is a `Receiving` with photos: Office `lib/inventory/read-delivery.ts`
+  reads them (`Receiving.paperRead`), links lines to items, adds stock once, and ties the delivery to a bill that came by
+  another route (`delivery-match.ts`: same supplier, same digits; unsure pairs are asked in Office > Deliveries). The staff app
+  never creates a bill. Staff don't choose an order (owner, 1 Jan: "Orders should auto detect rather than you choose. If there's
+  no order, you create the order. If there is an order, you match them."): `delivery-order.ts` matches an approved order of the
+  same supplier and outlet by our order number, then by shared items, and asks in Office > Deliveries when two fit. With none it
+  records a COMPLETED order, `clientRequestId` `delivery:<receiving id>`, no approver, never sent, skipped by the invoice agent.
+  Goods on the paper go into stock at once; the blind count after a match corrects the difference (`apps/staff` `count-delivery.ts`).
+  Go-live order: `migration.sql`, merge, then `after-deploy.sql` (payroll setting). A photo that can't
+  be read asks staff to take it again (`PUT /api/receivings/[id]`, same delivery). Not proven: the live model call on a real paper. Transfers could never be marked received by the outlet they went to (the screen compared outlet codes
+  the API doesn't send); fixed here.
+  Sales take off only about 70% of what recipes say (RM3,713 of RM5,274, 30-31 Dec): app orders, hot/iced and oat milk lines,
+  packaging and in-house prep are missing. Draft PR #1299 fixes that; it needs its own go.
+
 - 2027-01-01 — **Buyer's cream default is Rich's (PR from `claude/buyer-prefer-rich-cream`, goes live on merge).** Owner: "emborg
   whipping cream only if the rich cream not available", "by default rich". `PREFERRED` in `lib/inventory/buyer-plan.ts`:
   ICEHOT Beverage Foam (the only item Rich's sells us, read as "rich cream") is suggested even without a PO in 90 days,

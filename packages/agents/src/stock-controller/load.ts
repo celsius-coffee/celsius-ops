@@ -112,7 +112,7 @@ export async function loadCountHabits(db: Db, now: Date): Promise<OutletCounts[]
   const out: OutletCounts[] = [];
   for (const o of outlets) {
     const [full, recent, waiting] = await Promise.all([
-      db.stockCount.findFirst({ where: { outletId: o.id, frequency: "MONTHLY", status: { in: ["SUBMITTED", "REVIEWED"] } }, orderBy: { countDate: "desc" }, select: { countDate: true } }),
+      db.stockCount.findFirst({ where: { outletId: o.id, frequency: { in: ["WEEKLY", "MONTHLY"] }, status: { in: ["SUBMITTED", "REVIEWED"] } }, orderBy: { countDate: "desc" }, select: { countDate: true } }),
       db.stockCount.findMany({
         where: { outletId: o.id, countDate: { gte: since }, status: { in: ["SUBMITTED", "REVIEWED"] } },
         select: {

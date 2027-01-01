@@ -479,7 +479,6 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "Stock and money",
         items: [
           { label: "Item groups", href: "/inventory/groups", icon: <Tags className={ICON_SIZE} />, moduleKey: "inventory:categories" },
-          { label: "Count days", href: "/settings/stock-count", icon: <ClipboardCheck className={ICON_SIZE} />, moduleKey: "settings:stock-count" },
           { label: "Accounts", href: "/finance/coa", icon: <BookOpen className={ICON_SIZE} />, moduleKey: "finance:reports" },
         ],
       },

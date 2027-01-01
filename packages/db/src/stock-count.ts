@@ -325,13 +325,10 @@ export function evaluateCountFreshness(input: FreshnessInput): FreshnessResult {
 //
 // The windows below come from the outlets' own trading data (Jun–Jul 2026):
 //
-//   WEEKLY → Thursday. Deliveries land 15.1/day Mon, 14.2 Tue, 14.6 Fri, 13.0
-//   Sun — but only 4.1 on Thursday, the quietest day of the week by a factor of
-//   three. Thursday is also joint-lowest for sales (RM9,144/day avg, vs 13,548
-//   Sat and 14,476 Sun). So it is the one weekday where stock is sitting still
-//   AND staff have the time to walk it. Saturday has fewer deliveries still
-//   (3.3) but is the second-busiest trading day — the wrong time to ask anyone
-//   to count the store.
+//   WEEKLY → Sunday (owner, 1 Jan 2027: "stock count now only every sunday").
+//   One full count of the store after Sunday's trade, in place of the daily,
+//   weekly and month-end counts. A count started after midnight still belongs
+//   to Sunday until 5 AM, the same hour the staff app turns the day.
 //
 //   MONTHLY → the last calendar day, with the 1st of the next month as grace.
 //   This anchors the census to the accounting close, so closing stock, COGS and
@@ -345,8 +342,11 @@ export function evaluateCountFreshness(input: FreshnessInput): FreshnessResult {
 // would mean a code change every time reality intervenes (stocktake before an
 // audit, an outlet closing for renovation, a manager on leave).
 
-/** ISO weekday the weekly census is expected on. 4 = Thursday. */
-export const WEEKLY_COUNT_DOW = 4;
+/** ISO weekday the weekly census is expected on. 7 = Sunday. */
+export const WEEKLY_COUNT_DOW = 7;
+
+/** A weekly count opened before this hour belongs to the night before. */
+export const COUNT_DAY_TURN_HOUR = 5;
 
 /** Outlets are all Malaysian; countDate is stored UTC, so the day-of-week and
  *  day-of-month questions must be asked in local time or a 20:00 MYT count
@@ -405,7 +405,7 @@ export interface ScheduleInput {
    *  for a count being re-dated). */
   date: Date | string;
   timeZone?: string;
-  /** ISO weekday for the weekly census. Defaults to Thursday. */
+  /** ISO weekday for the weekly census. Defaults to Sunday. */
   weeklyDow?: number;
 }
 
@@ -429,7 +429,11 @@ export interface ScheduleResult {
  * stop someone finishing a count.
  */
 export function evaluateCountSchedule(input: ScheduleInput): ScheduleResult {
-  const parts = localDateParts(input.date, input.timeZone ?? COUNT_TIME_ZONE);
+  const at = new Date(input.date);
+  const parts = localDateParts(
+    input.frequency === "WEEKLY" ? new Date(at.getTime() - COUNT_DAY_TURN_HOUR * 3_600_000) : at,
+    input.timeZone ?? COUNT_TIME_ZONE,
+  );
   const dow = input.weeklyDow ?? WEEKLY_COUNT_DOW;
   const weeklyName = WEEKDAY_NAMES[dow - 1] ?? WEEKDAY_NAMES[WEEKLY_COUNT_DOW - 1];
 
@@ -452,7 +456,9 @@ export function evaluateCountSchedule(input: ScheduleInput): ScheduleResult {
 
   const onSchedule =
     input.frequency === "WEEKLY"
-      ? parts.isoDow === dow
+      ? parts.isoDow === dow ||
+        // Sunday's count can still be done on Monday until noon.
+        (dow === WEEKLY_COUNT_DOW && sundayCountDue(at) !== null)
       : parts.day === parts.daysInMonth || parts.day === 1;
 
   const actualLabel = formatDay(parts);
@@ -509,3 +515,61 @@ export function baseQtyByProduct(lines: CountedLine[]): Map<string, number> {
   }
   return totals;
 }
+
+// ─── The Sunday count, for the performance allowance ─────────────────────────
+
+/** Noon on Monday: the last moment Sunday's count is on time. */
+const ON_TIME_HOURS_AFTER_SUNDAY_START = 36;
+const DAY_MS = 86_400_000;
+
+/** Sundays (YYYY-MM-DD) from `from` to `to`, both included. */
+export function sundaysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  const end = Date.parse(`${to}T00:00:00Z`);
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= end; t += DAY_MS) {
+    if (new Date(t).getUTCDay() === 0) out.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+/** When Sunday's count stops being on time: noon on Monday, Malaysia time. */
+export function sundayCountDeadline(sunday: string): Date {
+  return new Date(Date.parse(`${sunday}T00:00:00+08:00`) + ON_TIME_HOURS_AFTER_SUNDAY_START * 3_600_000);
+}
+
+/**
+ * Was this Sunday's count done on time? Opened from Sunday 5 AM and finished
+ * by noon on Monday, covering the whole store. Differences never matter here:
+ * paying for a count with no differences would pay people to hide them.
+ */
+export function isSundayCountDone(
+  sunday: string,
+  counts: { countDate: Date; submittedAt: Date | null; notes: string | null }[],
+): boolean {
+  const opens = Date.parse(`${sunday}T0${COUNT_DAY_TURN_HOUR}:00:00+08:00`);
+  const closes = sundayCountDeadline(sunday).getTime();
+  return counts.some(
+    (c) =>
+      c.countDate.getTime() >= opens &&
+      c.submittedAt !== null &&
+      c.submittedAt.getTime() <= closes &&
+      !c.notes?.includes(SHORT_COUNT_MARK),
+  );
+}
+
+/**
+ * The Sunday whose count is due right now (YYYY-MM-DD), or null: from Sunday
+ * 5 AM to noon on Monday.
+ */
+export function sundayCountDue(now: Date): string | null {
+  const day = new Date(now.getTime() + (8 - COUNT_DAY_TURN_HOUR) * 3_600_000);
+  for (const back of [0, 1]) {
+    const sunday = new Date(day.getTime() - back * DAY_MS);
+    const ymd = sunday.toISOString().slice(0, 10);
+    if (sunday.getUTCDay() === 0 && now.getTime() <= sundayCountDeadline(ymd).getTime()) return ymd;
+  }
+  return null;
+}
+
+/** Starts the note on a count that missed too many items. */
+export const SHORT_COUNT_MARK = "[short count:";

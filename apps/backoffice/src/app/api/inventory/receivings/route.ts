@@ -1,11 +1,12 @@
 import { NextResponse, NextRequest } from "next/server";
 import type { Prisma } from "@celsius/db";
-import { moveStock, poLineFor, reconcilePoReceipts, resolveReceiptPackages, withNumberRetry } from "@celsius/db";
+import { moveStock, openPaperLines, poLineFor, reconcilePoReceipts, resolveReceiptPackages, withNumberRetry } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { computeDepositAmount } from "@/lib/inventory/deposit";
 import { isPlaceholderNumber, mintPlaceholderNumber } from "@/lib/inventory/placeholder-number";
 import { assertNoDuplicateInvoice } from "@/lib/inventory/invoice-dedupe";
+import { matchWaitingDeliveries, paperReadOf } from "@/lib/inventory/read-delivery";
 import type { InvoiceFlag } from "@/lib/inventory/flag-detector";
 import {
   canReceiveOrder,
@@ -13,6 +14,18 @@ import {
   isPayerRole,
   orderNotReceivableMessage,
 } from "@/lib/inventory/payment-guards";
+
+/** Where the photo of a delivery has got to, or null when there is nothing to do. */
+function paperState(r: { orderId: string | null; transferId: string | null; invoiceId: string | null; paperRead: unknown; items: unknown[] }, photos: number) {
+  if (r.transferId) return null;
+  const read = paperReadOf(r.paperRead);
+  if (!read) return r.orderId || r.items.length || r.invoiceId || !photos ? null : { todo: "reading" as const };
+  if (read.status === "failed") return { todo: "unread" as const };
+  if (read.orderQuestion) return { todo: "order" as const };
+  if (read.question) return { todo: "bill" as const };
+  const open = openPaperLines(read);
+  return open ? { todo: "lines" as const, open } : { todo: null, alreadyIn: read.alreadyIn };
+}
 
 export async function GET(req: NextRequest) {
   // Auto-reconcile: fix PO statuses where receivings exist but the order is
@@ -61,6 +74,9 @@ export async function GET(req: NextRequest) {
     console.error("[receivings] Auto-reconcile failed:", err);
   }
 
+  // Tie photos to bills that came in since, such as from the WhatsApp check.
+  await matchWaitingDeliveries().catch((err) => console.error("[receivings] bill matching failed:", err));
+
   const tab = req.nextUrl.searchParams.get("tab") || "recent";
   const search = req.nextUrl.searchParams.get("search") || "";
 
@@ -90,10 +106,11 @@ export async function GET(req: NextRequest) {
     select: {
       id: true,
       orderId: true,
+      invoiceId: true,
       transferId: true,
       status: true,
       notes: true,
-      invoicePhotos: true,
+      paperRead: true,
       receivedAt: true,
       order: { select: { orderNumber: true } },
       invoice: { select: { billRef: true } },
@@ -116,18 +133,25 @@ export async function GET(req: NextRequest) {
     orderBy: { receivedAt: "desc" },
   });
 
+  // Photos are kept inline, so count them in the database instead of loading them.
+  const photoCounts = receivings.length
+    ? await prisma.$queryRaw<{ id: string; n: number }[]>`
+        SELECT id, cardinality("invoicePhotos")::int AS n FROM "Receiving" WHERE id = ANY(${receivings.map((r) => r.id)})`
+    : [];
+  const photosOf = new Map(photoCounts.map((p) => [p.id, p.n]));
   const mapped = receivings.map((r) => ({
     id: r.id,
     orderId: r.orderId,
     transferId: r.transferId,
-    orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? (r.transferId ? "Transfer" : "Ad-hoc"),
+    orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? (r.transferId ? "Transfer" : "No order"),
     outlet: r.outlet.name,
-    supplier: r.supplier?.name ?? r.transfer?.fromOutlet?.name ?? "Transfer",
+    supplier: r.supplier?.name ?? r.transfer?.fromOutlet?.name ?? paperReadOf(r.paperRead)?.supplierName ?? (r.transferId ? "Transfer" : "Supplier not known"),
     receivedBy: r.receivedBy.name,
     receivedAt: r.receivedAt.toISOString(),
     status: r.status,
     notes: r.notes,
-    photoCount: r.invoicePhotos.length,
+    photoCount: photosOf.get(r.id) ?? 0,
+    paper: paperState(r, photosOf.get(r.id) ?? 0),
     items: r.items.map((i) => ({
       id: i.id,
       product: i.product.name,
