@@ -160,6 +160,8 @@ export type OpenBill = {
   /** an outgoing bank line is already linked: paid, not marked */
   bankLinked: boolean;
   received: boolean;
+  /** RM the Buyer found missing from this order's delivery (../links.ts) */
+  shortRm?: number;
 };
 
 export const OPEN_KEY = (week: string) => `payables:open:${week}`;
@@ -182,6 +184,7 @@ export function openProposal(week: string, today: string, bills: OpenBill[]): Pr
     attention: overdue.length || paidNotMarked.length ? "warn" : "info",
     facts: [
       ...paidNotMarked.map((b) => `${b.supplier} ${b.number}, ${rm(b.amount)}: the bank shows it paid, mark it paid`),
+      ...bills.filter((b) => b.shortRm && !b.bankLinked).map((b) => `${b.supplier} ${b.number} (${b.outlet}), ${rm(b.amount)}: the Buyer found ${rm(b.shortRm!)} of it never arrived. Ask for a credit note before paying`),
       ...overdue.map((b) => `${b.supplier} ${b.number} (${b.outlet}), ${rm(b.amount)}: was due ${dayWords(b.due!)}`),
       ...[...bySupplier.entries()].sort((a, b) => sum(b[1].map((x) => x.amount)) - sum(a[1].map((x) => x.amount))).map(([s, list]) => {
         const oldest = list.reduce((a, b) => (a.issued < b.issued ? a : b));

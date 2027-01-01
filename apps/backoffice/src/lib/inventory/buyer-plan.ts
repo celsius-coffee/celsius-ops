@@ -11,6 +11,7 @@
 //   - no order for it is still on its way.
 //
 // Where two items do the same job, PREFERRED says which one to order.
+import { moveWords } from "@celsius/agents/src/links";
 import { boundedReorderQty } from "./order-validation";
 
 const DAY = 86_400_000;
@@ -49,6 +50,10 @@ export type PlanInput = {
   prices: PlanPrice[];
   /** suggestions a person turned down lately, same key */
   declined: Set<string>;
+  /** why the Stock controller doubts a count, same key */
+  doubts?: Map<string, string>;
+  /** the coming week against a usual one, by outlet, where the Forecaster is trusted (1.1 = 10% more) */
+  moves?: Map<string, number>;
 };
 export type SuggestedLine = { productId: string; packageId: string | null; name: string; quantity: number; unitPrice: number; why: string };
 export type SuggestedOrder = { supplierId: string; supplierName: string; outletId: string; lines: SuggestedLine[]; total: number };
@@ -82,12 +87,14 @@ export function planOrders(i: PlanInput): SuggestedOrder[] {
     const from = last.get(k) ?? (PREFERRED.some((x) => x.use === p.productId) ? offered(p.productId) : undefined);
     const stock = i.stock.get(k);
     if (!from || stock === undefined || !counted || counted.getTime() < i.now.getTime() - COUNT_DAYS * DAY) continue;
-    if (stock > p.reorderPoint || p.parLevel <= stock || covered.has(k) || i.declined.has(k)) continue;
+    const move = i.moves?.get(p.outletId) ?? 1;
+    const reorderAt = p.reorderPoint * move, fillTo = p.parLevel * move;
+    if (stock > reorderAt || fillTo <= stock || covered.has(k) || i.declined.has(k)) continue;
     const listed = i.prices.find((x) => x.supplierId === from.supplierId && x.productId === p.productId && x.packageId === from.packageId);
     const unitPrice = listed?.price || ("unitPrice" in from ? from.unitPrice : from.price);
     if (!(unitPrice > 0)) continue;
     const { orderQty } = boundedReorderQty({
-      neededBase: p.parLevel - Math.max(stock, 0),
+      neededBase: fillTo - Math.max(stock, 0),
       conversionFactor: from.packSize,
       moq: listed?.moq ?? 0,
       headroomBase: p.maxLevel != null ? Math.max(p.maxLevel - Math.max(stock, 0), 0) : null,
@@ -99,7 +106,9 @@ export function planOrders(i: PlanInput): SuggestedOrder[] {
     const order = orders.get(g) ?? { supplierId: from.supplierId, supplierName: from.supplierName, outletId: p.outletId, lines: [], total: 0 };
     order.lines.push({
       productId: p.productId, packageId: from.packageId, name: p.name, quantity, unitPrice,
-      why: `${amount(stock)} ${p.uom} in stock, counted ${day(counted)}. Reorder at ${amount(p.reorderPoint)}, fill to ${amount(p.parLevel)}.`,
+      why: `${amount(stock)} ${p.uom} in stock, counted ${day(counted)}. Reorder at ${amount(reorderAt)}, fill to ${amount(fillTo)}.`
+        + (move !== 1 ? ` The Forecaster expects ${moveWords(move)} orders than a usual week.` : "")
+        + (i.doubts?.has(k) ? ` ${i.doubts.get(k)}` : ""),
     });
     orders.set(g, order);
   }

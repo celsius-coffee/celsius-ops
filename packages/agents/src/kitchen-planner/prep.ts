@@ -8,6 +8,7 @@
 // how much of each a normal day uses, so the list is that, in batches.
 import type { Proposal } from "../core/proposal";
 import { cleanText } from "../core/checks";
+import { moveWords } from "../links";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
@@ -46,25 +47,29 @@ export function prepLines(items: PrepItem[], use: PrepUse): PrepLine[] {
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The Forecaster's orders for the day, where its numbers are trusted (../links.ts): the amounts already follow them. */
+export type PrepExpect = { orders: number; move: number };
+
 export const PREP_KEY = (outletId: string, day: string) => `kitchen:prep:${outletId}:${day}`;
 
-export function prepProposal(outletId: string, outlet: string, day: string, lines: PrepLine[], basedOn: number): Proposal | null {
+export function prepProposal(outletId: string, outlet: string, day: string, lines: PrepLine[], basedOn: number, expect?: PrepExpect): Proposal | null {
   if (!lines.length) return null;
   const weekday = DAYS[new Date(`${day}T00:00:00Z`).getUTCDay()];
   const minutes = lines.reduce((a, l) => a + (l.minutes ?? 0), 0);
   return {
     key: PREP_KEY(outletId, day), agent: "kitchen-planner", job: "K1", outletId, level: "L1",
     title: `${outlet}: prep for ${weekday}`, label: "Prep list",
-    summary: `${lines.length} items, from a usual ${weekday} (${basedOn} of the last 4)${minutes ? `, about ${minutes} min of prep` : ""}`,
+    summary: `${lines.length} items, from a usual ${weekday} (${basedOn} of the last 4)${expect && expect.move !== 1 ? `, ${moveWords(expect.move, "less")}` : ""}${minutes ? `, about ${minutes} min of prep` : ""}`,
     attention: "info",
     facts: [
+      ...(expect ? [`The Forecaster expects ${Math.round(expect.orders)} orders today${expect.move !== 1 ? `, so amounts are ${moveWords(expect.move, "less")} than usual` : ", about the usual"}`] : []),
       ...lines.map((l) => `${l.name}: ${l.use} ${l.uom}${l.batches != null ? `, ${l.batches} batch${l.batches === 1 ? "" : "es"} of ${l.batchSize}` : ""}`),
       "Take off what's already in the chiller and still in date",
     ],
     factsShown: 10, decider: "the kitchen lead",
     actions: [{ key: "done", label: "Prepped", primary: true }],
     expiresAt: new Date(`${day}T23:59:59+08:00`).toISOString(),
-    payload: { day, lines },
+    payload: { day, lines, ...(expect ? { expect } : {}) },
   };
 }
 

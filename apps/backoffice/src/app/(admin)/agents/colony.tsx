@@ -289,6 +289,7 @@ export function TeamMap({ colony }: { colony: Colony }) {
           ))}
         </div>
       </Panel>
+      <Links colony={colony} />
       {toCome.length > 0 && (
         <Panel title={`Roles to come · ${toCome.length}`} sub="A role is built when its jobs prove out. Until then its automations run as they do today.">
           <ul className="flex flex-wrap gap-2">
@@ -297,6 +298,36 @@ export function TeamMap({ colony }: { colony: Colony }) {
         </Panel>
       )}
     </div>
+  );
+}
+
+/** Who uses whose work, and which links still wait on the forecast proving itself. */
+function Links({ colony }: { colony: Colony }) {
+  const nameOf = (key: string) => colony.roles.find((r) => r.key === key)?.name ?? key;
+  return (
+    <Panel title="Who uses whose work" sub={`Links from the Forecaster switch on by themselves, outlet by outlet, once it has ${colony.trustDays} scored days, beats last week's same day and its ranges hold.`}>
+      <ul className="divide-y divide-line">
+        {colony.links.map((l) => {
+          const on = l.outlets?.filter((o) => o.on).length ?? 0;
+          return (
+            <li key={`${l.from}/${l.to}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2.5 text-sm">
+              <span className="flex shrink-0 items-center gap-1.5"><AgentFace agentKey={l.from} size={24} /><ArrowRight aria-hidden className="h-3.5 w-3.5 text-text-3" /><AgentFace agentKey={l.to} size={24} /></span>
+              <span className="min-w-0 flex-1 basis-52">
+                <span className="block font-medium text-text">{nameOf(l.from)} to {nameOf(l.to)}</span>
+                <span className="block text-xs text-text-2">{l.what}</span>
+                {l.outlets && (
+                  <span className="mt-1 block text-xs text-text-3">
+                    {l.outlets.length === 0 && "No forecast scored yet"}
+                    {l.outlets.map((o) => <span key={o.name} className="block">{o.name}: {o.on ? "on" : `${Math.min(o.days, colony.trustDays)} of ${colony.trustDays} days`}, {o.missPct ?? "?"}% off (last week&apos;s day {o.lastWeekMissPct ?? "?"}%)</span>)}
+                  </span>
+                )}
+              </span>
+              {!l.outlets ? <Pill tone="ok">On</Pill> : on ? <Pill tone="ok">On at {on} of {l.outlets.length}</Pill> : <Pill tone="neutral">Proving itself</Pill>}
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
   );
 }
 

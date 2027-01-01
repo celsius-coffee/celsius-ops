@@ -7,6 +7,7 @@
 import type { PrismaClient } from "@prisma/client";
 import type { JobDef } from "../core/run";
 import { lastWeekStart, mytDay, mytHour, weekKey } from "../core/time";
+import { slowService } from "../links";
 import { badReviewsProposal, weekProposal } from "./checks";
 import { loadBadReviews, loadReviewWeek } from "./load";
 
@@ -19,7 +20,7 @@ export const RP1_JOB: JobDef<Ctx> = {
   due: (now) => mytHour(now) === 10,
   run: async ({ db }, now) => {
     const reviews = await loadBadReviews(db, now);
-    const p = badReviewsProposal(mytDay(now), reviews);
+    const p = badReviewsProposal(mytDay(now), reviews, reviews.length ? await slowService(db, now) : undefined);
     return { proposals: p ? [p] : [], items: reviews.length, note: p ? p.summary : "No bad review waiting for a reply" };
   },
 };

@@ -11,6 +11,14 @@ current month.
 
 ## Verified facts
 
+- 2027-01-02 — **Agents use each other's work (PR from `claude/agents-linked`, live on merge).** Ammar: "link each other".
+  `packages/agents/src/links.ts` holds every link; the colony's Team tab lists them. On at once: the Stock controller's
+  doubts about a count go on the Buyer's suggested lines (3 of 15 on 2 Jan), the Buyer's short deliveries on Payables'
+  open bills, the Floor planner's slow channels on Roster R1 and Reputation RP1. The Forecaster's links (Kitchen
+  planner, Analyst, Buyer, Roster) switch on per outlet by themselves once `trustOf` holds. On 2 Jan none did: 8 days
+  scored, and day-ahead it was worse than last week's same day at Putrajaya (18.4% against 16.4%) and Tamarind (35.9%
+  against 29.5%), level at Shah Alam (11.7% against 11.8%).
+
 ### Supplier bulk payment file, Maybank2u Biz (2 Jan 2027, PR #1371, owner: "Yes, go live")
 - Bills > Pay suppliers makes one file per company in the layout of the bank's `Payment_Template.xlsx` saved as CSV. `lib/inventory/m2u-biz-file.ts` holds the bank's layout and limits only; `supplier-payments.ts` decides what is payable and why the rest waits; swap the first for Maybank2E.
 - The template has no field for the supplier's email or mobile, and demands a registration number for every Maybank payee (`Supplier.registrationNumber`).

@@ -23,6 +23,11 @@ describe("planOrders", () => {
     expect(o).toMatchObject({ supplierId: "jg", outletId: "pj", total: 483.3 });
     expect(o.lines[0]).toMatchObject({ quantity: 54, packageId: "1l", unitPrice: 8.95, why: "6,000 ml in stock, counted 31 Dec. Reorder at 33,699, fill to 60,000." });
   });
+  it("follows a trusted forecast and passes on the Stock controller's doubt", () => {
+    const [o] = planOrders(input({ moves: new Map([["pj", 1.1]]), doubts: new Map([["oat_pj", "Stock controller: recount."]]) }));
+    expect(o.lines[0]).toMatchObject({ quantity: 60, why: "6,000 ml in stock, counted 31 Dec. Reorder at 37,068.9, fill to 66,000. The Forecaster expects 10% more orders than a usual week. Stock controller: recount." });
+    expect(planOrders(input({ stock: new Map([["oat_pj", 32000]]), moves: new Map([["pj", 0.9]]) }))).toEqual([]);
+  });
   it("uses the latest supplier bought from, at its listed price", () => {
     const o = planOrders(input({
       bought: [line({ createdAt: ago(40), supplierId: "old" }), line()],

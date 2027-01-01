@@ -37,6 +37,11 @@ against what happened and against the same day last week.
 | F5 | Data health: missing days, odd hours, test sales | daily, before F1 | Every issue found is flagged before it reaches a forecast | Not yet |
 | F6 | Unusual-day register (`forecast_unusual_day`) | on event | Every excluded day has a reason | Table only |
 
+Since 2 Jan 2027 the links in `packages/agents/src/links.ts` hold this rule in
+code: the Kitchen planner, Analyst, Buyer and Roster use the numbers only at an
+outlet with 14 scored days, a smaller miss than last week's same day and 70% of
+days inside the range, and a plan moves 30% at most. Otherwise each keeps its own method.
+
 All start at L1 (shadow): nothing reads the numbers until they beat the
 method each user has today.
 
