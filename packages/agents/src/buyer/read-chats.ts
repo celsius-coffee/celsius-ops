@@ -108,10 +108,12 @@ export function messageIssues(text: string, t: { orderNumbers: string[] }): stri
   if (slang) out.push(`"${slang[0]}" is not how we write to suppliers`);
   if (/https?:|www\.|wa\.me|\b0\d{1,2}[- ]?\d{3,4}[- ]?\d{3,4}\b|\+?60\d{8,}/i.test(text)) out.push("the message has a link or a phone number");
   if (/\bRM\s?\d|\b\d+\.\d{2}\b/i.test(text)) out.push("the message names an amount of money");
-  if (/\b(?:we|have|has|will|telah|sudah|akan|dah)\b[^.?!\n]{0,40}\b(?:paid|pay|transfer(?:red)?|bayar|dibayar|bank in)\b/i.test(text)) out.push("the message makes a promise or claim about payment");
+  if (/\b(?:we|i|have|has|will|saya|telah|sudah|akan|dah)\b[^.?!\n]{0,40}\b(?:paid|pay|transfer(?:red)?|bayar|dibayar|bank in)\b/i.test(text)) out.push("the message makes a promise or claim about payment");
+  // it goes out in Tito's name: no claim about who or what is writing, or about a call or visit
+  if (/\b(?:bot|robot|AI|real person|human|manusia)\b/i.test(text) || /\b(?:i|we|saya|kami)\b[^.?!\n]{0,15}\b(?:called|spoke|visited|met|telefon|jumpa)\b/i.test(text)) out.push("the message says something only Tito can say");
   // an order, or a change to one, goes out as an approved PO, never in a reply
   if (QTY.test(text)) out.push("the message sets a quantity: orders go out as an approved PO");
-  if (/\b(?:we (?:agree|accept|confirm)|please (?:cancel|proceed|go ahead)|sila (?:teruskan|batalkan)|kami (?:setuju|terima))\b/i.test(text)) out.push("the message agrees to something a person must decide");
+  if (/\b(?:(?:we|i) (?:agree|accept|confirm)|please (?:cancel|proceed|go ahead)|sila (?:teruskan|batalkan)|(?:kami|saya) (?:setuju|terima))\b/i.test(text)) out.push("the message agrees to something a person must decide");
   for (const m of text.match(/\b[A-Z]{2}-[A-Z0-9]{2,6}-\d{3,6}\b/g) ?? []) if (!t.orderNumbers.includes(m)) out.push(`${m} is not one of this supplier's open orders`);
   return out;
 }
@@ -157,6 +159,9 @@ export function chatsProposal(readings: SupplierReading[], now: Date): Proposal 
       .map((o) => `${r.supplier} on ${o.orderNumber}: "${o.said}"`)),
     ...readings.flatMap((r) => r.outside.filter((o) => recent(o.at))
       .map((o) => `Ordered from ${r.supplier} in the group, no purchase order in Office: ${o.outlet}, ${o.items}`)),
+    // no draft: they want a call, or asked who is writing
+    ...readings.filter((r) => r.waitingOn === "us" && r.question && !r.reply && recent(r.readTo))
+      .map((r) => `${r.supplier} needs an answer from a person: ${r.question!.text}`),
   ];
   if (!facts.length) return null;
   return {

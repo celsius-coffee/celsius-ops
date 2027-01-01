@@ -14,6 +14,8 @@ current month.
 - 2027-01-02 — **Buyer reads the supplier groups (B8) and the Samsung sender is written; SENDING IS OFF (PR from
   `claude/samsung-sender`).** Owner, 2 Jan: "connect it end to end. but dont activate the sending part yet" and "make sure the
   buyers agent reads all the chats and understand the convo and flow. also the tone of ordering aswell. make it professional".
+  Then 12:28 AM: "respond as if you are tito" and "dont be too formal": every supplier message is written in Tito's name, relaxed but
+  professional, signed "Tito, Celsius Coffee". Anything that asks for a call or who is writing is left to a person, with no draft.
   Reading: `packages/agents/src/buyer/read-chats.ts` (rules, checks) and Office `lib/agents/supplier-reader.ts` (model; off with
   `BUYER_READER_ENABLED=false`); one `AppConfig` row per supplier, `buyer:reading:<supplier id>`. Sending: `tools/supplier-whatsapp/`
   (README there). Two switches in `app_settings.supplier_groups`, both off: `sending` (replies, follow-ups) and `sendOrders`

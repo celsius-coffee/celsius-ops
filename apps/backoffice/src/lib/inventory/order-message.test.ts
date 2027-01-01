@@ -23,7 +23,7 @@ describe("buildOrderMessage", () => {
   });
   it("adds the note before the thank you, exactly as typed", () => {
     const msg = buildOrderMessage({ ...order, notes: "Call $& first" }, now);
-    expect(msg).toContain("\nNotes: Call $& first\n\nKindly confirm");
+    expect(msg).toContain("\nNotes: Call $& first\n\nCan you confirm");
   });
 });
 

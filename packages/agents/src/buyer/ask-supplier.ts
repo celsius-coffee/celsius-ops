@@ -32,10 +32,10 @@ export function askText(orders: Pick<OpenOrder, "orderNumber" | "outlet" | "deli
   return [
     `Hi${contact ? ` ${contact}` : ""},`,
     one
-      ? `May we check on this order? We have not recorded the delivery yet:\n${line(orders[0])}`
-      : `May we check on these orders? We have not recorded the deliveries yet:\n${orders.map((o) => `- ${line(o)}`).join("\n")}`,
-    `If ${one ? "it has" : "they have"} been delivered, kindly share the delivery order. If not, please let us know the new delivery date.`,
-    "Thank you.\nCelsius Coffee Procurement",
+      ? `Just checking on this order, I don't have the delivery recorded yet:\n${line(orders[0])}`
+      : `Just checking on these orders, I don't have the deliveries recorded yet:\n${orders.map((o) => `- ${line(o)}`).join("\n")}`,
+    `If ${one ? "it's" : "they're"} already delivered, can you share the delivery order? If not, let me know the new delivery date.`,
+    "Thanks,\nTito, Celsius Coffee",
   ].join("\n\n");
 }
 

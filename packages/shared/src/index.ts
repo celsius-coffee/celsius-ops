@@ -364,13 +364,13 @@ export function formatWhatsAppOrder(params: {
     return `${i + 1}. ${item.name}: ${item.quantity} × ${unit}`;
   });
   return [
-    "Hi, please find our purchase order below.",
+    "Hi, here's our order.",
     [`*Purchase order ${orderNumber}*`, `Outlet: ${outletName}`, address && `Address: ${address}`, `Order date: ${date}`, deliveryDate && `Delivery date: ${deliveryDate}`]
       .filter(Boolean).join("\n"),
     lines.join("\n"),
     notes && `Notes: ${notes}`,
-    "Kindly confirm the items and the delivery date. Thank you.",
-    "Celsius Coffee Procurement",
+    "Can you confirm the items and delivery date? Thanks.",
+    "Tito, Celsius Coffee",
   ].filter(Boolean).join("\n\n");
 }
 

@@ -11,7 +11,7 @@ const thread: SupplierThread = {
   supplierId: "s1", supplier: "Kedai", group: "Celsius Coffee x Kedai’s", chat, profile: null,
   orders: [{ orderNumber: "CC-CC002-0490", outlet: "Celsius Coffee Shah Alam", status: "APPROVED", approved: true, sentToSupplier: true, deliveryDate: "2026-12-31", items: [] }],
 };
-const reply = "Waalaikumussalam Ju,\n\nThank you for checking. Our team is confirming tomorrow's order and will update you here shortly.\n\nThank you.\nCelsius Coffee Procurement";
+const reply = "Waalaikumussalam Ju,\n\nThank you for checking. Our team is confirming tomorrow's order and will update you here shortly.\n\nThank you.\nTito\nCelsius Coffee Procurement";
 const answer = (a: Partial<ReaderAnswer> = {}): ReaderAnswer => ({
   summary: "They ask about tomorrow.", waitingOn: "us", contact: "Ju", question: { message: 3, text: "Any order for tomorrow?" },
   orders: [{ orderNumber: "CC-CC002-0490", state: "confirmed", message: 2, newDate: "2027-01-02" }], outside: [{ outlet: "Shah Alam", items: "Choc bar, brownies", message: 1 }], reply, ...a,
@@ -36,18 +36,18 @@ describe("a reply to a supplier", () => {
   const nos = { orderNumbers: ["CC-CC002-0490"] };
   it("passes when it is professional and promises nothing", () => {
     expect(messageIssues(reply, nos)).toEqual([]);
-    expect(messageIssues("Hi Aina,\n\nThank you for the reminder. We are checking these invoices with our finance team and will update you here.\n\nThank you.\nCelsius Coffee Procurement", nos)).toEqual([]);
+    expect(messageIssues("Hi Aina,\n\nThank you for the reminder. I am checking these invoices with our finance team and will update you here.\n\nThank you.\nTito\nCelsius Coffee Procurement", nos)).toEqual([]);
     expect(messageIssues("Hi Ben,\n\nOrder CC-CC002-0490 is being prepared.", nos)).toEqual([]);
   });
   // the samples the owner judged the tone by (2 Jan 2027)
   it.each([
-    "Waalaikumussalam Ju,\n\nThank you for checking. We are confirming the order for tomorrow's delivery and will update you here shortly.\n\nThank you.\nCelsius Coffee Procurement",
-    "Hi Aina,\n\nThank you for the reminder on invoices INV-0001 and INV-0002. We are checking them with our finance team and will update you here.\n\nThank you.\nCelsius Coffee Procurement",
-    "Hi Mei,\n\nThank you for letting us know that butterhead is out of stock. We are checking the substitute with our team and will confirm here shortly.\n\nThank you.\nCelsius Coffee Procurement",
-    "Selamat pagi,\n\nTerima kasih kerana bertanya. Kami sedang menyemak keperluan untuk hari ini dan akan maklumkan di sini sebentar lagi.\n\nTerima kasih.\nCelsius Coffee Procurement",
+    "Waalaikumussalam Ju,\n\nThanks for checking. I'm confirming tomorrow's order now and will update you here soon.\n\nThanks,\nTito, Celsius Coffee",
+    "Hi Aina,\n\nThanks for the reminder on INV-0001 and INV-0002. I'm checking them with our finance team and will get back to you here.\n\nThanks,\nTito, Celsius Coffee",
+    "Hi Mei,\n\nThanks for letting me know about the butterhead. I'll check the replacement with our outlets and confirm here soon.\n\nThanks,\nTito, Celsius Coffee",
+    "Hi, selamat pagi.\n\nTerima kasih sebab tanya. Saya tengah semak order untuk hari ini, nanti saya update di sini.\n\nTerima kasih,\nTito, Celsius Coffee",
   ])("sample passes %#", (t) => expect(messageIssues(t, nos)).toEqual([]));
   it.each(["Ok bang, noted", "Thank you boss", "Tq, will check", "Thank you 🙏", "Please send 3 cartons", "Please send 20kg", "We will pay tomorrow", "Kami sudah bayar", "It is RM 120", "See https://x.co", "Call 012-345 6789",
-    "We agree to the substitute", "Please proceed", "About CC-CC001-9999", ""])("holds %j", (t) => expect(messageIssues(t, nos).length).toBeGreaterThan(0));
+    "We agree to the substitute", "I confirm the substitute", "I will pay tomorrow", "I called you earlier", "I am a real person", "Please proceed", "About CC-CC001-9999", ""])("holds %j", (t) => expect(messageIssues(t, nos).length).toBeGreaterThan(0));
   it("is a card only when the supplier waits on us, and held when it oversteps", () => {
     const p = replyProposal(read(), nos.orderNumbers, chat, now)!;
     expect(verifyReply(p)).toEqual([]);
@@ -78,6 +78,7 @@ describe("what the reading changes elsewhere", () => {
   it("lists orders typed in the group that Office does not have", () => {
     expect(chatsProposal([read()], now)?.facts[0]).toContain("no purchase order in Office: Shah Alam");
     expect(chatsProposal([read({ outside: [] })], now)).toBeNull();
+    expect(chatsProposal([read({ outside: [], reply: "" })], now)?.facts[0]).toContain("needs an answer from a person");
   });
   it("knows what the groups call our outlets", () => {
     for (const [t, o] of [["Conezion 3 ctn", "Putrajaya"], ["cyber: 2", "Tamarind"], ["SA\n1,1,20", "Shah Alam"]]) expect(namesOutlet(t, `Celsius Coffee ${o}`)).toBe(true);
