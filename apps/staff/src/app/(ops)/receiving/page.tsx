@@ -25,7 +25,7 @@ interface ReceivingRecord {
   id: string;
   orderNumber: string;
   supplier: string | null;
-  /** reading = the photo is being read; unread = it couldn't be, the Office does it. */
+  /** reading = the photo is being read; unread = it couldn't be, so staff take it again or the Office does it. */
   paper: "reading" | "unread" | null;
   linesForOffice: number;
   /** The system found its order and nobody has counted it yet. */
@@ -84,6 +84,8 @@ export default function ReceivePage() {
   // A saved delivery: its photo is being read, or it's waiting for a count.
   const [openId, setOpenId] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // The photo of this delivery couldn't be read, so the next one replaces it.
+  const [retakeId, setRetakeId] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
 
   /* ---- Fetch data ------------------------------------------------ */
@@ -122,6 +124,15 @@ export default function ReceivePage() {
   const startAgain = () => {
     setSubmitError(null);
     setInvoicePhotos([]);
+    setRetakeId(null);
+  };
+
+  const retake = (id: string) => {
+    setOpenId(null);
+    setSubmitError(null);
+    setInvoicePhotos([]);
+    setRetakeId(id);
+    setCameraOpen(true);
   };
 
   const closeDelivery = () => {
@@ -156,8 +167,8 @@ export default function ReceivePage() {
     setSubmitError(null);
 
     try {
-      const res = await fetch("/api/receivings", {
-        method: "POST",
+      const res = await fetch(retakeId ? `/api/receivings/${retakeId}` : "/api/receivings", {
+        method: retakeId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ outletId: user.outletId, invoicePhotos }),
       });
@@ -199,7 +210,7 @@ export default function ReceivePage() {
     return (
       <>
         <TopBar title="Receive a delivery" />
-        <DeliveryStatus id={openId} onClose={closeDelivery} />
+        <DeliveryStatus id={openId} onClose={closeDelivery} onRetake={() => retake(openId)} />
       </>
     );
   }
@@ -214,7 +225,7 @@ export default function ReceivePage() {
             {/* The first step, every time: the paper that came with it */}
             <div>
               <button
-                onClick={() => { setSubmitError(null); setCameraOpen(true); }}
+                onClick={() => { startAgain(); setCameraOpen(true); }}
                 className="flex w-full flex-col items-center gap-2 rounded-card bg-ink px-4 py-8 text-on-ink active:bg-ink-hover"
               >
                 <Camera className="h-8 w-8" />
@@ -252,16 +263,16 @@ export default function ReceivePage() {
                           {formatRelativeDate(r.receivedAt)}
                         </p>
                       </div>
-                      {r.toCount ? (
+                      {r.paper === "unread" ? (
+                        <Button size="sm" variant="outline" className="h-11 shrink-0 px-4" onClick={() => retake(r.id)}>Take it again</Button>
+                      ) : r.toCount ? (
                         <Button size="sm" className="h-11 shrink-0 px-4" onClick={() => setOpenId(r.id)}>Count it</Button>
                       ) : (
                       <div className="flex items-center gap-2">
                         <span className="text-right text-xs text-text-3">
                           {r.paper === "reading"
                             ? "Reading the photo"
-                            : r.paper === "unread"
-                              ? "With the office"
-                              : `${r.items.length} ${r.items.length === 1 ? "item" : "items"}`}
+                            : `${r.items.length} ${r.items.length === 1 ? "item" : "items"}`}
                           {r.linesForOffice > 0 && <span className="block">Office checks {r.linesForOffice} more</span>}
                         </span>
                         {r.paper ? (

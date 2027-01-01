@@ -1,6 +1,6 @@
 -- Two empty additions for the staff app changes of 1 Jan 2027.
 --
--- NOT YET APPLIED. Apply BEFORE the code is deployed: the code reads both
+-- APPLIED to production 1 Jan 2027, 11:20 PM MYT (owner's go), before the code: it reads both
 -- columns wherever it loads a delivery or the HR settings.
 --
 -- 1. "Receiving"."paperRead": what the system read off a delivery's photos.

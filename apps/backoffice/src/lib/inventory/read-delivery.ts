@@ -208,7 +208,7 @@ export async function readDelivery(id: string): Promise<PaperRead | null> {
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
     const response = await client.messages.create({
       model: "claude-sonnet-4-6",
-      max_tokens: 4000,
+      max_tokens: 10_000,
       messages: [{
         role: "user",
         content: [
@@ -241,7 +241,7 @@ Return only a JSON object:
     "sure": true only if both the item and the package are certain
   }]
 }
-List every goods line once, even if the paper shows it on both a delivery order and an invoice. Leave out delivery charges, deposits, discounts and tax. Use the quantity delivered if it differs from the quantity ordered, and a handwritten correction over the printed number. Prefer items sold by this supplier. If two of our items or packages could fit, set "sure" to false.` },
+List every goods line once, even if the paper shows it on both a delivery order and an invoice. Leave out delivery charges, deposits, discounts and tax. Use the quantity delivered if it differs from the quantity ordered, and a handwritten correction over the printed number. Prefer items sold by this supplier. If two of our items could fit, or two packages that hold different amounts, set "sure" to false; packages that hold the same amount are interchangeable, so choose either. If no delivery order, invoice or receipt can be read in the photos, return null for every field and an empty "lines": never guess goods from boxes or labels.` },
         ],
       }],
     });

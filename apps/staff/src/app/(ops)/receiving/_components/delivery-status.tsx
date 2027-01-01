@@ -4,7 +4,7 @@
 // one, staff count what arrived; if not, they're done.
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Clock, Loader2 } from "lucide-react";
+import { Camera, Check, Clock, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 type CountItem = { id: string; product: string; sku: string; uom: string };
 type State =
   | { state: "reading" }
+  | { state: "unread" }
   | { state: "office"; supplier: string | null }
   | { state: "count"; supplier: string | null; orderNumber: string; items: CountItem[] }
   | { state: "done"; supplier: string | null; items: number; openLines: number };
@@ -23,7 +24,7 @@ const WAIT_MS = 45_000;
 const isPerishable = (name: string) => /milk|cream|yogurt/i.test(name);
 const items = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
 
-export function DeliveryStatus({ id, onClose }: { id: string; onClose: () => void }) {
+export function DeliveryStatus({ id, onClose, onRetake }: { id: string; onClose: () => void; onRetake: () => void }) {
   const [state, setState] = useState<State>({ state: "reading" });
   const [slow, setSlow] = useState(false);
   const [counted, setCounted] = useState(false);
@@ -48,6 +49,17 @@ export function DeliveryStatus({ id, onClose }: { id: string; onClose: () => voi
     return slow
       ? <Message title="Photo saved" text="Reading is taking longer than usual. You can leave; if it needs a count, it shows under Recently received." onClose={onClose} />
       : <Message busy title="Photo saved" text="Reading the paper and looking for the order. You can leave, the system finishes it." onClose={onClose} />;
+  }
+  if (state.state === "unread") {
+    return (
+      <div className="flex flex-col items-center gap-3 px-4 py-16" role="status">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-sunken"><Camera className="h-7 w-7 text-text-2" /></div>
+        <p className="text-base font-semibold text-text">Couldn&apos;t read the photo</p>
+        <p className="max-w-xs text-center text-sm text-text-2">Take it again with the whole DO or invoice flat and in the frame.</p>
+        <Button className="mt-3 h-12 w-full max-w-xs text-base" onClick={onRetake}>Take it again</Button>
+        <Button variant="outline" className="h-12 w-full max-w-xs text-base" onClick={onClose}>Leave it with the office</Button>
+      </div>
+    );
   }
   if (state.state === "office") return <Message done title="Delivery saved" text="The office checks this one. Nothing more for you to do." onClose={onClose} />;
   if (state.state === "done") {

@@ -11,8 +11,8 @@ current month.
 
 ## Verified facts
 
-- 2027-01-01 — **Staff app: Sunday count, photo-first receiving, stock count in the allowance (PR from
-  `claude/staff-sunday-count-receiving`, NOT merged, migration NOT applied).** Owner: "stock count now only every sunday",
+- 2027-01-01 — **Staff app: Sunday count, photo-first receiving, stock count in the allowance (PR #1369,
+  owner chose "Go live and send the memo" on 1 Jan, 11:18 PM MYT; migration 122 applied).** Owner: "stock count now only every sunday",
   "no need the daily weekly monthly tabs", "capture do / inv", "can also receive without order for now. they just capture the
   do / inv", "auto link with sku", and "RM40, taken from checklists". Count rules are in `packages/db/src/stock-count.ts` (day
   turns at 5 AM, finish by Monday 12 PM). The allowance's RM40 covers the Sunday counts and receiving (owner:
@@ -26,8 +26,8 @@ current month.
   same supplier and outlet by our order number, then by shared items, and asks in Office > Deliveries when two fit. With none it
   records a COMPLETED order, `clientRequestId` `delivery:<receiving id>`, no approver, never sent, skipped by the invoice agent.
   Goods on the paper go into stock at once; the blind count after a match corrects the difference (`apps/staff` `count-delivery.ts`).
-  Go-live order: `migration.sql`, merge, then `after-deploy.sql` (payroll setting). Not proven: the real
-  model on a real paper. Transfers could never be marked received by the outlet they went to (the screen compared outlet codes
+  Go-live order: `migration.sql`, merge, then `after-deploy.sql` (payroll setting). A photo that can't
+  be read asks staff to take it again (`PUT /api/receivings/[id]`, same delivery). Not proven: the live model call on a real paper. Transfers could never be marked received by the outlet they went to (the screen compared outlet codes
   the API doesn't send); fixed here.
   Sales take off only about 70% of what recipes say (RM3,713 of RM5,274, 30-31 Dec): app orders, hot/iced and oat milk lines,
   packaging and in-house prep are missing. Draft PR #1299 fixes that; it needs its own go.

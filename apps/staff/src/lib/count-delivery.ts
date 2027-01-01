@@ -52,7 +52,8 @@ export function deliveryState(d: Delivery, user: { id: string; isAdmin: boolean 
   const read = d.paperRead as unknown as PaperRead | null;
   const supplier = d.supplier?.name ?? read?.supplierName ?? null;
   if (!read) return { state: "reading" as const };
-  if (read.status === "failed" || read.question?.hold === "delivery" || read.orderQuestion || !d.supplierId) return { state: "office" as const, supplier };
+  if (read.status === "failed") return { state: "unread" as const };
+  if (read.question?.hold === "delivery" || read.orderQuestion || !d.supplierId) return { state: "office" as const, supplier };
   if (canCount(d, user)) {
     return {
       state: "count" as const, supplier, orderNumber: d.order!.orderNumber,
