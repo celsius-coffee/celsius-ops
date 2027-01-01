@@ -1,7 +1,7 @@
 -- Bulk payment files for supplier bills (Maybank2u Biz).
 --
--- NOT APPLIED YET: waits for the owner's go. Apply BEFORE the code in the same
--- pull request is deployed: it reads the new "Supplier" and "Invoice" columns
+-- APPLIED to production 2 Jan 2027 (owner's go), before the code in the same
+-- pull request was deployed. It had to come first: the code reads the new "Supplier" and "Invoice" columns
 -- wherever it loads a supplier or a bill.
 -- Additive: three empty columns and one new table. The code running today is unaffected.
 -- Undo: undo.sql beside this file, after the code is reverted.
