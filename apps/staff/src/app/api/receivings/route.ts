@@ -1,13 +1,15 @@
 import { NextResponse, NextRequest, after } from "next/server";
 import {
-  isWaitingForInvoice, moveStock, nextPlaceholderNumber, PAPER_NOTE, paperUse, parseDeliveryPaper, poLineFor,
+  isWaitingForInvoice, moveStock, nextPlaceholderNumber, openPaperLines, PAPER_NOTE, paperUse, parseDeliveryPaper, poLineFor,
   reconcilePoReceipts, resolveReceiptPackages, usualDeposit, withNumberRetry,
+  type PaperRead,
 } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { checkModuleAccess } from "@/lib/check-module-access";
 import { logActivity } from "@/lib/activity-log";
 import { aiPrefillInvoice } from "@/lib/ai-prefill";
+import { readDeliveryPaper } from "@/lib/read-delivery-paper";
 
 // Room for the invoice read that runs after the count is saved (45 s limit).
 export const maxDuration = 60;
@@ -60,7 +62,7 @@ export async function GET(req: NextRequest) {
         orderId: true,
         status: true,
         notes: true,
-        invoicePhotos: true,
+        paperRead: true,
         receivedAt: true,
         order: { select: { orderNumber: true } },
         invoice: { select: { billRef: true } },
@@ -86,28 +88,41 @@ export async function GET(req: NextRequest) {
     prisma.receiving.count({ where }),
   ]);
 
-  const mapped = receivings.map((r) => ({
-    id: r.id,
-    orderId: r.orderId,
-    orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? "Ad-hoc",
-    outlet: r.outlet.name,
-    supplier: r.supplier?.name ?? "Unknown",
-    receivedBy: r.receivedBy.name,
-    receivedAt: r.receivedAt.toISOString(),
-    status: r.status,
-    notes: r.notes,
-    photoCount: r.invoicePhotos.length,
-    items: r.items.map((i) => ({
-      id: i.id,
-      product: i.product.name,
-      sku: i.product.sku,
-      package: i.productPackage?.packageLabel ?? "",
-      orderedQty: i.orderedQty ? Number(i.orderedQty) : null,
-      receivedQty: Number(i.receivedQty),
-      expiryDate: i.expiryDate?.toISOString().split("T")[0] ?? null,
-      discrepancyReason: i.discrepancyReason,
-    })),
-  }));
+  // Photos are kept inline, so count them in the database instead of loading them.
+  const photoCounts = receivings.length
+    ? await prisma.$queryRaw<{ id: string; n: number }[]>`
+        SELECT id, cardinality("invoicePhotos")::int AS n FROM "Receiving" WHERE id = ANY(${receivings.map((r) => r.id)})`
+    : [];
+  const photosOf = new Map(photoCounts.map((p) => [p.id, p.n]));
+  const mapped = receivings.map((r) => {
+    const read = r.paperRead as unknown as PaperRead | null;
+    const photoCount = photosOf.get(r.id) ?? 0;
+    return {
+      id: r.id,
+      orderId: r.orderId,
+      orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? "No order",
+      outlet: r.outlet.name,
+      supplier: r.supplier?.name ?? read?.supplierName ?? null,
+      // Where the photo of a delivery without an order has got to.
+      paper: r.orderId || r.items.length || (!read && photoCount === 0) ? null : !read ? "reading" : read.status === "failed" ? "unread" : null,
+      linesForOffice: openPaperLines(read),
+      receivedBy: r.receivedBy.name,
+      receivedAt: r.receivedAt.toISOString(),
+      status: r.status,
+      notes: r.notes,
+      photoCount,
+      items: r.items.map((i) => ({
+        id: i.id,
+        product: i.product.name,
+        sku: i.product.sku,
+        package: i.productPackage?.packageLabel ?? "",
+        orderedQty: i.orderedQty ? Number(i.orderedQty) : null,
+        receivedQty: Number(i.receivedQty),
+        expiryDate: i.expiryDate?.toISOString().split("T")[0] ?? null,
+        discrepancyReason: i.discrepancyReason,
+      })),
+    };
+  });
 
   return NextResponse.json({ data: mapped, total, limit, offset });
 }
@@ -125,11 +140,15 @@ export async function POST(req: NextRequest) {
   const { orderId, notes, status, invoicePhotos } = body;
   const items: ReceivedItem[] = Array.isArray(body.items) ? body.items : [];
   const paper = parseDeliveryPaper(body.paper);
-  if (items.length === 0) return NextResponse.json({ error: "Count at least one item." }, { status: 400 });
   if (items.some((i) => !i?.productId || !Number.isFinite(Number(i.receivedQty)) || Number(i.receivedQty) < 0)) {
     return NextResponse.json({ error: "Every item needs a count of 0 or more." }, { status: 400 });
   }
-  const photos: string[] = Array.isArray(invoicePhotos) ? invoicePhotos : [];
+  const photos: string[] = Array.isArray(invoicePhotos) ? invoicePhotos.filter((p) => typeof p === "string" && p) : [];
+  // Without an order the photo is enough: the system reads it and links the
+  // lines to items (owner, 1 Jan 2027). With an order the count is needed.
+  if (items.length === 0 && (orderId || photos.length === 0)) {
+    return NextResponse.json({ error: orderId ? "Count at least one item." : "Take a photo of the DO or invoice." }, { status: 400 });
+  }
   const isAdmin = session.role === "OWNER" || session.role === "ADMIN";
 
   // The delivery, its stock, the PO and the bill are saved together or not at
@@ -178,6 +197,16 @@ export async function POST(req: NextRequest) {
           // again seconds later is caught here rather than by the status.
           const key = (list: { productId: string; receivedQty: unknown }[]) => list.map((i) => `${i.productId}:${Number(i.receivedQty)}`).sort().join("|");
           const again = order.receivings.some((r) => r.receivedById === session.id && Date.now() - r.createdAt.getTime() < REPEAT_MS && key(r.items) === key(items));
+          if (again) throw refuse(409, "This delivery is already saved.");
+        }
+
+        if (!order && items.length === 0) {
+          // The same photo sent again after a dropped connection.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('receive:' || ${session.id}::text, 0))`;
+          const again = await tx.receiving.findFirst({
+            where: { receivedById: session.id, outletId, orderId: null, createdAt: { gte: new Date(Date.now() - REPEAT_MS) }, invoicePhotos: { equals: photos } },
+            select: { id: true },
+          });
           if (again) throw refuse(409, "This delivery is already saved.");
         }
 
@@ -299,12 +328,15 @@ export async function POST(req: NextRequest) {
   // to confirm. `after` keeps the function alive until the read finishes.
   if (readInvoiceId && photos.length > 0) after(() => aiPrefillInvoice(readInvoiceId, photos));
 
+  const readPaper = !orderId && items.length === 0;
+  if (readPaper) after(() => readDeliveryPaper(receiving.id));
+
   await logActivity({
     userId: session.id,
     action: "receive",
     module: "receivings",
     targetId: receiving.id,
-    details: `Received ${items.length} items${orderId ? ` for order` : " (ad-hoc)"}`,
+    details: readPaper ? "Delivery photo, no order" : `Received ${items.length} items${orderId ? ` for order` : " (no order)"}`,
   });
 
   return NextResponse.json(receiving, { status: 201 });

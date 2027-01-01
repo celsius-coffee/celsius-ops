@@ -2,11 +2,15 @@
 // so Office and the staff app score it with ONE set of rules (owner, 4 Dec 2026).
 // This file only binds Office's database clients and time helpers.
 import { bindAllowanceEngine } from "@celsius/shared/src/hr/allowances";
+import { isSundayCountDone, sundayCountDeadline, sundaysBetween } from "@celsius/db";
 import { hrSupabaseAdmin } from "./supabase";
 import { prisma } from "@/lib/prisma";
 import { computeLateMinutes, mytDateString } from "./hours";
 import { getMYTToday } from "./constants";
 
-bindAllowanceEngine({ supabase: hrSupabaseAdmin, prisma, computeLateMinutes, mytDateString, getMYTToday });
+bindAllowanceEngine({
+  supabase: hrSupabaseAdmin, prisma, computeLateMinutes, mytDateString, getMYTToday,
+  sundayCounts: { sundaysBetween, deadline: sundayCountDeadline, isDone: isSundayCountDone },
+});
 
 export * from "@celsius/shared/src/hr/allowances";

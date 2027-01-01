@@ -11,9 +11,10 @@ import {
 } from "lucide-react";
 import { useFetch } from "@/lib/use-fetch";
 import { hasAccess } from "@/lib/access";
+import type { StockJobs } from "@/lib/stock-jobs";
 import { PageHeader } from "@/components/page-header";
 
-type UserProfile = { role: string; moduleAccess?: Record<string, unknown> };
+type UserProfile = { role: string; outletId?: string | null; moduleAccess?: Record<string, unknown> };
 
 // The Stock tab: every stock job at the outlet, one row each.
 const modules = [
@@ -21,14 +22,14 @@ const modules = [
     href: "/stock-count",
     icon: ClipboardList,
     label: "Stock count",
-    description: "Count what is on the shelf",
+    description: "Every Sunday, after closing",
     moduleKey: "inventory:stock-count",
   },
   {
     href: "/receiving",
     icon: Package,
     label: "Receive a delivery",
-    description: "Check a delivery against its order",
+    description: "Photo the DO or invoice",
     moduleKey: "inventory:receivings",
   },
   {
@@ -42,20 +43,26 @@ const modules = [
     href: "/transfers",
     icon: ArrowLeftRight,
     label: "Transfers",
-    description: "Send stock to another outlet, or take it in",
+    description: "Send or receive stock",
     moduleKey: "inventory:transfers",
   },
   {
     href: "/claims",
     icon: Receipt,
     label: "Pay and claim",
-    description: "Bought something for the outlet? Claim it back",
+    description: "Claim back what you paid for",
     moduleKey: "inventory:pay-and-claim",
   },
 ];
 
 export default function InventoryPage() {
   const { data: me, isLoading } = useFetch<UserProfile>("/api/auth/me");
+  const { data: jobs } = useFetch<StockJobs>(me?.outletId ? `/api/dashboard?outletId=${me.outletId}` : null);
+  // What is waiting, in words, on the row it belongs to.
+  const waiting: Record<string, string | undefined> = {
+    "/stock-count": jobs?.countDue && !jobs.countDone ? (jobs.countOpen ? "Started" : "Due now") : undefined,
+    "/transfers": jobs?.transfersIn?.length ? `${jobs.transfersIn.length} to receive` : undefined,
+  };
 
   // Wait for the access check before rendering anything — flashing the
   // full list and then collapsing it would defeat the point.
@@ -88,6 +95,9 @@ export default function InventoryPage() {
                   <p className="font-medium text-text">{mod.label}</p>
                   <p className="truncate text-[13px] text-text-3">{mod.description}</p>
                 </div>
+                {waiting[mod.href] && (
+                  <span className="shrink-0 rounded-full bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn-text">{waiting[mod.href]}</span>
+                )}
                 <ChevronRight className="h-5 w-5 shrink-0 text-text-3" />
               </Link>
             );

@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { TodayShiftCard } from "@/components/today-shift-card";
+import { hasAccess } from "@/lib/access";
+import type { StockJobs } from "@/lib/stock-jobs";
 import {
   ClipboardCheck,
   ClipboardList,
@@ -18,6 +20,7 @@ import {
   UserCircle2,
   X,
   CalendarOff,
+  ArrowLeftRight,
 } from "lucide-react";
 
 type UserProfile = {
@@ -26,6 +29,8 @@ type UserProfile = {
   role: string;
   outletId: string | null;
   outletName?: string | null;
+  /** Where they are working today, which can differ from their own outlet. */
+  workingOutletId: string | null;
   moduleAccess?: Record<string, unknown>;
 };
 
@@ -40,9 +45,7 @@ type ChecklistSummary = {
   progress: number;
 };
 
-type DashboardData = {
-  stockCheckDone: boolean;
-  lastCheckTime: string | null;
+type DashboardData = StockJobs & {
   deliveriesExpected: number;
   deliverySuppliers: string[];
 };
@@ -114,7 +117,6 @@ export function HomeClient({
   const [dashboard, setDashboard] = useState(initialDashboard);
   const [showDone, setShowDone] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [stockSchedule, setStockSchedule] = useState<{ weeklyDays: number[]; endOfMonthDays: number[] }>({ weeklyDays: [0, 2, 4], endOfMonthDays: [28, 29, 30, 31] });
 
   // Profile-completeness reminder. Hidden once profile is marked complete
   // OR the user dismisses the banner today. Dismissal is stored in
@@ -129,7 +131,6 @@ export function HomeClient({
   const [whosAway, setWhosAway] = useState<{ today: AwayItem[]; tomorrow: AwayItem[] } | null>(null);
 
   useEffect(() => {
-    fetch("/api/settings/stock-count").then((r) => r.ok ? r.json() : null).then((s) => { if (s) setStockSchedule(s); }).catch(() => {});
 
     // Profile reminder: show only if not complete and not dismissed today.
     fetch("/api/hr/profile?summary=1")
@@ -171,7 +172,7 @@ export function HomeClient({
     setRefreshing(true);
     const today = new Date();
     const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    const outletParam = user.outletId ? `&outletId=${user.outletId}` : "&mine=true";
+    const outletParam = user.workingOutletId ? `&outletId=${user.workingOutletId}` : "&mine=true";
 
     const [clsRes, dashRes] = await Promise.all([
       fetch(`/api/checklists?date=${dateStr}${outletParam}`).catch(() => null),
@@ -213,10 +214,13 @@ export function HomeClient({
   }, [pullDistance, refreshing, handleRefresh]);
 
   const now = new Date();
-  const hour = now.getHours();
+  // Malaysia time on the server and the phone alike, or the greeting differs between them.
+  const myt = new Date(now.getTime() + 8 * 3_600_000);
+  const hour = myt.getUTCHours();
+  const isMonday = myt.getUTCDay() === 1;
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const dateStr = now.toLocaleDateString("en-MY", {
-    weekday: "short", day: "numeric", month: "short", year: "numeric",
+    weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur",
   });
 
   // ─── Build unified task list ──────────────────────────
@@ -255,35 +259,31 @@ export function HomeClient({
     }
 
     if (dashboard) {
-      // Stock count schedule from settings
-      const dayOfWeek = now.getDay();
-      const isCountDay = stockSchedule.weeklyDays.includes(dayOfWeek);
-      const dayOfMonth = now.getDate();
-      const isEndOfMonth = stockSchedule.endOfMonthDays.includes(dayOfMonth);
-
-      const countLabel = isEndOfMonth
-        ? "Full stock count (end of month)"
-        : isCountDay
-          ? "Stock count"
-          : null;
-
-      if (countLabel) {
-        if (!dashboard.stockCheckDone) {
-          const isAfternoon = hour >= 12;
-          list.push({
-            id: "inv-stock-count", title: countLabel,
-            subtitle: dashboard.lastCheckTime ? `Last: ${formatTimeAgo(dashboard.lastCheckTime)}` : "Never done",
-            href: "/stock-count",
-            priority: isAfternoon ? "overdue" : hour >= 10 ? "due_soon" : "on_track",
-            timeLabel: isAfternoon ? "Due by 12:00 PM" : "Morning task",
-            icon: ClipboardCheck,
-          });
-        } else {
-          list.push({
-            id: "inv-stock-count", title: countLabel, subtitle: "Completed today",
-            href: "/stock-count", priority: "done", timeLabel: "Done", icon: ClipboardCheck,
-          });
-        }
+      if (dashboard.countDue) {
+        list.push(
+          dashboard.countDone
+            ? { id: "inv-stock-count", title: "Sunday stock count", subtitle: "Finished", href: "/stock-count", priority: "done", timeLabel: "Done", icon: ClipboardCheck }
+            : {
+                id: "inv-stock-count",
+                title: "Sunday stock count",
+                subtitle: dashboard.countOpen
+                  ? "Started, not finished yet"
+                  : dashboard.lastCheckTime ? `Last count: ${formatTimeAgo(dashboard.lastCheckTime)}` : "Count everything on the shelf",
+                href: "/stock-count",
+                priority: isMonday && hour >= 5 ? "overdue" : hour >= 20 || hour < 5 ? "due_soon" : "on_track",
+                timeLabel: isMonday ? "Finish by 12:00 PM today" : "Tonight, after closing",
+                icon: ClipboardCheck,
+              },
+        );
+      }
+      if (dashboard.transfersIn.length > 0 && hasAccess(user.role, user.moduleAccess, "inventory:transfers")) {
+        const count = dashboard.transfersIn.length;
+        list.push({
+          id: "inv-transfers",
+          title: `Receive ${count} ${count === 1 ? "transfer" : "transfers"}`,
+          subtitle: `From ${[...new Set(dashboard.transfersIn)].join(", ")}`,
+          href: "/transfers", priority: "due_soon", timeLabel: "Confirm when it arrives", icon: ArrowLeftRight,
+        });
       }
       if (dashboard.deliveriesExpected > 0) {
         list.push({
@@ -333,7 +333,7 @@ export function HomeClient({
 
     list.sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
     return list;
-  }, [checklists, dashboard, now, hour, stockSchedule, managerData]);
+  }, [checklists, dashboard, now, hour, isMonday, managerData, user]);
 
   const pendingTasks = tasks.filter((t) => t.priority !== "done");
   const doneTasks = tasks.filter((t) => t.priority === "done");

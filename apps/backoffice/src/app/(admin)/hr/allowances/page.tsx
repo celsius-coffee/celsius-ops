@@ -34,7 +34,7 @@ type StaffSummary = {
   absentCount: number;
 };
 
-type Rules = { pool: number; leverChecklist: number; leverPhone: number; leverServing: number; leverAudit: number };
+type Rules = { pool: number; leverChecklist: number; leverPhone: number; leverServing: number; leverAudit: number; leverStockCount: number };
 type Outlet = { id: string; name: string };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -93,7 +93,7 @@ export default function AllowancesPage() {
         </label>
         {rules && (
           <span className="ml-auto text-xs text-text-2">
-            RM {rules.pool} pool · checklist {rules.leverChecklist} / phone {rules.leverPhone} / serving {rules.leverServing} / audit {rules.leverAudit}
+            RM {rules.pool} pool · checklist {rules.leverChecklist} / stock count {rules.leverStockCount} / phone {rules.leverPhone} / serving {rules.leverServing} / audit {rules.leverAudit}
             {/* The pool and lever splits live on the allowance-rules page —
                 working-time has no allowance fields at all. */}
             <Link href="/hr/settings/allowances" className="ml-2 text-brand-text hover:underline">Configure →</Link>

@@ -11,6 +11,20 @@ current month.
 
 ## Verified facts
 
+- 2027-01-01 — **Staff app: Sunday count, photo-first receiving, stock count in the allowance (PR from
+  `claude/staff-sunday-count-receiving`, NOT merged, migration NOT applied).** Owner: "stock count now only every sunday",
+  "no need the daily weekly monthly tabs", "capture do / inv", "can also receive without order for now. they just capture the
+  do / inv", "auto link with sku", and "RM40, taken from checklists". Count rules are in `packages/db/src/stock-count.ts` (day
+  turns at 5 AM, finish by Monday 12 PM). The allowance scores finishing the Sunday counts on time, never the size of a
+  difference; 2027-01 onwards only. A no-order delivery is a `Receiving` with photos: Office `lib/inventory/read-delivery.ts`
+  reads them (`Receiving.paperRead`), links lines to items, adds stock once, and ties the delivery to a bill that came by
+  another route (`delivery-match.ts`: same supplier, same digits; unsure pairs are asked in Office > Deliveries). The staff app
+  never creates a bill. Go-live order: `migration.sql`, merge, then `after-deploy.sql` (payroll setting). Not proven: the real
+  model on a real paper. Transfers could never be marked received by the outlet they went to (the screen compared outlet codes
+  the API doesn't send); fixed here.
+  Sales take off only about 70% of what recipes say (RM3,713 of RM5,274, 30-31 Dec): app orders, hot/iced and oat milk lines,
+  packaging and in-house prep are missing. Draft PR #1299 fixes that; it needs its own go.
+
 - 2027-01-01 — **Buyer's cream default is Rich's (PR from `claude/buyer-prefer-rich-cream`, goes live on merge).** Owner: "emborg
   whipping cream only if the rich cream not available", "by default rich". `PREFERRED` in `lib/inventory/buyer-plan.ts`:
   ICEHOT Beverage Foam (the only item Rich's sells us, read as "rich cream") is suggested even without a PO in 90 days,

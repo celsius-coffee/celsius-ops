@@ -1,16 +1,20 @@
 // Performance Allowance v2 — shared engine (backoffice + staff apps).
 //
 // Model (FT only — part-time / contract / intern not eligible):
-//   ONE performance pool (default RM200) split into 4 EARN levers. Each lever is
+//   ONE performance pool (default RM200) split into 5 EARN levers. Each lever is
 //   scored on its OWN KPI (not a uniform %), and pays its slice in 3 steps
 //   (nothing / half / full):
-//     • Checklist (RM80) = your completion %  → ≥90% full · 70-89% half · <70% none   (all roles)
+//     • Checklist (RM40) = your completion %  → ≥90% full · 70-89% half · <70% none   (all roles)
 //     • Phone capture (RM40) = capture rate vs the outlet's target
 //           → ≥70% of target full · 50-69% half · <50% none   (FRONT-OF-HOUSE only)
 //     • Serving time (RM40) = AVERAGE serve time on your shifts
 //           → ≤15 min full · 15-20 min half · >20 min none   (all roles, shift-wide)
 //     • Audit (RM40) = your outlet's audit overallScore this month
 //           → ≥70% full · 50-69% half · <50% none   (all roles, shift-wide; follows phone tier)
+//     • Stock count (RM40) = Sunday counts finished by noon on Monday at the
+//       outlet(s) you worked that week → ≥90% full · 70-89% half · <70% none
+//       (all roles; owner 1 Jan 2027, its RM40 came out of Checklist's RM80).
+//       Months before STOCK_COUNT_LEVER_FROM keep the old four levers.
 //   A lever that doesn't apply to a person (kitchen never runs the register)
 //   drops and its RM REDISTRIBUTES across their applicable levers.
 //
@@ -22,6 +26,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { probationReviewDue, isOnProbation } from "./probation";
 import { fetchAllRows } from "./fetch-all";
 
+/** First month the stock count lever is paid. Earlier months keep Checklist's full share. */
+export const STOCK_COUNT_LEVER_FROM = "2027-01";
+
 // ─── Injected dependencies ──────────────────────────────────────────────────
 // This engine is shared by Office and the staff app (owner, 4 Dec 2026: "the
 // staff app works out allowances the same way Office does"). Each app binds
@@ -32,12 +39,20 @@ type PrismaLike = {
   outlet: { findMany(args: unknown): Promise<{ id: string; loyaltyOutletId: string | null }[]> };
   checklist: { findMany(args: unknown): Promise<{ status: string }[]> };
   auditReport: { findMany(args: unknown): Promise<{ overallScore: unknown }[]> };
+  stockCount: { findMany(args: unknown): Promise<SundayCountRow[]> };
 };
+type SundayCountRow = { outletId: string; countDate: Date; submittedAt: Date | null; notes: string | null };
 
 export type AllowanceEngineDeps = {
   supabase: SupabaseClient;
-  /** The app's PrismaClient. Typed structurally: only four reads are used. */
+  /** The app's PrismaClient. Typed structurally: only five reads are used. */
   prisma: unknown;
+  /** The Sunday count rules (packages/db/src/stock-count.ts). */
+  sundayCounts: {
+    sundaysBetween: (from: string, to: string) => string[];
+    deadline: (sunday: string) => Date;
+    isDone: (sunday: string, counts: SundayCountRow[]) => boolean;
+  };
   computeLateMinutes: (clockIn: string | Date, scheduledStart: string | null | undefined, shiftDateMyt: string | null | undefined) => number;
   mytDateString: (iso: string | Date) => string;
   getMYTToday: () => string;
@@ -65,6 +80,7 @@ export type AllowanceRules = {
   leverPhone: number;
   leverServing: number;
   leverAudit: number;
+  leverStockCount: number;
   checklistFullPct: number;
   checklistHalfPct: number;
   phoneTargetUpliftPp: number;
@@ -81,7 +97,30 @@ export type AllowanceRules = {
   absentPenalty: number;
 };
 
-export type AllowanceLeverKey = "checklist" | "phone" | "serving" | "audit";
+export type AllowanceLeverKey = "checklist" | "phone" | "serving" | "audit" | "stock_count";
+
+/** The levers a month is scored on. */
+export function leverKeysFor(year: number, month: number): AllowanceLeverKey[] {
+  const keys: AllowanceLeverKey[] = ["checklist", "phone", "serving", "audit"];
+  return `${year}-${String(month).padStart(2, "0")}` >= STOCK_COUNT_LEVER_FROM ? [...keys, "stock_count"] : keys;
+}
+
+/** What each lever is worth in a month. Before the stock count lever, its RM sat in Checklist. */
+export function leverSplitFor(
+  r: Pick<AllowanceRules, "leverChecklist" | "leverPhone" | "leverServing" | "leverAudit" | "leverStockCount">,
+  year: number,
+  month: number,
+): Record<AllowanceLeverKey, number> {
+  const counted = leverKeysFor(year, month).includes("stock_count");
+  return {
+    checklist: counted ? r.leverChecklist : r.leverChecklist + r.leverStockCount,
+    phone: r.leverPhone,
+    serving: r.leverServing,
+    audit: r.leverAudit,
+    stock_count: counted ? r.leverStockCount : 0,
+  };
+}
+
 export type AllowanceTier = "under" | "ok" | "perform";
 
 export type AllowanceLever = {
@@ -183,16 +222,17 @@ export async function loadAllowanceRules(): Promise<AllowanceRules> {
   const { data } = await deps().supabase
     .from("hr_company_settings")
     .select(
-      "performance_allowance_amount, perf_lever_checklist, perf_lever_phone, perf_lever_serving, perf_lever_audit, checklist_full_pct, checklist_half_pct, perf_tier_perform_pct, perf_tier_ok_pct, phone_capture_target_pct, phone_capture_target_uplift_pp, phone_capture_default_baseline_pct, serving_full_minutes, serving_half_minutes, attendance_lateness_grace_minutes, attendance_lateness_penalty, attendance_lateness_absent_minutes, attendance_penalty_absent",
+      "performance_allowance_amount, perf_lever_checklist, perf_lever_phone, perf_lever_serving, perf_lever_audit, perf_lever_stock_count, checklist_full_pct, checklist_half_pct, perf_tier_perform_pct, perf_tier_ok_pct, phone_capture_target_pct, phone_capture_target_uplift_pp, phone_capture_default_baseline_pct, serving_full_minutes, serving_half_minutes, attendance_lateness_grace_minutes, attendance_lateness_penalty, attendance_lateness_absent_minutes, attendance_penalty_absent",
     )
     .limit(1)
     .maybeSingle();
   return {
     pool: Number(data?.performance_allowance_amount ?? 200),
-    leverChecklist: Number(data?.perf_lever_checklist ?? 80),
+    leverChecklist: Number(data?.perf_lever_checklist ?? 40),
     leverPhone: Number(data?.perf_lever_phone ?? 40),
     leverServing: Number(data?.perf_lever_serving ?? 40),
     leverAudit: Number(data?.perf_lever_audit ?? 40),
+    leverStockCount: Number(data?.perf_lever_stock_count ?? 40),
     checklistFullPct: Number(data?.checklist_full_pct ?? 90),
     checklistHalfPct: Number(data?.checklist_half_pct ?? 70),
     phoneTargetUpliftPp: Number(data?.phone_capture_target_uplift_pp ?? 15),
@@ -222,6 +262,7 @@ const LEVER_LABEL: Record<AllowanceLeverKey, string> = {
   phone: "Phone capture",
   serving: "Serving time",
   audit: "Audit score",
+  stock_count: "Sunday stock count",
 };
 
 type RawLever = { tier: AllowanceTier; applicable: boolean; detail: string; score: number };
@@ -264,7 +305,7 @@ export function buildFixedAllowanceBreakdown(o: {
     probationEndDate: null,
     period: o.period,
     pool: o.amount,
-    levers: (["checklist", "phone", "serving", "audit"] as AllowanceLeverKey[]).map((k) => ({
+    levers: leverKeysFor(o.period.year, o.period.month).map((k) => ({
       key: k, label: LEVER_LABEL[k], applicable: false, score: 0, tier: "under" as AllowanceTier,
       slice: 0, earned: 0, detail, originalEarned: 0, edited: false, editReason: null,
     })),
@@ -365,7 +406,7 @@ export async function computeAllowancesForUser(
       userId, employmentType, isFullTime, eligible: false,
       period: { year, month, daysElapsed, daysRemaining },
       pool: r.pool,
-      levers: (["checklist", "phone", "serving", "audit"] as AllowanceLeverKey[]).map((k) => ({
+      levers: leverKeysFor(year, month).map((k) => ({
         key: k, label: LEVER_LABEL[k], applicable: false, score: 0, tier: "under" as AllowanceTier, slice: 0, earned: 0,
         detail: "Not eligible", originalEarned: 0, edited: false, editReason: null,
       })),
@@ -411,18 +452,21 @@ export async function computeAllowancesForUser(
   );
 
   // ── EARN: score each lever on its OWN KPI ─────────────────────────────────
-  const [rawChecklist, rawPhone, rawServing, rawAudit] = await Promise.all([
+  const keys = leverKeysFor(year, month);
+  const [rawChecklist, rawPhone, rawServing, rawAudit, rawStockCount] = await Promise.all([
     scoreChecklist(userId, outletId, monthStartIso, monthEndIso, r),
     isFoh
       ? scorePhoneCapture(userId, myLoyaltyOutlet, monthStartIso, monthEndIso, r)
       : Promise.resolve<RawLever>({ tier: "under", applicable: false, detail: "not a front-of-house role", score: 0 }),
     scoreServingTime(logs, loyaltyByUuid, monthStartIso, monthEndIso, r),
     scoreAudit(workedOutletUuids, monthStartIso, monthEndIso, r),
+    keys.includes("stock_count")
+      ? scoreStockCount(logs, monthStart, monthEnd, new Date(), r)
+      : Promise.resolve<RawLever>({ tier: "under", applicable: false, detail: "", score: 0 }),
   ]);
-  const raw: Record<AllowanceLeverKey, RawLever> = { checklist: rawChecklist, phone: rawPhone, serving: rawServing, audit: rawAudit };
-  const baseSlice: Record<AllowanceLeverKey, number> = { checklist: r.leverChecklist, phone: r.leverPhone, serving: r.leverServing, audit: r.leverAudit };
+  const raw: Record<AllowanceLeverKey, RawLever> = { checklist: rawChecklist, phone: rawPhone, serving: rawServing, audit: rawAudit, stock_count: rawStockCount };
+  const baseSlice = leverSplitFor(r, year, month);
 
-  const keys: AllowanceLeverKey[] = ["checklist", "phone", "serving", "audit"];
   const applicableBase = keys.filter((k) => raw[k].applicable).reduce((s, k) => s + baseSlice[k], 0);
   const levers: AllowanceLever[] = keys.map((k) => {
     const applicable = raw[k].applicable && applicableBase > 0;
@@ -690,4 +734,37 @@ async function scoreAudit(workedOutletUuids: string[], monthStartIso: string, mo
   // Follows phone capture's tier (perf/ok thresholds).
   const tier: AllowanceTier = avg >= r.phoneFullPct ? "perform" : avg >= r.phoneHalfPct ? "ok" : "under";
   return { tier, applicable: true, detail: `${reports.length} audit${reports.length > 1 ? "s" : ""} avg ${avg}%`, score: avg };
+}
+
+// Sunday stock count (shift-wide): of the Sundays in the month whose deadline
+// has passed, how many were counted on time at the outlet(s) you worked in the
+// seven days up to that Sunday. Pays for finishing the count, never for its
+// result: paying for "no differences" would pay people to hide them.
+async function scoreStockCount(logs: AttendanceLog[], monthStart: string, monthEnd: string, now: Date, r: AllowanceRules): Promise<RawLever> {
+  const { sundaysBetween, deadline, isDone } = deps().sundayCounts;
+  const due = sundaysBetween(monthStart, monthEnd)
+    .filter((sunday) => deadline(sunday) <= now)
+    .flatMap((sunday) => {
+      const end = Date.parse(`${sunday}T23:59:59+08:00`);
+      const outlets = new Set(
+        logs
+          .filter((l) => l.outlet_id && Date.parse(l.clock_in) <= end && Date.parse(l.clock_in) > end - 7 * 86_400_000)
+          .map((l) => l.outlet_id as string),
+      );
+      return [...outlets].map((outletId) => ({ sunday, outletId }));
+    });
+  if (due.length === 0) return { tier: "under", applicable: false, detail: "no Sunday count due yet", score: 0 };
+  const counts = await (deps().prisma as PrismaLike).stockCount.findMany({
+    where: {
+      outletId: { in: [...new Set(due.map((d) => d.outletId))] },
+      frequency: "WEEKLY",
+      status: { in: ["SUBMITTED", "REVIEWED"] },
+      countDate: { gte: new Date(`${monthStart}T00:00:00+08:00`), lte: deadline(due[due.length - 1].sunday) },
+    },
+    select: { outletId: true, countDate: true, submittedAt: true, notes: true },
+  });
+  const done = due.filter((d) => isDone(d.sunday, counts.filter((c) => c.outletId === d.outletId))).length;
+  const pct = Math.round((done / due.length) * 100);
+  const tier: AllowanceTier = pct >= r.checklistFullPct ? "perform" : pct >= r.checklistHalfPct ? "ok" : "under";
+  return { tier, applicable: true, detail: `${done} of ${due.length} Sunday counts done on time`, score: pct };
 }

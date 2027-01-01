@@ -8,6 +8,7 @@
 //
 // OPS_NUDGES_MODE: off | shadow (log only, no writes) | armed (default).
 
+import { isSundayCountDone, sundayCountDue } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { findNoClockInBreaches, detectReviews, detectPosNotOpen, detectMenuSnoozed } from "@/lib/ops-pulse/detectors";
 import { recordBreach } from "@/lib/ops-pulse/ledger";
@@ -20,21 +21,6 @@ export type NudgesMode = "off" | "shadow" | "armed";
 export function nudgesMode(): NudgesMode {
   const m = (process.env.OPS_NUDGES_MODE || "armed").trim().toLowerCase();
   return m === "off" || m === "shadow" ? m : "armed";
-}
-
-// Stock counts follow the owner-set schedule (Settings → Stock Count): regular
-// counts on chosen weekdays + a full count on chosen month-end dates. Stored in
-// appConfig. Default mirrors the settings default (Sun/Tue/Thu + 28-31).
-const STOCK_SCHEDULE_KEY = "stock_count_schedule";
-const DEFAULT_STOCK_SCHEDULE = { weeklyDays: [0, 2, 4], endOfMonthDays: [28, 29, 30, 31] };
-
-async function getStockSchedule(): Promise<{ weeklyDays: number[]; endOfMonthDays: number[] }> {
-  const c = await prisma.appConfig.findUnique({ where: { key: STOCK_SCHEDULE_KEY } });
-  const v = (c?.value ?? null) as { weeklyDays?: number[]; endOfMonthDays?: number[] } | null;
-  return {
-    weeklyDays: v?.weeklyDays ?? DEFAULT_STOCK_SCHEDULE.weeklyDays,
-    endOfMonthDays: v?.endOfMonthDays ?? DEFAULT_STOCK_SCHEDULE.endOfMonthDays,
-  };
 }
 
 function mytYmd(now: Date): string {
@@ -90,48 +76,32 @@ export async function runClockInNudges(now = new Date()): Promise<NudgeRunResult
   return { mode, ranAt, items };
 }
 
-// ── 2. Stock count — schedule-driven ────────────────────────────────────────
-// Follows the owner's Stock Count schedule (Settings → Stock Count): fires ONLY
-// on a configured count day — a chosen weekday (regular count) or a month-end
-// date (full count) — for outlets that haven't logged a SUBMITTED/REVIEWED count
-// THAT day. Returns [] on non-count days, so it never nudges off-schedule.
+// ── 2. Stock count: Sunday's count, missing at noon on Monday ────────────────
+// Every outlet counts once a week, on Sunday (owner, 1 Jan 2027). The count may
+// be finished until noon on Monday, so a missing one is recorded that afternoon.
 export async function findScheduledStockBreaches(now: Date): Promise<Breach[]> {
-  const sched = await getStockSchedule();
-  const myt = new Date(now.getTime() + 8 * 3600_000);
-  const weekday = myt.getUTCDay(); // 0=Sun … 6=Sat (myt instant read as UTC)
-  const dom = myt.getUTCDate();
-  const isWeekly = sched.weeklyDays.includes(weekday);
-  const isMonthEnd = sched.endOfMonthDays.includes(dom);
-  if (!isWeekly && !isMonthEnd) return []; // not a scheduled count day → nothing due
-  const full = isMonthEnd; // month-end date = full count
+  const sunday = mytYmd(new Date(now.getTime() - 86_400_000));
+  if (new Date(`${sunday}T00:00:00Z`).getUTCDay() !== 0 || sundayCountDue(now)) return [];
 
-  const ymd = mytYmd(now);
-  const dayStart = new Date(`${ymd}T00:00:00+08:00`);
-  const [outlets, todayCounts] = await Promise.all([
+  const [outlets, counts] = await Promise.all([
     prisma.outlet.findMany({ where: { status: "ACTIVE", type: "OUTLET" }, select: { id: true, name: true } }),
     prisma.stockCount.findMany({
-      where: { status: { in: ["SUBMITTED", "REVIEWED"] }, countDate: { gte: dayStart } },
-      select: { outletId: true },
+      where: { frequency: "WEEKLY", status: { in: ["SUBMITTED", "REVIEWED"] }, countDate: { gte: new Date(`${sunday}T00:00:00+08:00`) } },
+      select: { outletId: true, countDate: true, submittedAt: true, notes: true },
     }),
   ]);
-  const countedToday = new Set(todayCounts.map((r) => r.outletId));
-  const label = full ? "Full stock count" : "Stock count";
-
-  const breaches: Breach[] = [];
-  for (const o of outlets) {
-    if (countedToday.has(o.id)) continue;
-    breaches.push({
+  return outlets
+    .filter((o) => !isSundayCountDone(sunday, counts.filter((c) => c.outletId === o.id)))
+    .map((o) => ({
       signal: "STOCK_COUNT",
       outletId: o.id,
       outletName: o.name,
       severity: "MED",
       routeKey: "operations",
-      dedupeKey: `STOCK_NUDGE:${o.id}:${ymd}`, // one nudge per outlet per day
-      summary: `${label} due today at ${o.name} — not logged yet.`,
-      detail: { full, when: "today" },
-    });
-  }
-  return breaches;
+      dedupeKey: `STOCK_NUDGE:${o.id}:${sunday}`,
+      summary: `Sunday's stock count at ${o.name} was not finished by noon on Monday.`,
+      detail: { sunday },
+    }));
 }
 
 export async function runStockCountNudges(now = new Date()): Promise<NudgeRunResult> {
@@ -146,10 +116,9 @@ export async function runStockCountNudges(now = new Date()): Promise<NudgeRunRes
   let items = 0;
   for (const b of breaches) {
     const supervisors = await resolveOutletSupervisors(b.outletId);
-    const full = Boolean((b.detail as { full?: boolean }).full);
 
     if (mode === "shadow") {
-      console.log("[ops-nudge:stock:shadow]", JSON.stringify({ outlet: b.outletName, supervisors: supervisors.map((t) => t.name), full }));
+      console.log("[ops-nudge:stock:shadow]", JSON.stringify({ outlet: b.outletName, supervisors: supervisors.map((t) => t.name) }));
       items += 1;
       continue;
     }

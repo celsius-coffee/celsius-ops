@@ -11,7 +11,7 @@ import { dueDateIsBelievable, DUE_BEFORE_ISSUE_FLAG } from "@celsius/db";
 import { createServiceToken } from "@celsius/auth";
 import { prisma } from "@/lib/prisma";
 
-const BACKOFFICE_URL =
+export const BACKOFFICE_URL =
   process.env.BACKOFFICE_INTERNAL_URL ||
   process.env.NEXT_PUBLIC_BACKOFFICE_URL ||
   "https://backoffice.celsiuscoffee.com";

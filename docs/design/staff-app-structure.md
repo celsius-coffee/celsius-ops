@@ -74,8 +74,8 @@ module: everyone signed in has a Today (the page itself only shows what they can
 | `/hr/reviews` | Customer reviews during my shifts | Keep | Renamed "Customer feedback" |
 | `/hr/my-skills` | Audit scores over time | Keep | |
 | `/inventory` | Stock hub | Keep (tab) | One list of the stock jobs |
-| `/stock-count` | Count stock | Keep | |
-| `/receiving` | Receive a delivery | Keep | |
+| `/stock-count` | Count stock | Keep, rebuilt | One weekly count of the whole store, Sunday after closing until Monday 12 PM. No daily/weekly/monthly tabs. Other days show when the next one is; "Count anyway" asks why |
+| `/receiving` | Receive a delivery | Keep, rebuilt | The photo of the DO or invoice comes first. With an order: paper type and a blind count. With no order: the photo is enough, Office reads it and links the lines |
 | `/wastage` | Record waste | Keep | |
 | `/transfers` | Transfers between outlets | Keep | |
 | `/claims` | Pay and claim | Keep | Under Stock (its access key is `inventory:pay-and-claim`) |

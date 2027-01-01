@@ -9,7 +9,7 @@ import { assertNoDuplicateInvoice } from "@/lib/inventory/invoice-dedupe";
 import { isPayerRole, moneyHasMoved } from "@/lib/inventory/payment-guards";
 import { guardOrderLinePrices } from "@/lib/inventory/po-price-guard";
 import { guardReceiptPackages } from "@/lib/inventory/receipt-guard";
-import { receiveAgainstBill } from "@/lib/inventory/standalone-bills";
+import { receiveOrMatch } from "@/lib/inventory/read-delivery";
 
 type Caller = { id: string; role: string };
 
@@ -163,7 +163,7 @@ export async function actOnStandaloneClaim(id: string, body: ClaimActionBody, ca
         });
 
         if (lines && resolved) {
-          await receiveAgainstBill(tx, {
+          await receiveOrMatch(tx, {
             invoiceId: id,
             outletId: bill.outletId,
             supplierId,

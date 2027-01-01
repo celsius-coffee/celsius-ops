@@ -8,6 +8,7 @@ import { GET as runConsumptionPost } from "../consumption-post/route";
 import { GET as runParLevelsRecalc } from "../par-levels-recalc/route";
 import { repromptStaleColdPos } from "@/lib/inventory/procurement-po-send";
 import { runLoopWatchdog } from "@/lib/inventory/loop-watchdog";
+import { matchWaitingDeliveries, readMissedDeliveries } from "@/lib/inventory/read-delivery";
 import { runProcurementAdvisor } from "@/lib/procurement/procurement-advisor";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,8 @@ export const maxDuration = 300;
 //
 // Schedule: 0 1,7,13,19 * * * (UTC) → 09:00 / 15:00 / 21:00 / 03:00 MYT.
 // Dispatch by run hour, preserving each job's old cadence:
-//   every run       — cold-prompt re-prompts, loop watchdog
+//   every run       — deliveries without an order (read, tie to bills),
+//                     cold-prompt re-prompts, loop watchdog
 //   01,07,13 UTC    — invoice chases + receiving chases (was */4h and */6h)
 //   01 UTC          — procurement-exec daily pass (was 0 1 * * *)
 //   19 UTC          — consumption post (was 25 19 * * *)
@@ -70,6 +72,15 @@ export async function GET(req: NextRequest) {
   await step("receivingChases", hour !== 19, () => runRequestReceivings(req));
   await step("consumption", hour === 19, () => runConsumptionPost(req));
   await step("parRecalc", hour === 19 && isSunday, () => runParLevelsRecalc(req));
+
+  // Photos staff took of deliveries without an order: read any that were missed
+  // and tie each to a supplier bill that came in later.
+  try {
+    out.deliveries = { read: await readMissedDeliveries(), ...(await matchWaitingDeliveries()) };
+  } catch (err) {
+    failures.push("deliveries threw");
+    console.error("[procurement-loop:deliveries]", err);
+  }
 
   // Procurement advisor: the LLM judgment layer sends the owner a prioritised
   // reorder recommendation on the 9am-MYT (01:00 UTC) run, after the exec pass.

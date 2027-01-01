@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import nextDynamic from "next/dynamic";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { loadStockJobs } from "@/lib/stock-jobs";
+import { resolveOutletContext } from "@/lib/working-outlet";
 
 const HomeClient = nextDynamic(() => import("./home-client").then((m) => m.HomeClient));
 
@@ -54,19 +56,18 @@ export default async function HomePage() {
   const outletId = session.outletId ?? undefined;
   const outletFilter = outletId ? { outletId } : undefined;
 
-  // Start of the MYT day as a real instant (00:00 +08:00). The old
-  // Date.UTC(mytY,mytM,mytD) produced 00:00 UTC = 08:00 MYT, so this SSR page
-  // and /api/dashboard disagreed about whether the stock count was done before
-  // 8am. Both now anchor to 00:00 MYT.
-  const mytToday = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
-  const todayStart = new Date(`${mytToday}T00:00:00+08:00`);
+  // Checklists follow the person to the outlet they are working at today, the
+  // same rule the Checklists tab uses; stock and audits stay with their own outlet.
+  const { workingOutletId } = canSeeChecklists
+    ? await resolveOutletContext(session.id, session.outletId ?? null)
+    : { workingOutletId: session.outletId ?? null };
 
   // Fetch checklists + dashboard in parallel — only fetch what user has access to
-  const [checklists, lastCheck, sentOrders, teamChecklists, recentAudits, myAuditsToday] = await Promise.all([
+  const [checklists, stockJobs, sentOrders, teamChecklists, recentAudits, myAuditsToday] = await Promise.all([
     canSeeChecklists
       ? prisma.checklist.findMany({
           where: {
-            ...(outletId ? { outletId } : { assignedToId: session.id }),
+            ...(workingOutletId ? { outletId: workingOutletId } : { assignedToId: session.id }),
             date: dateObj,
           },
           orderBy: [{ date: "desc" }, { createdAt: "desc" }],
@@ -78,14 +79,7 @@ export default async function HomePage() {
           },
         })
       : [],
-    // Single stockCount query — latest one tells us both "done today?" and "last check time"
-    canSeeInventory && outletId
-      ? prisma.stockCount.findFirst({
-          where: outletFilter,
-          orderBy: { createdAt: "desc" },
-          select: { createdAt: true },
-        })
-      : null,
+    canSeeInventory && outletId ? loadStockJobs(outletId) : null,
     canSeeInventory && outletId
       ? prisma.order.findMany({
           where: { status: { in: ["SENT", "APPROVED", "AWAITING_DELIVERY"] }, ...outletFilter },
@@ -136,10 +130,9 @@ export default async function HomePage() {
     };
   });
 
-  const dashboardData = canSeeInventory && outletId
+  const dashboardData = stockJobs
     ? {
-        stockCheckDone: lastCheck ? lastCheck.createdAt >= todayStart : false,
-        lastCheckTime: lastCheck?.createdAt?.toISOString() ?? null,
+        ...stockJobs,
         deliveriesExpected: sentOrders.length,
         deliverySuppliers: sentOrders.map((o) => o.supplier?.name ?? "Unknown"),
       }
@@ -170,6 +163,7 @@ export default async function HomePage() {
         role: session.role,
         outletId: session.outletId ?? null,
         outletName: session.outletName ?? null,
+        workingOutletId,
         moduleAccess: moduleAccess ?? undefined,
       }}
       initialChecklists={checklistData}

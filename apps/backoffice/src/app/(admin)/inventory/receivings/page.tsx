@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { useFetch } from "@/lib/use-fetch";
 import { toast } from "@celsius/ui";
+import { DeliveryPaper } from "./_components/delivery-paper";
 import {
   Search,
   ChevronDown,
@@ -46,6 +47,8 @@ type Receiving = {
   status: string;
   notes: string | null;
   photoCount: number;
+  /** A delivery photographed without an order, and what is left to do on it. */
+  paper: { todo: "reading" | "unread" | "bill" | "lines" | null; open?: number; alreadyIn?: "bill" | "delivery" | null } | null;
   items: ReceivingItem[];
 };
 
@@ -83,11 +86,18 @@ type ReceiveLineItem = {
   discrepancyReason: string;
 };
 
+const PAPER_TODO = {
+  reading: () => "Reading the photo",
+  unread: () => "Couldn't read it",
+  bill: () => "Check the bill",
+  lines: (n: number) => `${n} ${n === 1 ? "line" : "lines"} to link`,
+};
+
 export default function ReceivingsPage() {
   const [tab, setTab] = useState("recent");
   const [search, setSearch] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [cardFilter, setCardFilter] = useState<"awaiting" | "all_received" | "complete" | "partial" | null>(null);
+  const [cardFilter, setCardFilter] = useState<"awaiting" | "todo" | "complete" | "partial" | null>(null);
 
   // Main data via useFetch
   const receivingsUrl = `/api/inventory/receivings?tab=${tab}`;
@@ -356,9 +366,10 @@ export default function ReceivingsPage() {
       r.outlet.toLowerCase().includes(search.toLowerCase());
     if (!matchesSearch) return false;
     // Card filter
+    if (cardFilter === "todo") return !!r.paper?.todo;
     if (cardFilter === "complete") return r.status === "COMPLETE";
     if (cardFilter === "partial") return r.status !== "COMPLETE";
-    return true; // "all_received" or null shows all
+    return true; // null shows all
   });
 
   if (loading) {
@@ -386,7 +397,7 @@ export default function ReceivingsPage() {
       <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
         {([
           { key: "awaiting" as const, label: "Awaiting delivery", count: awaitingOrders.length, color: "text-info-text", border: "border-line", ring: "ring-line-2" },
-          { key: "all_received" as const, label: "Total received", count: receivings.length, color: "text-text", border: "border-line-2", ring: "ring-line" },
+          { key: "todo" as const, label: "Photos to check", count: receivings.filter((r) => r.paper?.todo).length, color: "text-warn-text", border: "border-line-2", ring: "ring-line" },
           { key: "complete" as const, label: "Complete", count: receivings.filter((r) => r.status === "COMPLETE").length, color: "text-ok-text", border: "border-line", ring: "ring-line-2" },
           { key: "partial" as const, label: "Partial / Disputed", count: receivings.filter((r) => r.status !== "COMPLETE").length, color: "text-warn-text", border: "border-line", ring: "ring-line-2" },
         ]).map((card) => (
@@ -504,9 +515,12 @@ export default function ReceivingsPage() {
                   <td className="px-4 py-3 text-text-2 text-xs">{rec.outlet}</td>
                   <td className="px-4 py-3 font-medium text-text">{rec.supplier}</td>
                   <td className="px-4 py-3">
+                    {rec.paper?.todo ? (
+                      <Badge className="bg-warn-soft text-[10px] text-warn-text">{PAPER_TODO[rec.paper.todo](rec.paper.open ?? 0)}</Badge>
+                    ) :
                     <Badge className={`text-[10px] ${rec.status === "COMPLETE" ? "bg-ok-soft text-ok-text" : rec.status === "PARTIAL" ? "bg-warn-soft text-warn-text" : "bg-danger-soft text-danger-text"}`}>
                       {rec.status === "COMPLETE" ? "Complete" : rec.status === "PARTIAL" ? "Partial" : rec.status.charAt(0) + rec.status.slice(1).toLowerCase()}
-                    </Badge>
+                    </Badge>}
                   </td>
                   <td className="px-4 py-3 text-xs text-text-2">{rec.items.length} {rec.items.length === 1 ? 'item' : 'items'}</td>
                   <td className="px-4 py-3">
@@ -524,6 +538,7 @@ export default function ReceivingsPage() {
                 {expandedId === rec.id && (
                   <tr>
                     <td colSpan={9} className="bg-sunken px-8 py-3">
+                      {(rec.paper || rec.photoCount > 0) && <DeliveryPaper id={rec.id} onSaved={loadData} />}
                       <p className="mb-2 text-[13px] font-medium text-text-2">Received items</p>
                       <table className="w-full text-xs">
                         <thead>

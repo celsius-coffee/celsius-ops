@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { CameraCaptureModal } from "@/components/camera-capture-modal";
@@ -13,7 +12,7 @@ import {
   Camera,
   Check,
   AlertTriangle,
-  Truck,
+  Clock,
   FileText,
   X,
   Loader2,
@@ -57,7 +56,10 @@ interface Order {
 interface ReceivingRecord {
   id: string;
   orderNumber: string;
-  supplier: string;
+  supplier: string | null;
+  /** reading = the photo is being read; unread = it couldn't be, the Office does it. */
+  paper: "reading" | "unread" | null;
+  linesForOffice: number;
   receivedBy: string;
   receivedAt: string;
   status: string;
@@ -96,13 +98,6 @@ interface UserSession {
 // Once procurement clicks Send, the PO shows up here for staff to receive
 // against — even if the supplier invoice arrives days later (credit terms).
 const PENDING_STATUSES = ["SENT", "AWAITING_DELIVERY", "PARTIALLY_RECEIVED"];
-
-// Pill label + color for the PO card so staff can see at a glance whether
-// the PO is freshly sent, expected, or already partially received.
-const STATUS_PILL: Record<string, { label: string; cls: string }> = {
-  SENT: { label: "Sent", cls: "border-info text-info-text bg-info-soft" },
-  PARTIALLY_RECEIVED: { label: "Partial", cls: "border-warn text-warn-text bg-warn-soft" },
-};
 
 // The quantity the CURRENT delivery is expected to bring: the remaining
 // balance on a partially-received PO, else the ordered quantity. Never
@@ -147,6 +142,8 @@ export default function ReceivePage() {
 
   /* Form state */
   const [selectedPO, setSelectedPO] = useState<Order | null>(null);
+  // Every delivery starts with the photo; the order (or none) comes after it.
+  const [withoutOrder, setWithoutOrder] = useState(false);
   const [receivedQtys, setReceivedQtys] = useState<ReceivedQty>({});
   const [invoicePhotos, setInvoicePhotos] = useState<string[]>([]);
   const [expiryDates, setExpiryDates] = useState<Record<string, string>>({});
@@ -205,16 +202,26 @@ export default function ReceivePage() {
 
   /* ---- Actions --------------------------------------------------- */
 
-  const openPO = (po: Order) => {
-    setSelectedPO(po);
+  const clearCount = () => {
     // Counts start blank and the ordered amount isn't shown, so the count is
     // what is on the floor and not a copy of the order.
     setReceivedQtys({});
     setPaper(null);
     setSubmitError(null);
-    setInvoicePhotos([]);
     setExpiryDates({});
-    setSubmitSuccess(false);
+  };
+
+  const choosePO = (po: Order | null) => {
+    clearCount();
+    setSelectedPO(po);
+    setWithoutOrder(po === null);
+  };
+
+  const startAgain = () => {
+    clearCount();
+    setSelectedPO(null);
+    setWithoutOrder(false);
+    setInvoicePhotos([]);
   };
 
   const updateReceivedQty = (itemId: string, qty: string) => {
@@ -228,10 +235,11 @@ export default function ReceivePage() {
     setCompressing(true);
     try {
       const file = new File([blob], `invoice-${Date.now()}.jpg`, { type: "image/jpeg" });
-      const compressed = await compressImage(file);
+      const compressed = await compressImage(file, { maxWidth: 1800, maxHeight: 1800, quality: 0.75 });
       setInvoicePhotos((prev) => [...prev, compressed]);
     } catch (err) {
       console.error("Failed to compress image:", err);
+      setSubmitError("That photo didn't save. Take it again.");
     } finally {
       setCompressing(false);
     }
@@ -246,21 +254,26 @@ export default function ReceivePage() {
     const n = parseFloat(receivedQtys[item.id] ?? "");
     return Number.isFinite(n) && n >= 0;
   });
+  const noOrder = withoutOrder || pendingOrders.length === 0;
   const missingStep =
     invoicePhotos.length === 0
       ? "Photo the paper first"
-      : !paper
-        ? "Choose what the paper is"
-        : !allCounted
-          ? "Count every item"
-          : null;
+      : noOrder
+        ? null
+        : !selectedPO
+          ? "Choose the order"
+          : !paper
+            ? "Choose what the paper is"
+            : !allCounted
+              ? "Count every item"
+              : null;
 
   const submitReceiving = async () => {
-    if (!selectedPO || !user) return;
+    if (!user || (!selectedPO && !noOrder)) return;
     setSubmitting(true);
     setSubmitError(null);
 
-    const payload = {
+    const payload = !selectedPO ? { outletId: user.outletId, invoicePhotos } : {
       orderId: selectedPO.id,
       outletId: user.outletId,
       supplierId: selectedPO.supplierId,
@@ -299,13 +312,10 @@ export default function ReceivePage() {
         setSubmitSuccess(true);
         // Brief delay to show success state before navigating back
         setTimeout(() => {
-          setSelectedPO(null);
-          setReceivedQtys({});
-          setInvoicePhotos([]);
-          setExpiryDates({});
+          startAgain();
           setSubmitSuccess(false);
           fetchData(); // Refresh lists
-        }, 1200);
+        }, 1800);
       } else {
         // Surface the failure — this used to only console.error, so a rejected
         // delivery (bad PO status, ambiguous package, expired session, or a 413
@@ -348,8 +358,10 @@ export default function ReceivePage() {
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-ok-soft">
             <Check className="h-7 w-7 text-ok-text" />
           </div>
-          <p className="text-sm font-medium text-text">Count saved</p>
-          <p className="text-xs text-text-3">The office will check it against the order</p>
+          <p className="text-base font-semibold text-text">Delivery saved</p>
+          <p className="max-w-xs text-center text-sm text-text-2">
+            {selectedPO ? "The office will check it against the order." : "The system is reading the photo and adding the items to stock."}
+          </p>
         </div>
       </>
     );
@@ -359,76 +371,25 @@ export default function ReceivePage() {
     <>
       <TopBar title="Receive a delivery" />
 
-      {!selectedPO ? (
+      {invoicePhotos.length === 0 && !compressing ? (
         <div className="px-4 py-3">
-          <div className="mx-auto max-w-lg space-y-4">
-            {/* Expected today */}
+          <div className="mx-auto max-w-lg space-y-6">
+            {/* The first step, every time: the paper that came with it */}
             <div>
-              <div className="mb-2 flex items-center gap-2">
-                <Truck className="h-4 w-4 text-brand-text" />
-                <h2 className="text-sm font-semibold text-text">
-                  Expected today
-                </h2>
-                <Badge className="bg-brand-soft text-[10px] text-brand-text">
-                  {pendingOrders.length}
-                </Badge>
-              </div>
-
-              {pendingOrders.length === 0 ? (
-                <div className="py-6 text-center">
-                  <Truck className="mx-auto h-6 w-6 text-line-ctl" />
-                  <p className="mt-1.5 text-xs text-text-3">
-                    No pending deliveries
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-line-ctl">
-                    POs sent by procurement will appear here
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {pendingOrders.map((po) => (
-                    <Card
-                      key={po.id}
-                      className="cursor-pointer transition-colors hover:bg-sunken/60 active:bg-sunken"
-                      onClick={() => openPO(po)}
-                    >
-                      <div className="flex items-center justify-between px-3 py-3">
-                        <div>
-                          <p className="text-sm font-medium text-text">
-                            {po.supplier}
-                          </p>
-                          <p className="text-xs text-text-3">
-                            {po.orderNumber} &middot; {po.items.length}{" "}
-                            {po.items.length === 1 ? "item" : "items"}{" "}
-                            &middot; RM {po.totalAmount.toFixed(2)}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {STATUS_PILL[po.status] && po.status !== "AWAITING_DELIVERY" && (
-                            <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${STATUS_PILL[po.status].cls}`}>
-                              {STATUS_PILL[po.status].label}
-                            </span>
-                          )}
-                          <Badge variant="outline" className="text-[10px]">
-                            {po.deliveryDate
-                              ? formatRelativeDate(po.deliveryDate)
-                              : "Pending"}
-                          </Badge>
-                          <Package className="h-4 w-4 text-text-3" />
-                        </div>
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              )}
+              <button
+                onClick={() => { setSubmitError(null); setCameraOpen(true); }}
+                className="flex w-full flex-col items-center gap-2 rounded-card bg-ink px-4 py-8 text-on-ink active:bg-ink-hover"
+              >
+                <Camera className="h-8 w-8" />
+                <span className="text-lg font-semibold">Photo the DO or invoice</span>
+              </button>
+              <p className="mt-2 text-center text-sm text-text-2">
+                {pendingOrders.length > 0
+                  ? `Then choose the order. ${pendingOrders.length} on the way.`
+                  : "That's all you need to do. No order needed."}
+              </p>
+              {submitError && <p className="mt-2 text-center text-sm text-danger-text">{submitError}</p>}
             </div>
-
-            {/* Removed the "Quick Invoice Capture (no PO)" card: it opened the
-                camera and stored the photo in state that only the PO-detail
-                view ever submits, so in list view the photo was silently
-                discarded and reset on the next PO open. There is no PO-less
-                upload endpoint to wire it to — a misleading dead end is worse
-                than its absence. Capture stays available inside a PO. */}
 
             {/* Recent */}
             <div>
@@ -439,10 +400,7 @@ export default function ReceivePage() {
                 <div className="py-6 text-center">
                   <Package className="mx-auto h-6 w-6 text-line-ctl" />
                   <p className="mt-1.5 text-xs text-text-3">
-                    No recent receivings
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-line-ctl">
-                    Tap a pending delivery above to start receiving
+                    Nothing received yet
                   </p>
                 </div>
               ) : (
@@ -453,17 +411,24 @@ export default function ReceivePage() {
                       className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2.5"
                     >
                       <div>
-                        <p className="text-sm text-text">{r.supplier}</p>
+                        <p className="text-sm text-text">{r.supplier ?? "Delivery photo"}</p>
                         <p className="text-xs text-text-3">
                           {r.orderNumber} &middot;{" "}
                           {formatRelativeDate(r.receivedAt)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-text-3">
-                          {r.items.length} {r.items.length === 1 ? "item" : "items"}
+                        <span className="text-right text-xs text-text-3">
+                          {r.paper === "reading"
+                            ? "Reading the photo"
+                            : r.paper === "unread"
+                              ? "With the office"
+                              : `${r.items.length} ${r.items.length === 1 ? "item" : "items"}`}
+                          {r.linesForOffice > 0 && <span className="block">Office checks {r.linesForOffice} more</span>}
                         </span>
-                        {r.status === "COMPLETE" ? (
+                        {r.paper ? (
+                          <Clock className="h-4 w-4 text-text-3" />
+                        ) : r.status === "COMPLETE" ? (
                           <Check className="h-4 w-4 text-ok" />
                         ) : (
                           <AlertTriangle className="h-4 w-4 text-warn" />
@@ -480,31 +445,12 @@ export default function ReceivePage() {
         /* Receiving detail view */
         <div className="px-4 py-3">
           <div className="mx-auto max-w-lg space-y-3">
-            {/* PO header */}
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-text">
-                  {selectedPO.supplier}
-                </h2>
-                <p className="text-xs text-text-3">
-                  {selectedPO.orderNumber}
-                </p>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setSelectedPO(null)}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-
             {/* 1. The paper that came with it */}
             <div>
-              <h3 className="text-sm font-medium text-text">1. Photo the paper</h3>
-              <p className="mb-2 text-xs text-text-2">
-                A delivery order is enough. The invoice can come later.
-              </p>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-sm font-medium text-text">1. The DO or invoice</h3>
+                <button onClick={startAgain} className="-my-2 min-h-11 px-2 text-sm text-text-2">Cancel</button>
+              </div>
               <div className="flex flex-wrap gap-2">
                 {invoicePhotos.map((photo, i) => (
                   <div
@@ -518,9 +464,10 @@ export default function ReceivePage() {
                     />
                     <button
                       onClick={() => removePhoto(i)}
-                      className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white"
+                      aria-label={`Remove page ${i + 1}`}
+                      className="absolute right-0 top-0 flex h-9 w-9 items-start justify-end p-1"
                     >
-                      <X className="h-3 w-3" />
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white"><X className="h-3.5 w-3.5" /></span>
                     </button>
                   </div>
                 ))}
@@ -535,11 +482,64 @@ export default function ReceivePage() {
                     className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-line-2 text-text-3 hover:border-ink hover:text-brand-text"
                   >
                     <Camera className="h-5 w-5" />
-                    <span className="text-[10px]">Add photo</span>
+                    <span className="text-xs">Add page</span>
                   </button>
                 )}
               </div>
-              <p className="mb-1.5 mt-3 text-xs font-medium text-text-2">What is it?</p>
+            </div>
+
+            {/* 2. Which order, if any */}
+            {pendingOrders.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-sm font-medium text-text">2. Which order is it for?</h3>
+                <div className="space-y-2" role="radiogroup" aria-label="Which order this delivery is for">
+                  {(selectedPO ? [selectedPO] : withoutOrder ? [] : pendingOrders).map((po) => (
+                    <button
+                      key={po.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selectedPO?.id === po.id}
+                      onClick={() => selectedPO?.id !== po.id && choosePO(po)}
+                      className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left ${selectedPO?.id === po.id ? "border-ink bg-raised" : "border-line bg-surface"}`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-text">{po.supplier}</span>
+                        <span className="block text-xs text-text-3">{po.orderNumber} &middot; {po.items.length} {po.items.length === 1 ? "item" : "items"}</span>
+                      </span>
+                      <span className="shrink-0 text-xs text-text-2">
+                        {po.status === "PARTIALLY_RECEIVED" ? "Part delivered" : po.deliveryDate ? formatRelativeDate(po.deliveryDate) : ""}
+                      </span>
+                    </button>
+                  ))}
+                  {!selectedPO && (
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={withoutOrder}
+                      onClick={() => choosePO(null)}
+                      className={`flex min-h-14 w-full items-center rounded-lg border px-3 py-2 text-left text-sm font-medium text-text ${withoutOrder ? "border-ink bg-raised" : "border-line bg-surface"}`}
+                    >
+                      There is no order
+                    </button>
+                  )}
+                  {(selectedPO || withoutOrder) && (
+                    <button onClick={() => { clearCount(); setSelectedPO(null); setWithoutOrder(false); }} className="min-h-11 text-sm text-text-2 underline">
+                      Choose another order
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {noOrder && (
+              <p className="rounded-lg bg-sunken px-3 py-2.5 text-sm text-text-2">
+                Make sure the whole page is clear to read, then save. The system reads it and adds the items to stock.
+              </p>
+            )}
+
+            {selectedPO && (<>
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-text-2">What paper is it?</p>
               <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="What paper came with the delivery">
                 {PAPERS.map((p) => (
                   <button
@@ -559,7 +559,7 @@ export default function ReceivePage() {
             </div>
 
             <div>
-              <h3 className="text-sm font-medium text-text">2. Count what arrived</h3>
+              <h3 className="text-sm font-medium text-text">3. Count what arrived</h3>
               <p className="text-xs text-text-2">Type 0 if an item didn&apos;t come. The office checks any difference.</p>
             </div>
 
@@ -569,7 +569,7 @@ export default function ReceivePage() {
                 const counted = (receivedQtys[item.id] ?? "") !== "";
 
                 return (
-                  <Card key={item.id} className={`overflow-hidden ${counted ? "border-ok/30" : ""}`}>
+                  <Card key={item.id} className={`overflow-hidden py-0 ${counted ? "border-ok/30" : ""}`}>
                     <div className="px-3 py-2.5">
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
@@ -615,6 +615,8 @@ export default function ReceivePage() {
               })}
             </div>
 
+            </>)}
+
             {/* Submit */}
             <div className="pb-16">
               {submitError && (
@@ -623,8 +625,8 @@ export default function ReceivePage() {
                 </div>
               )}
               <Button
-                className="w-full bg-ink hover:bg-ink-hover"
-                disabled={!!missingStep || submitting}
+                className="h-12 w-full bg-ink text-base hover:bg-ink-hover"
+                disabled={!!missingStep || submitting || compressing}
                 onClick={submitReceiving}
               >
                 {submitting ? (
@@ -632,7 +634,7 @@ export default function ReceivePage() {
                 ) : (
                   <FileText className="mr-1.5 h-4 w-4" />
                 )}
-                {submitting ? "Saving..." : (missingStep ?? "Save count")}
+                {submitting ? "Saving..." : (missingStep ?? "Save delivery")}
               </Button>
             </div>
           </div>

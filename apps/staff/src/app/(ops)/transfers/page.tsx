@@ -7,13 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "@celsius/ui";
 import { ArrowRightLeft, Plus, Search, ArrowRight, Loader2, X, Minus } from "lucide-react";
 
 type Transfer = {
   id: string;
   fromOutlet: string;
   toOutlet: string;
-  toOutletCode: string;
+  toOutletId: string;
   status: string;
   transferredBy: string;
   notes: string | null;
@@ -162,9 +163,11 @@ export default function TransferPage() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        alert(body?.error ?? `Couldn't mark this transfer received (${res.status}).`);
+        toast.error(body?.error ?? `Couldn't mark this transfer received (${res.status}).`);
       }
       await fetchTransfers(user?.outletId);
+    } catch {
+      toast.error("No connection. The transfer isn't received yet, try again.");
     } finally {
       setReceivingId(null);
     }
@@ -266,6 +269,44 @@ export default function TransferPage() {
     );
   }
 
+  // By id: the outlet list carries no code, so comparing codes never matched and
+  // "Mark received" never showed.
+  const arriving = (t: Transfer) => t.status === "PENDING" && t.toOutletId === user?.outletId;
+  const toReceive = transfers.filter(arriving);
+  const others = transfers.filter((t) => !arriving(t));
+  const transferCard = (t: Transfer) => (
+    <Card key={t.id} className="px-3 py-2.5">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="flex items-center gap-2 text-sm">
+            <span className="font-medium text-text">{t.fromOutlet}</span>
+            <ArrowRight className="h-3.5 w-3.5 text-text-3" />
+            <span className="font-medium text-text">{t.toOutlet}</span>
+          </div>
+          <p className="mt-0.5 text-xs text-text-3">
+            {t.items.length} item{t.items.length !== 1 ? "s" : ""} &middot; {formatDate(t.createdAt)} &middot; by {t.transferredBy}
+          </p>
+          <p className="mt-0.5 text-xs text-text-3">
+            {t.items.map((i) => `${i.quantity} ${i.package || "?"} ${i.product}`).join(", ")}
+          </p>
+        </div>
+        <Badge className={`text-[10px] ${statusColor(t.status)}`}>{t.status.toLowerCase()}</Badge>
+      </div>
+      {/* The receiving outlet confirms arrival; until then the
+          stock sits in neither outlet's books. */}
+      {arriving(t) && (
+        <Button
+          className="mt-2 h-11 w-full bg-ok hover:bg-ok"
+          disabled={receivingId === t.id}
+          onClick={() => markReceived(t)}
+        >
+          {receivingId === t.id ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+          Mark received
+        </Button>
+      )}
+    </Card>
+  );
+
   return (
     <>
       <TopBar title="Transfers" />
@@ -276,45 +317,21 @@ export default function TransferPage() {
             New transfer
           </Button>
 
+          {toReceive.length > 0 && (
+            <div>
+              <h2 className="text-sm font-semibold text-text">To receive</h2>
+              <p className="mb-2 text-xs text-text-2">Check what arrived, then mark it received.</p>
+              <div className="space-y-2">{toReceive.map(transferCard)}</div>
+            </div>
+          )}
+
           <div>
             <h2 className="mb-2 text-sm font-semibold text-text">Recent transfers</h2>
             <div className="space-y-2">
-              {transfers.length === 0 && (
+              {others.length === 0 && (
                 <p className="py-6 text-center text-sm text-text-3">No transfers yet</p>
               )}
-              {transfers.map((t) => (
-                <Card key={t.id} className="px-3 py-2.5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-2 text-sm">
-                        <span className="font-medium text-text">{t.fromOutlet}</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-text-3" />
-                        <span className="font-medium text-text">{t.toOutlet}</span>
-                      </div>
-                      <p className="mt-0.5 text-xs text-text-3">
-                        {t.items.length} item{t.items.length !== 1 ? "s" : ""} &middot; {formatDate(t.createdAt)} &middot; by {t.transferredBy}
-                      </p>
-                      <p className="mt-0.5 text-xs text-text-3">
-                        {t.items.map((i) => `${i.quantity} ${i.package || "?"} ${i.product}`).join(", ")}
-                      </p>
-                    </div>
-                    <Badge className={`text-[10px] ${statusColor(t.status)}`}>{t.status.toLowerCase()}</Badge>
-                  </div>
-                  {/* The receiving outlet confirms arrival; until then the
-                      stock sits in neither outlet's books. */}
-                  {t.status === "PENDING" && t.toOutletCode === userOutlet?.code && (
-                    <Button
-                      size="sm"
-                      className="mt-2 w-full bg-ok hover:bg-ok"
-                      disabled={receivingId === t.id}
-                      onClick={() => markReceived(t)}
-                    >
-                      {receivingId === t.id ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-                      Mark received
-                    </Button>
-                  )}
-                </Card>
-              ))}
+              {others.map(transferCard)}
             </div>
           </div>
         </div>
