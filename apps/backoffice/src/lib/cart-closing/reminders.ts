@@ -14,9 +14,10 @@ import {
 } from "@celsius/shared";
 import { sendCartPayCta, sendCartQuoteActionButtons } from "./interactive";
 import { isCartWindowOpen } from "./window";
+import { undeliveredReason } from "./delivery";
 import { preserveCartTestFlags } from "./test-mode";
 import { cartCheckoutIsFresh, readCollectedCartDetails, type CollectedCartDetails } from "./flow-inbound";
-import { readCartNeedsHuman } from "./handoff";
+import { handOffCartThread, readCartNeedsHuman } from "./handoff";
 
 const REMINDER_DELAY_MS = 2 * 60 * 60 * 1000;
 const REMINDER_LATEST_MS = 23 * 60 * 60 * 1000;
@@ -113,6 +114,8 @@ export async function runCartClosingReminders(now: Date = new Date()): Promise<{
           next: { ...collected, quoteReminderSent: true },
         });
         quoteReminders += 1;
+      } else {
+        await handOffCartThread({ threadId: thread.id, reason: undeliveredReason(sent.error), now });
       }
       continue;
     }
@@ -145,6 +148,8 @@ export async function runCartClosingReminders(now: Date = new Date()): Promise<{
           next: { ...collected, depositReminderSent: true },
         });
         depositReminders += 1;
+      } else {
+        await handOffCartThread({ threadId: thread.id, reason: undeliveredReason(sent.error), now });
       }
     }
   }

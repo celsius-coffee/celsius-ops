@@ -4,8 +4,11 @@ import { AuthError, getUserFromHeaders, requireRole, type SessionUser } from "@/
 import { computeDepositAmount } from "@/lib/inventory/deposit";
 import { mintPlaceholderNumber, placeholderIdsOnCancelledPo } from "@/lib/inventory/placeholder-number";
 import { notePurchaseOrderSentByHand, sendPurchaseOrder } from "@/lib/inventory/procurement-po-send";
+import { orderGroupState } from "@/lib/supplier-groups/order-state";
 import { guardOrderLinePrices, type PoLineInput } from "@/lib/inventory/po-price-guard";
 import { poTransitionError } from "@/lib/inventory/po-status";
+import { isBuyerDraft, isBuyerOrder, markEdited } from "@/lib/inventory/buyer-order-tag";
+import { approvedBeforeRule, canApprovePo, loadPoApprovalRule, poApprovalError, poApproverWords } from "@celsius/shared";
 
 // Middleware skips /api/*, so every handler gates itself. Reading a PO needs a
 // backoffice session; changing or deleting one needs a purchasing role.
@@ -43,7 +46,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       },
     });
     if (!order) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    return NextResponse.json(order);
+    const group = await orderGroupState(order.status === "APPROVED" ? [order.id] : []);
+    return NextResponse.json({ ...order, supplierGroup: order.supplier?.waGroupName ? { name: order.supplier.waGroupName, on: group.on, status: group.status.get(order.id) ?? null } : null });
   } catch (err) {
     console.error("[orders/[id] GET]", err);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
@@ -69,6 +73,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         id: true,
         status: true,
         deliveryCharge: true,
+        clientRequestId: true,
+        approvedById: true,
+        approvedAt: true,
+        approvedBy: { select: { role: true } },
         items: { select: { id: true, productId: true, productPackageId: true, quantity: true, unitPrice: true } },
       },
     });
@@ -89,6 +97,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
     }
     const statusChanged = !!status && status !== existingOrder.status;
+
+    // Only the named approver approves, and only an approved order goes out.
+    const rule = await loadPoApprovalRule(prisma);
+    const approval = { approvedById: existingOrder.approvedById, approvedByRole: existingOrder.approvedBy?.role ?? null, approvedAt: existingOrder.approvedAt };
+    if (status) {
+      const approvalError = poApprovalError(rule, { from: existingOrder.status, to: status, by: caller, approval });
+      if (approvalError) return NextResponse.json({ error: approvalError, code: "NEEDS_APPROVAL" }, { status: 403 });
+    }
+    // The Buyer agent rewrites its own suggestions each morning, never one a person changed.
+    if (isBuyerDraft(existingOrder.clientRequestId)) data.clientRequestId = markEdited(existingOrder.clientRequestId);
 
     // Block PO cancellation if any linked invoice is INITIATED / DEPOSIT_PAID
     // / PAID — those represent payments mid-flight or money already moved
@@ -209,6 +227,30 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         });
         if (!priceGuard.ok) return priceGuard.response;
       }
+    }
+
+    // What was approved is what goes out: changed lines on an approved order
+    // need approval again, unless the approver is the one changing them. An
+    // order approved before the rule started is left as it was.
+    const linesChanged = !!itemEdits?.some((e) => {
+      const line = lineById.get(e.id);
+      return e.remove || (e.quantity !== undefined && e.quantity !== Number(line?.quantity)) || (e.unitPrice !== undefined && e.unitPrice !== Number(line?.unitPrice));
+    });
+    if (linesChanged && existingOrder.status === "APPROVED" && !approvedBeforeRule(rule, approval)) {
+      if (canApprovePo(rule, caller)) {
+        data.approvedById = caller.id;
+        data.approvedAt = new Date();
+      } else if (statusChanged && status !== "CANCELLED") {
+        return NextResponse.json({ error: `Not sent. The order changed, so ${poApproverWords(rule)} needs to approve it again.`, code: "NEEDS_APPROVAL" }, { status: 403 });
+      } else if (!statusChanged) {
+        data.status = "PENDING_APPROVAL";
+        data.approvedById = null;
+        data.approvedAt = null;
+      }
+    }
+    // A message still waiting for the phone was written from the old lines.
+    if (existingOrder.status === "APPROVED" && (linesChanged || statusChanged)) {
+      await prisma.supplierOutbox.updateMany({ where: { source: "order", orderIds: { has: id }, status: "QUEUED" }, data: { status: "CANCELLED", note: "The order changed before it was sent" } });
     }
 
     // Update individual items (quantity, unitPrice, or remove) — every write
@@ -376,11 +418,17 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
     const { id } = await params;
 
-    const order = await prisma.order.findUnique({ where: { id }, select: { status: true } });
+    const order = await prisma.order.findUnique({ where: { id }, select: { status: true, clientRequestId: true } });
     if (!order) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    if (!["DRAFT", "CANCELLED"].includes(order.status)) {
-      return NextResponse.json({ error: "Only draft or cancelled orders can be deleted" }, { status: 400 });
+    // A deleted suggestion is kept as cancelled, so the Buyer doesn't suggest the same items again tomorrow.
+    if (["DRAFT", "PENDING_APPROVAL"].includes(order.status) && isBuyerOrder(order.clientRequestId)) {
+      await prisma.order.update({ where: { id }, data: { status: "CANCELLED" } });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (!["DRAFT", "PENDING_APPROVAL", "CANCELLED"].includes(order.status)) {
+      return NextResponse.json({ error: "Only draft, unapproved or cancelled orders can be deleted" }, { status: 400 });
     }
 
     // Wrap delete operations in a transaction

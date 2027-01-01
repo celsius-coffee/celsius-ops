@@ -344,7 +344,6 @@ export const NAV_TABS: GrantTab[] = [
       {
         label: "System",
         modules: [
-          m("settings", "stock-count", "Stock Count"),
           m("settings", "integrations", "Integrations"),
           m("settings", "system", "System"),
         ],

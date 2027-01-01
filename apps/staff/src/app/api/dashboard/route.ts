@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { STANDALONE_BILL_WHERE } from "@celsius/db";
+import { loadStockJobs } from "@/lib/stock-jobs";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -18,19 +19,13 @@ export async function GET(req: NextRequest) {
   const now = new Date();
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-  // MYT day start, not the server's UTC one (Vercel runs UTC → server midnight
-  // is 08:00 MYT). "Stock count done today?" was wrong for the opening crew.
-  const mytToday = now.toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
-  const todayStart = new Date(`${mytToday}T00:00:00+08:00`);
-
   const [
     recentOrders,
     recentReceivings,
     wasteAgg,
     pendingOrders,
     sentOrders,
-    todayCheck,
-    lastCheck,
+    stockJobs,
     weeklyOrderAgg,
     weeklyOrderCount,
     recentBills,
@@ -68,17 +63,8 @@ export async function GET(req: NextRequest) {
       where: { status: { in: ["SENT", "APPROVED", "AWAITING_DELIVERY"] }, ...outletFilter },
       select: { supplier: { select: { name: true } } },
     }),
-    // Today's stock check
-    prisma.stockCount.findFirst({
-      where: { createdAt: { gte: todayStart }, ...outletFilter },
-      select: { id: true },
-    }),
-    // Last stock check ever
-    prisma.stockCount.findFirst({
-      where: outletFilter,
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    }),
+    // Sunday's count and transfers on the way in, for one outlet
+    outletId ? loadStockJobs(outletId, now) : null,
     // Weekly spending (aggregated in DB)
     prisma.order.aggregate({
       where: { createdAt: { gte: weekAgo }, ...outletFilter },
@@ -106,8 +92,7 @@ export async function GET(req: NextRequest) {
   const wasteTotal = Number(wasteAgg._sum.costAmount ?? 0);
 
   return NextResponse.json({
-    stockCheckDone: !!todayCheck,
-    lastCheckTime: lastCheck?.createdAt?.toISOString() ?? null,
+    ...(stockJobs ?? { countDue: false, countDone: false, countOpen: false, lastCheckTime: null, transfersIn: [] }),
     pendingApprovals: pendingOrders,
     deliveriesExpected: sentOrders.length,
     deliverySuppliers: sentOrders.map((o) => o.supplier?.name ?? "Unknown"),

@@ -4,8 +4,6 @@
 
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveOwner } from "./router";
-import { sendOpsDigest } from "./sender";
 import type { Assignee, Breach } from "./types";
 
 export interface LedgerAlert {
@@ -22,8 +20,7 @@ export interface LedgerAlert {
 // A churning dedupeKey (e.g. hashing volatile state, like the menu-86 set-hash
 // that re-fired ~23x on 2026-07-03 because availability flapped) silently emits
 // dozens. This caps NEW alerts per (signal, outlet, day) so ANY future dedupe
-// bug is stopped at the source AND pages the owner once — instead of blasting
-// staff until someone reads the logs. The cap is a backstop, not the primary
+// bug is stopped at the source. The cap is a backstop, not the primary
 // mechanism: a correct dedupeKey never approaches it.
 //
 // Singletons should be ~1/outlet/day (tight cap). The per-entity signals run
@@ -51,9 +48,8 @@ function suppressedStub(breach: Breach): LedgerAlert {
   return { id: "", dedupeKey: breach.dedupeKey, status: "SUPPRESSED", assigneeUserId: null, summary: breach.summary, outletId: breach.outletId };
 }
 
-// Log + page the owner ONCE per (signal, outlet, day). The marker row's unique
-// dedupeKey is the once-per-day dedup: the owner DM only sends when the marker
-// create succeeds (first trip). Best-effort — never throws into the caller.
+// Log it, and leave ONE marker row per (signal, outlet, day) via the unique
+// dedupeKey. Best-effort — never throws into the caller.
 async function handleRunaway(breach: Breach, count: number, cap: number): Promise<void> {
   console.error(
     `[ledger] RUNAWAY ${breach.signal} @outlet ${breach.outletId}: ${count} alerts today (cap ${cap}) — suppressing further sends; a dedupeKey is likely churning`,
@@ -71,17 +67,10 @@ async function handleRunaway(breach: Breach, count: number, cap: number): Promis
         status: "OPEN",
       },
     });
-    // Marker created => first trip today => tell the owner.
-    const owner = await resolveOwner();
-    if (owner?.phone) {
-      await sendOpsDigest(owner.phone, "Ops nudge auto-suppressed", [
-        `${breach.signal} fired ${count}+ times today at one outlet and was capped. Likely a loop or dedupe bug, not real events. Check the ops nudges.`,
-      ]);
-    }
   } catch (err) {
-    // P2002 = already alerted today (marker exists) — expected, stay silent.
+    // P2002 = already marked today (marker exists) — expected, stay silent.
     if ((err as { code?: string } | null)?.code !== "P2002") {
-      console.error("[ledger] runaway owner-alert failed:", err);
+      console.error("[ledger] runaway marker failed:", err);
     }
   }
 }
@@ -109,8 +98,8 @@ export async function recordBreach(
   if (existing) return { alert: existing, isNew: false };
 
   // Runaway guard: a genuinely-new dedupeKey, but has this (signal, outlet)
-  // already blown its daily cap? If so a dedupeKey is churning — suppress the
-  // send and page the owner once, rather than blast staff all day.
+  // already blown its daily cap? If so a dedupeKey is churning — suppress
+  // it rather than fill the ledger.
   const cap = SINGLETON_SIGNALS.has(breach.signal) ? RUNAWAY_CAP_SINGLETON : RUNAWAY_CAP_MULTI;
   const todayCount = await prisma.opsAlert.count({
     where: { signal: breach.signal, outletId: breach.outletId, createdAt: { gte: mytDayStart() } },

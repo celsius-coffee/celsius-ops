@@ -62,6 +62,25 @@ export function moneyHasMoved(status: string | null | undefined): boolean {
   return !!status && (MONEY_MOVED_STATUSES as readonly string[]).includes(status);
 }
 
+/** Where a bill goes when a payment that was started is rejected. */
+export function statusAfterCancelledPayment(bill: { amountPaid: unknown; depositPaidAt: Date | null }): "PENDING" | "DEPOSIT_PAID" | "PARTIALLY_PAID" {
+  if (!(Number(bill.amountPaid ?? 0) > 0)) return "PENDING";
+  return bill.depositPaidAt ? "DEPOSIT_PAID" : "PARTIALLY_PAID";
+}
+
+export type PaymentEffect = { status: "PAID" | "DEPOSIT_PAID" | "PARTIALLY_PAID"; amountPaid: number };
+
+/**
+ * What a payment of `payment` does to a bill. The bill is paid only when the
+ * money covers what is still owed (within 50 sen); less than that is a deposit
+ * or a part payment.
+ */
+export function paymentEffect(bill: { amount: number; amountPaid: number; depositAmount: number | null }, payment: number): PaymentEffect {
+  if (payment >= bill.amount - bill.amountPaid - 0.5) return { status: "PAID", amountPaid: bill.amount };
+  const amountPaid = Math.round((bill.amountPaid + payment) * 100) / 100;
+  return { status: bill.depositAmount !== null && Math.abs(amountPaid - bill.depositAmount) <= 0.01 ? "DEPOSIT_PAID" : "PARTIALLY_PAID", amountPaid };
+}
+
 /**
  * Invoice vs order total tolerance: max(RM 5, 2 % of the order total). Below it
  * the difference is rounding / a delivery charge; above it someone should look.

@@ -1,10 +1,11 @@
 "use client";
 
+import { usePoApproval } from "@/lib/inventory/use-po-approval";
 import { useState, useEffect, useCallback, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { SendOrderByHand } from "@/components/inventory/SendOrderByHand";
+import { SendOrderByHand, type SupplierGroup } from "@/components/inventory/SendOrderByHand";
 import { buildOrderMessage } from "@/lib/inventory/order-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +40,7 @@ type OrderDetail = {
   notes: string | null;
   deliveryDate: string | null;
   outlet: { id: string; name: string; address?: string | null };
+  supplierGroup?: SupplierGroup | null;
   supplier: {
     id: string;
     name: string;
@@ -72,6 +74,7 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
 export default function EditOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const approval = usePoApproval();
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -238,7 +241,7 @@ export default function EditOrderPage({ params }: { params: Promise<{ id: string
               Save Changes
             </Button>
           )}
-          {isDraft && (
+          {isDraft && approval.canApprove && (
             <Button onClick={() => saveOrder(true)} disabled={saving} className="bg-ink text-on-ink hover:bg-ink-hover">
               {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
               Approve
@@ -248,6 +251,9 @@ export default function EditOrderPage({ params }: { params: Promise<{ id: string
       </div>
 
       <div className="mx-auto max-w-3xl space-y-6">
+        {isDraft && approval.ready && !approval.canApprove && (
+          <p className="rounded-lg border border-line bg-warn-soft p-3 text-sm text-warn-text">Waiting for {approval.approver} to approve. It can&apos;t be sent before that.</p>
+        )}
         {isApproved && (
           <div className="rounded-lg border bg-surface p-4">
             <p className="text-sm font-semibold text-text">Send this order</p>
@@ -256,6 +262,7 @@ export default function EditOrderPage({ params }: { params: Promise<{ id: string
             <SendOrderByHand
               orderId={order.id}
               phone={order.supplier?.phone}
+              group={order.supplierGroup}
               message={message}
               blockedReason={hasUnsavedChanges ? "Save your changes first, so the message matches the order." : undefined}
               onSent={() => router.push("/inventory/orders")}

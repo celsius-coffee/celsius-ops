@@ -313,4 +313,10 @@ describe("WhatsApp cart closing test mode routing", () => {
       }),
     );
   });
+
+  it("sends a person with only a WhatsApp user ID straight to the closing agent", async () => {
+    await inbound("MY.1000000000000001", "Hi");
+    expect(closing).toHaveBeenCalledWith(expect.objectContaining({ fromNumber: "MY.1000000000000001" }));
+    expect(intake).not.toHaveBeenCalled();
+  });
 });

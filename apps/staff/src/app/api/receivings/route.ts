@@ -1,13 +1,31 @@
 import { NextResponse, NextRequest, after } from "next/server";
-import { isWaitingForInvoice, PAPER_NOTE, paperUse, parseDeliveryPaper, resolveReceiptPackages, moveStock } from "@celsius/db";
+import {
+  isDeliveryOrder, isWaitingForCount, isWaitingForInvoice, moveStock, nextPlaceholderNumber, openPaperLines, PAPER_NOTE, paperUse, parseDeliveryPaper, poLineFor,
+  reconcilePoReceipts, resolveReceiptPackages, usualDeposit, withNumberRetry,
+  type PaperRead,
+} from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { checkModuleAccess } from "@/lib/check-module-access";
 import { logActivity } from "@/lib/activity-log";
 import { aiPrefillInvoice } from "@/lib/ai-prefill";
+import { readDeliveryPaper } from "@/lib/read-delivery-paper";
 
 // Room for the invoice read that runs after the count is saved (45 s limit).
 export const maxDuration = 60;
+
+type ReceivedItem = { productId: string; productPackageId?: string; orderedQty?: number; receivedQty: number; expiryDate?: string; discrepancyReason?: string };
+
+/** The same person sending the same count within this time is a repeat, not a second delivery. */
+const REPEAT_MS = 5 * 60_000;
+
+/** Thrown inside the save to undo it and tell the person why. */
+class Refused extends Error {
+  constructor(readonly status: number, message: string, readonly details?: string[]) {
+    super(message);
+  }
+}
+const refuse = (status: number, message: string, details?: string[]) => new Refused(status, message, details);
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -44,9 +62,9 @@ export async function GET(req: NextRequest) {
         orderId: true,
         status: true,
         notes: true,
-        invoicePhotos: true,
+        paperRead: true,
         receivedAt: true,
-        order: { select: { orderNumber: true } },
+        order: { select: { orderNumber: true, clientRequestId: true, approvedById: true } },
         invoice: { select: { billRef: true } },
         outlet: { select: { name: true } },
         supplier: { select: { name: true } },
@@ -70,28 +88,43 @@ export async function GET(req: NextRequest) {
     prisma.receiving.count({ where }),
   ]);
 
-  const mapped = receivings.map((r) => ({
-    id: r.id,
-    orderId: r.orderId,
-    orderNumber: r.order?.orderNumber ?? r.invoice?.billRef ?? "Ad-hoc",
-    outlet: r.outlet.name,
-    supplier: r.supplier?.name ?? "Unknown",
-    receivedBy: r.receivedBy.name,
-    receivedAt: r.receivedAt.toISOString(),
-    status: r.status,
-    notes: r.notes,
-    photoCount: r.invoicePhotos.length,
-    items: r.items.map((i) => ({
-      id: i.id,
-      product: i.product.name,
-      sku: i.product.sku,
-      package: i.productPackage?.packageLabel ?? "",
-      orderedQty: i.orderedQty ? Number(i.orderedQty) : null,
-      receivedQty: Number(i.receivedQty),
-      expiryDate: i.expiryDate?.toISOString().split("T")[0] ?? null,
-      discrepancyReason: i.discrepancyReason,
-    })),
-  }));
+  // Photos are kept inline, so count them in the database instead of loading them.
+  const photoCounts = receivings.length
+    ? await prisma.$queryRaw<{ id: string; n: number }[]>`
+        SELECT id, cardinality("invoicePhotos")::int AS n FROM "Receiving" WHERE id = ANY(${receivings.map((r) => r.id)})`
+    : [];
+  const photosOf = new Map(photoCounts.map((p) => [p.id, p.n]));
+  const mapped = receivings.map((r) => {
+    const read = r.paperRead as unknown as PaperRead | null;
+    const photoCount = photosOf.get(r.id) ?? 0;
+    return {
+      id: r.id,
+      orderId: r.orderId,
+      orderNumber: (isDeliveryOrder(r.order?.clientRequestId) ? null : r.order?.orderNumber) ?? r.invoice?.billRef ?? "No order",
+      outlet: r.outlet.name,
+      supplier: r.supplier?.name ?? read?.supplierName ?? null,
+      // The system found its order; staff can still say what really came.
+      toCount: isWaitingForCount(r) && (r.order?.approvedById !== session.id || session.role === "OWNER" || session.role === "ADMIN"),
+      // Where the photo has got to.
+      paper: r.orderId || r.items.length || (!read && photoCount === 0) ? null : !read ? "reading" : read.status === "failed" ? "unread" : null,
+      linesForOffice: openPaperLines(read),
+      receivedBy: r.receivedBy.name,
+      receivedAt: r.receivedAt.toISOString(),
+      status: r.status,
+      notes: r.notes,
+      photoCount,
+      items: r.items.map((i) => ({
+        id: i.id,
+        product: i.product.name,
+        sku: i.product.sku,
+        package: i.productPackage?.packageLabel ?? "",
+        orderedQty: i.orderedQty ? Number(i.orderedQty) : null,
+        receivedQty: Number(i.receivedQty),
+        expiryDate: i.expiryDate?.toISOString().split("T")[0] ?? null,
+        discrepancyReason: i.discrepancyReason,
+      })),
+    };
+  });
 
   return NextResponse.json({ data: mapped, total, limit, offset });
 }
@@ -106,298 +139,209 @@ export async function POST(req: NextRequest) {
   const session = guard.session;
 
   const body = await req.json();
-  const { orderId, outletId, supplierId, items, notes, status, invoicePhotos } = body;
+  const { orderId, notes, status, invoicePhotos } = body;
+  const items: ReceivedItem[] = Array.isArray(body.items) ? body.items : [];
   const paper = parseDeliveryPaper(body.paper);
-
-  // Staff/managers may only record receivings for their own outlet.
+  if (items.some((i) => !i?.productId || !Number.isFinite(Number(i.receivedQty)) || Number(i.receivedQty) < 0)) {
+    return NextResponse.json({ error: "Every item needs a count of 0 or more." }, { status: 400 });
+  }
+  const photos: string[] = Array.isArray(invoicePhotos) ? invoicePhotos.filter((p) => typeof p === "string" && p) : [];
+  // The photo is enough: the system reads it, links the lines to items and
+  // finds the order (owner, 1 Jan 2027). The manager app still sends the order
+  // and the count together.
+  if (items.length === 0 && (orderId || photos.length === 0)) {
+    return NextResponse.json({ error: orderId ? "Count at least one item." : "Take a photo of the DO or invoice." }, { status: 400 });
+  }
   const isAdmin = session.role === "OWNER" || session.role === "ADMIN";
-  if (!isAdmin && outletId !== session.outletId) {
-    return NextResponse.json({ error: "Cannot record receiving for another outlet" }, { status: 403 });
-  }
 
-  // PO ordered quantities by product+package, used to backfill orderedQty.
-  const orderedQtyMap = new Map<string, number>();
-  // PO package per product — receivings are counted in the PO's package unit,
-  // so we use this to convert receivedQty to base UOM before touching stock.
-  const poPkgMap = new Map<string, string | null>();
-  const resolveOrderedQty = (i: { productId: string; productPackageId?: string; orderedQty?: number }): number | null => {
-    if (i.orderedQty !== undefined && i.orderedQty !== null) return i.orderedQty;
-    if (!orderId) return null;
-    return orderedQtyMap.get(`${i.productId}::${i.productPackageId ?? ""}`) ?? null;
-  };
+  // The delivery, its stock, the PO and the bill are saved together or not at
+  // all. The PO row is locked first, so a double tap waits for the first save
+  // and is then told the order is already received, instead of adding the
+  // goods twice.
+  const save = () =>
+    prisma.$transaction(
+      async (tx) => {
+        if (orderId) await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+        const order = orderId
+          ? await tx.order.findUnique({
+              where: { id: orderId },
+              select: {
+                status: true, approvedById: true, outletId: true, supplierId: true,
+                items: { select: { productId: true, productPackageId: true, quantity: true, productPackage: { select: { conversionFactor: true } } } },
+                receivings: { select: { createdAt: true, receivedById: true, items: { select: { productId: true, receivedQty: true } } } },
+              },
+            })
+          : null;
+        if (orderId && !order) throw refuse(404, "Order not found.");
 
-  let receivingStatus = status || "COMPLETE";
-  if (orderId) {
-    // Receivable from SENT onwards — procurement must have transmitted the PO
-    // to the supplier before goods would be in transit. Credit-term suppliers
-    // can still deliver days/weeks before the invoice arrives, so we don't
-    // require an attached invoice at receive time.
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-      select: { status: true, approvedById: true },
-    });
-    // The person who approved the order doesn't also count what arrived.
-    // Owners and admins can, so a delivery is never stuck at the door.
-    if (order?.approvedById && order.approvedById === session.id && !isAdmin) {
-      return NextResponse.json(
-        { error: "You approved this order, so someone else at the outlet needs to count the delivery." },
-        { status: 403 },
-      );
-    }
-    const RECEIVABLE = ["SENT", "AWAITING_DELIVERY", "PARTIALLY_RECEIVED"];
-    if (order && !RECEIVABLE.includes(order.status)) {
-      const msg =
-        order.status === "COMPLETED" ? "Order already fully received." :
-        order.status === "CANCELLED" ? "Order was cancelled and cannot be received." :
-        "PO must be Sent to the supplier before goods can be received. Ask procurement to send it first.";
-      return NextResponse.json({ error: msg }, { status: 400 });
-    }
+        // With a PO, the outlet and supplier are the PO's, whatever was sent.
+        const outletId: string = order?.outletId ?? body.outletId;
+        const supplierId: string | null = order ? order.supplierId : body.supplierId || null;
+        // Staff/managers may only record receivings for their own outlet.
+        if (!isAdmin && outletId !== session.outletId) throw refuse(403, "Cannot record receiving for another outlet");
 
-    // Auto-derive orderedQty from the PO server-side (the client may omit it),
-    // so short-delivery tracking survives even though the PO reconcile below
-    // overwrites OrderItem.quantity with the received total.
-    const poItems = await prisma.orderItem.findMany({
-      where: { orderId },
-      select: { productId: true, productPackageId: true, quantity: true },
-    });
-    for (const oi of poItems) {
-      orderedQtyMap.set(`${oi.productId}::${oi.productPackageId ?? ""}`, Number(oi.quantity));
-      if (!poPkgMap.has(oi.productId)) poPkgMap.set(oi.productId, oi.productPackageId ?? null);
-    }
+        if (order) {
+          // The person who approved the order doesn't also count what arrived.
+          // Owners and admins can, so a delivery is never stuck at the door.
+          if (order.approvedById === session.id && !isAdmin) {
+            throw refuse(403, "You approved this order, so someone else at the outlet needs to count the delivery.");
+          }
+          // Receivable from SENT onwards. Credit-term suppliers can deliver
+          // before the invoice arrives, so no invoice is required here.
+          if (!["SENT", "AWAITING_DELIVERY", "PARTIALLY_RECEIVED"].includes(order.status)) {
+            throw refuse(
+              400,
+              order.status === "COMPLETED" ? "Order already fully received." :
+              order.status === "CANCELLED" ? "Order was cancelled and cannot be received." :
+              "PO must be Sent to the supplier before goods can be received. Ask procurement to send it first.",
+            );
+          }
+          // A short delivery leaves the PO receivable, so the same count sent
+          // again seconds later is caught here rather than by the status.
+          const key = (list: { productId: string; receivedQty: unknown }[]) => list.map((i) => `${i.productId}:${Number(i.receivedQty)}`).sort().join("|");
+          const again = order.receivings.some((r) => r.receivedById === session.id && Date.now() - r.createdAt.getTime() < REPEAT_MS && key(r.items) === key(items));
+          if (again) throw refuse(409, "This delivery is already saved.");
+        }
 
-    const hasShort = items.some((i: { productId: string; productPackageId?: string; orderedQty?: number; receivedQty: number }) => {
-      const ordered = resolveOrderedQty(i);
-      return ordered !== null && i.receivedQty < ordered;
-    });
-    if (hasShort) receivingStatus = "PARTIAL";
-  }
+        if (!order && items.length === 0) {
+          // The same photo sent again after a dropped connection.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('receive:' || ${session.id}::text, 0))`;
+          const again = await tx.receiving.findFirst({
+            where: { receivedById: session.id, outletId, createdAt: { gte: new Date(Date.now() - REPEAT_MS) }, invoicePhotos: { equals: photos } },
+          });
+          if (again) return { receiving: again, readInvoiceId: null, repeat: true };
+        }
 
-  // Resolve every line to a package BEFORE writing anything. A missing package
-  // used to fall through to factor 1 — "5 cartons" of milk booked as 5 ml — and
-  // that silent guess accounted for 23% of receipts since June. Determined cases
-  // (explicit choice, PO line, sole package, product with no packages at all)
-  // resolve; only a genuinely ambiguous line is refused.
-  const recvLines = (items as Array<{ productId: string; productPackageId?: string }>).map((i) => ({
-    productId: i.productId,
-    productPackageId: i.productPackageId ?? null,
-  }));
-  const pkgOptions = await prisma.productPackage.findMany({
-    where: { productId: { in: [...new Set(recvLines.map((l) => l.productId))] } },
-    select: { id: true, productId: true, packageLabel: true, conversionFactor: true },
-  });
-  const productNames = new Map(
-    (
-      await prisma.product.findMany({
-        where: { id: { in: [...new Set(recvLines.map((l) => l.productId))] } },
-        select: { id: true, name: true },
-      })
-    ).map((p) => [p.id, p.name]),
-  );
-  const resolution = resolveReceiptPackages(recvLines, {
-    packages: pkgOptions.map((p) => ({ ...p, conversionFactor: Number(p.conversionFactor) })),
-    poPackageByProduct: poPkgMap,
-    productNames,
-  });
-  if (!resolution.ok) {
-    return NextResponse.json(
-      {
-        error: "Choose a package for every item before receiving.",
-        details: resolution.errors.map((e) => e.message),
-      },
-      { status: 400 },
-    );
-  }
-  const resolved = resolution.resolved;
-
-  // The delivery and its stock are saved together. Goods are received in a
-  // package unit ("12 bottles") but stock is kept in base UOM, so each line is
-  // multiplied by the factor resolved above; reusing `resolved` keeps the stored
-  // row and the balance in step.
-  const receiving = await prisma.$transaction(
-    async (tx) => {
-      const created = await tx.receiving.create({
-        data: {
-          orderId: orderId || null,
-          outletId,
-          supplierId,
-          receivedById: session.id,
-          status: receivingStatus,
-          notes: [paper ? PAPER_NOTE[paper] : null, notes || null].filter(Boolean).join(" ") || null,
-          invoicePhotos: invoicePhotos || [],
-          items: {
-            create: items.map((i: { productId: string; productPackageId?: string; orderedQty?: number; receivedQty: number; expiryDate?: string; discrepancyReason?: string }, idx: number) => ({
-              productId: i.productId,
-              // Persist the RESOLVED package. The row historically stored only the
-              // client's explicit value, which left 71% of ReceivingItems
-              // unconvertible for costing (finance-warehouse check 21) — and left
-              // receiving and counting denominated differently, so no stock
-              // reconciliation could ever tie out.
-              productPackageId: resolved[idx].productPackageId,
-              orderedQty: resolveOrderedQty(i),
-              receivedQty: i.receivedQty,
-              expiryDate: i.expiryDate ? new Date(i.expiryDate) : null,
-              discrepancyReason: i.discrepancyReason || null,
-            })),
-          },
-        },
-      });
-
-      const received = (items as Array<{ productId: string; receivedQty: number }>)
-        .map((i, idx) => ({ productId: i.productId, quantity: Number(i.receivedQty) * resolved[idx].conversionFactor }))
-        .filter((l) => Number.isFinite(l.quantity));
-      await moveStock(tx, outletId, received, {
-        reason: "RECEIVED",
-        refType: "Receiving",
-        refId: created.id,
-        actorId: session.id,
-      });
-      return created;
-    },
-    { timeout: 20_000 },
-  );
-
-  // PO reconciliation: hard-overwrite each PO line to reflect cumulative
-  // receivedQty so the PO total matches what the supplier should bill us.
-  // Discrepancy is preserved on receiving rows (orderedQty vs receivedQty).
-  if (orderId) {
-    const allReceivings = await prisma.receiving.findMany({
-      where: { orderId },
-      select: {
-        items: {
-          select: { productId: true, productPackageId: true, receivedQty: true, orderedQty: true },
-        },
-      },
-    });
-    const cumulativeByLine = new Map<string, number>();
-    for (const r of allReceivings) {
-      for (const it of r.items) {
-        const key = `${it.productId}::${it.productPackageId ?? ""}`;
-        cumulativeByLine.set(key, (cumulativeByLine.get(key) ?? 0) + Number(it.receivedQty));
-      }
-    }
-
-    // Is anything still short across ALL deliveries so far? Judged against the
-    // ORIGINAL ordered qty snapshotted on each receiving line — OrderItem.quantity
-    // is overwritten below, so on a follow-up delivery it no longer holds the
-    // original target (take the MAX across receivings: the first one saw the
-    // pre-overwrite PO). Lines never touched by any receiving keep the legacy
-    // assumption (recorded-complete), same as the per-request hasShort check.
-    const originalOrdered = new Map<string, number>();
-    for (const r of allReceivings) {
-      for (const it of r.items) {
-        if (it.orderedQty == null) continue;
-        const key = `${it.productId}::${it.productPackageId ?? ""}`;
-        originalOrdered.set(key, Math.max(originalOrdered.get(key) ?? 0, Number(it.orderedQty)));
-      }
-    }
-    let stillShort = false;
-    for (const [key, cum] of cumulativeByLine) {
-      const ordered = originalOrdered.get(key);
-      if (ordered !== undefined && cum < ordered) {
-        stillShort = true;
-        break;
-      }
-    }
-
-    const orderItems = await prisma.orderItem.findMany({
-      where: { orderId },
-      select: { id: true, productId: true, productPackageId: true, unitPrice: true, quantity: true },
-    });
-
-    let newTotalAmount = 0;
-    for (const oi of orderItems) {
-      const key = `${oi.productId}::${oi.productPackageId ?? ""}`;
-      const cumReceived = cumulativeByLine.get(key);
-      const newQty = cumReceived ?? Number(oi.quantity);
-      const lineTotal = newQty * Number(oi.unitPrice);
-      newTotalAmount += lineTotal;
-      if (cumReceived !== undefined && cumReceived !== Number(oi.quantity)) {
-        await prisma.orderItem.update({
-          where: { id: oi.id },
-          data: { quantity: cumReceived, totalPrice: lineTotal },
+        // Resolve every line to a package BEFORE writing anything: goods are
+        // counted in packages ("12 bottles") and stock is kept in base units.
+        // Only a genuinely ambiguous line is refused.
+        const productIds = [...new Set(items.map((i) => i.productId))];
+        const packages = await tx.productPackage.findMany({
+          where: { productId: { in: productIds } },
+          select: { id: true, productId: true, packageLabel: true, conversionFactor: true },
         });
-      }
-    }
+        const products = await tx.product.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true } });
+        const poPkgMap = new Map<string, string | null>();
+        for (const oi of order?.items ?? []) if (!poPkgMap.has(oi.productId)) poPkgMap.set(oi.productId, oi.productPackageId);
+        const resolution = resolveReceiptPackages(
+          items.map((i) => ({ productId: i.productId, productPackageId: i.productPackageId ?? null })),
+          {
+            packages: packages.map((p) => ({ ...p, conversionFactor: Number(p.conversionFactor) })),
+            poPackageByProduct: poPkgMap,
+            productNames: new Map(products.map((p) => [p.id, p.name])),
+          },
+        );
+        if (!resolution.ok) throw refuse(400, "Choose a package for every item before receiving.", resolution.errors.map((e) => e.message));
 
-    // A short delivery must NOT close the PO: PARTIALLY_RECEIVED keeps it
-    // receivable for the balance, keeps it in the exec's awaiting-delivery /
-    // overdue-GRN chase, and tells procurement the shortfall exists. It used to
-    // force-complete here, which silently swallowed every short delivery. If the
-    // supplier won't deliver the balance, procurement closes it from the PO page.
-    await prisma.order.update({
-      where: { id: orderId },
-      data: { totalAmount: newTotalAmount, status: stillShort ? "PARTIALLY_RECEIVED" : "COMPLETED" },
-    });
+        const lines = items.map((i, idx) => {
+          const { productPackageId, conversionFactor } = resolution.resolved[idx];
+          // The app sends the original order; without it, use the PO line, in
+          // the package that was counted.
+          const poLine = order ? poLineFor(order.items, { productId: i.productId, productPackageId }) : null;
+          const orderedQty = i.orderedQty ?? (poLine ? (Number(poLine.quantity) * Number(poLine.productPackage?.conversionFactor ?? 1)) / conversionFactor : null);
+          return { ...i, productPackageId, conversionFactor, orderedQty, receivedQty: Number(i.receivedQty) };
+        });
+        const short = !!order && lines.some((l) => l.orderedQty !== null && l.receivedQty < l.orderedQty);
 
-    // Placeholder invoice (GRNI). Staff app needs this so the supplier
-    // invoice can be attached later via backoffice. If a placeholder
-    // already exists for this order, update its amount to match the
-    // freshly-overwritten PO total. Don't touch a real (non-placeholder)
-    // invoice — finance owns those.
-    try {
-      const existing = await prisma.invoice.findFirst({
-        where: { orderId },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, invoiceNumber: true, dueDate: true, status: true },
-      });
-
-      let placeholderInvoiceId: string | null = null;
-      if (existing) {
-        const isPlaceholder = isWaitingForInvoice(existing);
-        const use = paperUse(paper, existing.invoiceNumber);
-        const updateData: Record<string, unknown> = {};
-        if (use.attach && invoicePhotos && invoicePhotos.length > 0) {
-          updateData.photos = { push: invoicePhotos };
-        }
-        if (isPlaceholder) updateData.amount = newTotalAmount;
-        if (Object.keys(updateData).length > 0) {
-          await prisma.invoice.update({ where: { id: existing.id }, data: updateData });
-        }
-        if (isPlaceholder && use.read) placeholderInvoiceId = existing.id;
-      } else if (supplierId) {
-        const invCount = await prisma.invoice.count();
-        // GRNI- marks a bill still waiting for the supplier's invoice (see
-        // apps/backoffice/src/lib/inventory/placeholder-number.ts).
-        const invoiceNumber = `GRNI-${String(invCount + 1).padStart(4, "0")}`;
-        const use = paperUse(paper, "INV-");
-        const created = await prisma.invoice.create({
+        const receiving = await tx.receiving.create({
           data: {
-            invoiceNumber,
-            orderId,
+            orderId: orderId || null,
             outletId,
             supplierId,
-            amount: newTotalAmount,
-            status: "PENDING",
-            photos: use.attach ? invoicePhotos || [] : [],
-            notes: notes ? `From receiving: ${notes}` : null,
+            receivedById: session.id,
+            status: short ? "PARTIAL" : status || "COMPLETE",
+            notes: [paper ? PAPER_NOTE[paper] : null, notes || null].filter(Boolean).join(" ") || null,
+            invoicePhotos: photos,
+            items: {
+              create: lines.map((l) => ({
+                productId: l.productId,
+                productPackageId: l.productPackageId,
+                orderedQty: l.orderedQty,
+                receivedQty: l.receivedQty,
+                expiryDate: l.expiryDate ? new Date(l.expiryDate) : null,
+                discrepancyReason: l.discrepancyReason || null,
+              })),
+            },
           },
         });
-        if (use.read) placeholderInvoiceId = created.id;
-      }
+        await moveStock(tx, outletId, lines.map((l) => ({ productId: l.productId, quantity: l.receivedQty * l.conversionFactor })), {
+          reason: "RECEIVED",
+          refType: "Receiving",
+          refId: receiving.id,
+          actorId: session.id,
+        });
+        if (!order) return { receiving, readInvoiceId: null, repeat: false };
 
-      // Fire-and-forget AI prefill on the placeholder. Pulls invoice number,
-      // dates, and amount off the supplier invoice photo so procurement
-      // doesn't have to retype anything — they just review + confirm.
-      // Failures are logged inside aiPrefillInvoice; they don't block the
-      // receiving response.
-      if (placeholderInvoiceId && invoicePhotos && invoicePhotos.length > 0) {
-        // `after` keeps the function alive until the read finishes; a bare
-        // promise is dropped as soon as the response is sent.
-        const invoiceId = placeholderInvoiceId;
-        after(() => aiPrefillInvoice(invoiceId, invoicePhotos));
-      }
-    } catch (err) {
-      console.error("[staff receivings] placeholder invoice attach/create failed:", err);
-    }
+        // The PO follows what arrived. A short delivery stays open for the
+        // balance; if the supplier won't send it, procurement closes the PO.
+        const { total } = await reconcilePoReceipts(tx, orderId);
+
+        // The bill still waiting for the supplier's invoice (GRNI) follows the
+        // PO. A bill that already has its invoice is left to finance.
+        const bill = await tx.invoice.findFirst({
+          where: { orderId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, invoiceNumber: true, dueDate: true, status: true },
+        });
+        const deposit = await usualDeposit(tx, supplierId, total);
+        let readInvoiceId: string | null = null;
+        if (bill) {
+          const waiting = isWaitingForInvoice(bill);
+          const use = paperUse(paper, bill.invoiceNumber);
+          await tx.invoice.update({
+            where: { id: bill.id },
+            data: { ...(use.attach && photos.length ? { photos: { push: photos } } : {}), ...(waiting ? { amount: total, depositAmount: deposit } : {}) },
+          });
+          if (waiting && use.read) readInvoiceId = bill.id;
+        } else if (supplierId) {
+          const outlet = await tx.outlet.findUnique({ where: { id: outletId }, select: { code: true } });
+          const use = paperUse(paper, "INV-");
+          const created = await tx.invoice.create({
+            data: {
+              invoiceNumber: await nextPlaceholderNumber(tx, outlet?.code ?? ""),
+              orderId,
+              outletId,
+              supplierId,
+              amount: total,
+              depositAmount: deposit,
+              status: "PENDING",
+              photos: use.attach ? photos : [],
+              notes: notes ? `From receiving: ${notes}` : null,
+            },
+          });
+          if (use.read) readInvoiceId = created.id;
+        }
+        return { receiving, readInvoiceId, repeat: false };
+      },
+      { timeout: 20_000 },
+    );
+
+  let saved: Awaited<ReturnType<typeof save>>;
+  try {
+    saved = await withNumberRetry(save);
+  } catch (err) {
+    if (err instanceof Refused) return NextResponse.json({ error: err.message, ...(err.details ? { details: err.details } : {}) }, { status: err.status });
+    console.error("[staff receivings] save failed:", err);
+    return NextResponse.json({ error: "Couldn't record this delivery. Nothing was saved, try again." }, { status: 500 });
   }
+  const { receiving, readInvoiceId, repeat } = saved;
+  if (repeat) return NextResponse.json({ id: receiving.id });
+
+  // Read the invoice's number, dates and amount off the photo, for procurement
+  // to confirm. `after` keeps the function alive until the read finishes.
+  if (readInvoiceId && photos.length > 0) after(() => aiPrefillInvoice(readInvoiceId, photos));
+
+  const readPaper = !orderId && items.length === 0;
+  if (readPaper) after(() => readDeliveryPaper(receiving.id));
 
   await logActivity({
     userId: session.id,
     action: "receive",
     module: "receivings",
     targetId: receiving.id,
-    details: `Received ${items.length} items${orderId ? ` for order` : " (ad-hoc)"}`,
+    details: readPaper ? "Delivery photo" : `Received ${items.length} items${orderId ? ` for order` : " (no order)"}`,
   });
 
-  return NextResponse.json(receiving, { status: 201 });
+  // Without the photos, which the app has just sent.
+  return NextResponse.json({ id: receiving.id }, { status: 201 });
 }

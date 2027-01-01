@@ -1,5 +1,6 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { loadPoApprovalRule, poApprovalError } from "@celsius/shared";
 import { checkModuleAccess, isManagerRole } from "@/lib/check-module-access";
 
 // Single PO detail + status updates from the native staff app.
@@ -138,6 +139,31 @@ export async function PATCH(
 
   const data: Record<string, unknown> = {};
 
+  const existing = await prisma.order.findUnique({
+    where: { id },
+    select: { status: true, approvedById: true, approvedAt: true, approvedBy: { select: { role: true } } },
+  });
+  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // The app approves, sends and cancels; nothing else, and nothing on a closed order.
+  const moves = status && status !== existing.status;
+  if (moves) {
+    const allowed: Record<string, string[]> = {
+      APPROVED: ["DRAFT", "PENDING_APPROVAL"],
+      SENT: ["DRAFT", "PENDING_APPROVAL", "APPROVED"],
+      AWAITING_DELIVERY: ["DRAFT", "PENDING_APPROVAL", "APPROVED", "SENT", "CONFIRMED"],
+      CANCELLED: ["DRAFT", "PENDING_APPROVAL", "APPROVED", "SENT", "CONFIRMED", "AWAITING_DELIVERY", "PARTIALLY_RECEIVED"],
+    };
+    if (!allowed[status]?.includes(existing.status)) {
+      return NextResponse.json({ error: "This order can't be changed that way any more. Refresh and try again." }, { status: 409 });
+    }
+    // Only the named approver approves, and only an approved order goes out.
+    const error = poApprovalError(await loadPoApprovalRule(prisma), {
+      from: existing.status, to: status, by: caller,
+      approval: { approvedById: existing.approvedById, approvedByRole: existing.approvedBy?.role ?? null, approvedAt: existing.approvedAt },
+    });
+    if (error) return NextResponse.json({ error }, { status: 403 });
+  }
+
   if (status === "CANCELLED") {
     // Same guard as backoffice — block cancellation if any linked
     // invoice has money in flight or already moved.
@@ -166,7 +192,7 @@ export async function PATCH(
     }
   }
 
-  if (status) {
+  if (moves) {
     data.status = status;
     if (status === "APPROVED") {
       data.approvedById = caller.id;

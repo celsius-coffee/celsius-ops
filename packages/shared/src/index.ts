@@ -160,6 +160,11 @@ export {
 } from "./cart-booking-copy";
 export {
   isWhatsAppCloudConfigured,
+  isWhatsAppUserId,
+  whatsAppAddress,
+  whatsAppRecipient,
+  whatsAppContactLabel,
+  phoneTypedInMessage,
   sendWhatsAppCloudText,
   sendWhatsAppCloudTemplate,
   sendWhatsAppCloudDocument,
@@ -413,3 +418,4 @@ export {
   salesPeriodRange,
 } from "./sales-periods";
 export type { SalesMode, SalesRange } from "./sales-periods";
+export * from "./po-approval";

@@ -339,6 +339,8 @@ model Supplier {
   bankAccountNumber String?
   bankAccountName   String?
   telegramChatId    String?
+  waGroupJid        String?            @unique // its WhatsApp group with us on 019-785 1512 ("...@g.us")
+  waGroupName       String?            // that group's name, as WhatsApp shows it
   depositPercent    Int?               // e.g. 10 for 10%. null = no deposit required
   depositTermsDays  Int?               // days until balance due after deposit paid
   createdAt    DateTime       @default(now())
@@ -349,6 +351,8 @@ model Supplier {
   orders           Order[]
   invoices         Invoice[]
   receivings       Receiving[]
+  groupMessages    SupplierGroupMessage[]
+  outbox           SupplierOutbox[]
 }
 
 enum SupplierStatus {
@@ -716,6 +720,10 @@ model Receiving {
   receivedAt    DateTime        @default(now())
   status        ReceivingStatus @default(COMPLETE)
   invoicePhotos String[]        @default([])
+  // What the system read off the photos of a delivery with no purchase order,
+  // and how each line was linked to an item. Shape: PaperRead in
+  // packages/db/src/receiving-paper.ts. Null = not read (yet).
+  paperRead     Json?
   notes         String?
   createdAt     DateTime        @default(now())
 
@@ -2300,6 +2308,46 @@ model WhatsAppMessage {
   @@index([toNumber])
   @@index([supplierId])
   @@index([timestamp])
+}
+
+/// What was said in a supplier's WhatsApp group on the procurement number
+/// (019-785 1512), copied in by the reader on the Mac. Kept apart from
+/// WhatsAppMessage so the 5369 number's agents never answer a group.
+model SupplierGroupMessage {
+  id         String   @id // WhatsApp's own message id, so a repeat is skipped
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  fromUs     Boolean  // sent from 019-785 1512
+  senderId   String?  // WhatsApp's id for the sender; no phone number comes with it
+  sender     String?  // the name they use on WhatsApp
+  type       String   @default("text") // text | image | document | other
+  body       String?
+  fileName   String?
+  sentAt     DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([supplierId, sentAt(sort: Desc)])
+}
+
+/// Messages a person approved for a supplier's group, waiting for the phone
+/// that has 019-785 1512 to send them. A row exists only after an approval.
+model SupplierOutbox {
+  id           String    @id @default(uuid())
+  supplierId   String
+  supplier     Supplier  @relation(fields: [supplierId], references: [id])
+  orderIds     String[]  @default([])
+  source       String    // chat | order | buyer
+  proposalKey  String?   @unique // the Buyer's card it came from
+  body         String
+  status       String    @default("QUEUED") // QUEUED | SENDING | SENT | FAILED | CANCELLED
+  approvedById String
+  approvedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  startedAt    DateTime? @db.Timestamptz(3)
+  sentAt       DateTime? @db.Timestamptz(3)
+  note         String?
+
+  @@index([status, approvedAt])
+  @@index([supplierId, approvedAt])
 }
 
 /// WhatsApp coffee-cart / catering conversation. One row per customer phone.

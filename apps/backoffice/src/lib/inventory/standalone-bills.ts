@@ -3,7 +3,7 @@
 // packages/db/src/bills.ts; this file adds what only the back office needs.
 
 import { prisma } from "@/lib/prisma";
-import { moveStockByPackages } from "@/lib/stock";
+import { receiveOrMatch } from "@/lib/inventory/read-delivery";
 import { supersedePlaceholders } from "@/lib/inventory/supersede-placeholders";
 import type { InvoiceFlag } from "@/lib/inventory/flag-detector";
 import {
@@ -18,8 +18,6 @@ import {
   type Prisma,
   type ResolvedReceiptPackage,
 } from "@celsius/db";
-
-type Tx = Prisma.TransactionClient;
 
 export type NewStandaloneBill = {
   outlet: { id: string; code: string };
@@ -46,54 +44,6 @@ export type NewStandaloneBill = {
   received: ResolvedReceiptPackage[] | null;
   supersede: boolean;
 };
-
-/** Record goods that came with a bill, and add them to stock, in the caller's transaction. */
-export async function receiveAgainstBill(
-  tx: Tx,
-  input: {
-    invoiceId: string;
-    outletId: string;
-    supplierId: string | null;
-    receivedById: string;
-    photos: string[];
-    notes: string;
-    items: BillLineInput[];
-    resolved: ResolvedReceiptPackage[];
-  },
-): Promise<{ id: string }> {
-  const lines = input.items.map((i, idx) => ({
-    productId: i.productId,
-    productPackageId: input.resolved[idx].productPackageId,
-    quantity: i.quantity,
-  }));
-  const receiving = await tx.receiving.create({
-    data: {
-      invoiceId: input.invoiceId,
-      outletId: input.outletId,
-      supplierId: input.supplierId,
-      receivedById: input.receivedById,
-      status: "COMPLETE",
-      notes: input.notes,
-      invoicePhotos: input.photos,
-      items: {
-        create: lines.map((l) => ({
-          productId: l.productId,
-          productPackageId: l.productPackageId,
-          orderedQty: l.quantity,
-          receivedQty: l.quantity,
-        })),
-      },
-    },
-    select: { id: true },
-  });
-  await moveStockByPackages(tx, input.outletId, lines, {
-    reason: "RECEIVED",
-    refType: "Receiving",
-    refId: receiving.id,
-    actorId: input.receivedById,
-  });
-  return receiving;
-}
 
 /** Bill, lines, delivery and stock: all saved together or not at all. */
 export async function createStandaloneBill(input: NewStandaloneBill) {
@@ -148,7 +98,7 @@ export async function createStandaloneBill(input: NewStandaloneBill) {
           : [];
 
         const receiving = input.received
-          ? await receiveAgainstBill(tx, {
+          ? await receiveOrMatch(tx, {
               invoiceId: invoice.id,
               outletId: input.outlet.id,
               supplierId: input.supplierId,

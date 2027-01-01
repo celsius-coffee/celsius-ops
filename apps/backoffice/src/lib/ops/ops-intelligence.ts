@@ -19,18 +19,14 @@ import { logAgentMessage } from "@celsius/agents/src/messages";
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = "claude-sonnet-4-6";
 
-// Alert volume by outlet + signal, AND whether anything was ever actioned. The
-// actioned/acked columns are the point: a wall of alerts nobody closes is alert
-// fatigue, not an ops problem.
+// Issue volume by outlet + signal. Since 31 Dec 2026 these are records only, sent
+// to nobody, so there is no acked/actioned count to read into.
 const SQL_ALERTS = `
 select
   coalesce(o.name, '(unassigned)') as outlet,
   a.signal,
   a.severity,
-  count(*) as alerts,
-  count(*) filter (where a.status <> 'OPEN') as actioned,
-  count(*) filter (where a."ackedAt" is not null) as acked,
-  count(*) filter (where a."resolvedAt" is not null) as resolved
+  count(*) as alerts
 from "OpsAlert" a
 left join "Outlet" o on o.id = a."outletId"
 where a."createdAt" > now() - interval '7 days'
@@ -84,13 +80,12 @@ group by 1
 order by 1
 limit 20`;
 
-const SYSTEM = `You are the ops intelligence for the owner of Celsius Coffee, a Malaysian coffee chain (outlets: Shah Alam, Putrajaya/Conezion, Tamarind/Cyberjaya; Nilai is consignment). You are given a week of ops signals: alert volume per outlet and whether those alerts were ever actioned, checklist completion, attendance/clock-in gaps, overtime, and each outlet's last-7-day sales vs the prior three weeks.
+const SYSTEM = `You are the ops intelligence for the owner of Celsius Coffee, a Malaysian coffee chain (outlets: Shah Alam, Putrajaya/Conezion, Tamarind/Cyberjaya; Nilai is consignment). You are given a week of ops signals: issues recorded per outlet, checklist completion, attendance/clock-in gaps, overtime, and each outlet's last-7-day sales vs the prior three weeks.
 
-The automated nudges already remind people. Your job is what they cannot do: judge which outlet is genuinely slipping, spot a repeating pattern, and say what the owner or a manager should actually DO. Coach, don't recite.
+These issues are only recorded: staff and managers get no automatic reminders about them, by the owner's choice, so do not suggest bringing reminders back. Your job is to judge which outlet is genuinely slipping, spot a repeating pattern, and say what the owner or a manager should actually DO. Coach, don't recite.
 
 Read it critically:
-- If alerts are high but almost NONE are acked or resolved, that is alert fatigue: the loop is not being closed, and more nudges will not fix it. Say so plainly - it is a more important finding than any single breach.
-- Tie ops slippage to trade where the data supports it (an outlet with poor checklist completion AND falling sales is a different story from one with just noisy alerts).
+- Tie ops slippage to trade where the data supports it (an outlet with poor checklist completion AND falling sales is a different story from one with just a high issue count).
 - Distinguish a real problem from normal variance. Do not manufacture urgency.
 
 Reply in plain Telegram text - NO markdown tables, NO ** asterisks (they render as literal characters). Structure:

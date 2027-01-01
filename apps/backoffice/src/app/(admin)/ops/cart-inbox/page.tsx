@@ -10,6 +10,7 @@ import { useFetch } from "@/lib/use-fetch";
 
 type Thread = {
   phone: string;
+  contact: string;
   customerName: string | null;
   aiPaused: boolean;
   status: string;
@@ -24,6 +25,7 @@ type Thread = {
 
 type ThreadDetail = {
   phone: string;
+  contact: string;
   customerName: string | null;
   aiPaused: boolean;
   status: string;
@@ -172,7 +174,7 @@ export default function CartInboxPage() {
                   >
                     <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-medium text-text">
-                        {t.customerName || `+${t.phone}`}
+                        {t.customerName || t.contact}
                       </span>
                       <span className="ml-auto shrink-0 text-[10px] text-text-3">{fmtTime(t.lastAt)}</span>
                     </div>
@@ -225,10 +227,10 @@ export default function CartInboxPage() {
               <div className="flex items-center gap-2 border-b px-4 py-2.5">
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium text-text">
-                    {detail.customerName || `+${detail.phone}`}
+                    {detail.customerName || detail.contact}
                   </div>
                   <div className="text-[11px] text-text-3">
-                    +{detail.phone}
+                    {detail.contact}
                     {detail.testMode ? " · TEST" : ""}
                   </div>
                 </div>

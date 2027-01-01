@@ -15,7 +15,8 @@ export type CartChat = {
 };
 
 const HOUR = 3_600_000;
-const tail = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").slice(-9);
+// a person who hides their number is stored by WhatsApp user ID ("MY.156..."), kept whole
+const tail = (p: string | null | undefined) => (p ?? "").includes(".") ? p! : (p ?? "").replace(/\D/g, "").slice(-9);
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** Real cart enquiries started or active since `since`, with what was said. */

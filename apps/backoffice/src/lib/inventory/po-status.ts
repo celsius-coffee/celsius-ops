@@ -4,14 +4,14 @@
 // back to DRAFT, or jump a DRAFT straight to COMPLETED with no goods received.
 //
 // Kept in sync with the `OrderStatus` enum in packages/db/prisma/schema.prisma.
-// Transitions mirror the live UI flows: create page "send" (DRAFT → SENT /
-// AWAITING_DELIVERY), edit-modal approve/send, list-page "close short",
+// Nothing goes from a draft straight to the supplier: it is approved first, by
+// the people @celsius/shared po-approval.ts names. Then edit-modal approve/send, list-page "close short",
 // receiving (→ PARTIALLY_RECEIVED / COMPLETED, written directly by the
 // receivings route) and cancel from any non-terminal, non-received state.
 import type { OrderStatus } from "@celsius/db";
 
 export const PO_STATUS_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
-  DRAFT: ["PENDING_APPROVAL", "APPROVED", "SENT", "AWAITING_DELIVERY", "CANCELLED"],
+  DRAFT: ["PENDING_APPROVAL", "APPROVED", "CANCELLED"],
   PENDING_APPROVAL: ["APPROVED", "DRAFT", "CANCELLED"],
   APPROVED: ["SENT", "AWAITING_DELIVERY", "CANCELLED"],
   SENT: ["CONFIRMED", "AWAITING_DELIVERY", "PARTIALLY_RECEIVED", "COMPLETED", "CANCELLED"],

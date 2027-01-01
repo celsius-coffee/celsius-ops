@@ -6,16 +6,11 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * GET /api/cron/ops-nudge-checklist — checklist-not-done nudge to the INDIVIDUAL owner.
+ * GET /api/cron/ops-nudge-checklist — give each overdue checklist an owner (matching area, clocked in,
+ * lightest load) and record it. Design: docs/design/checklist-individual-accountability.md.
  *
- * Owner resolved by role + clock-in: the present person rostered to the matching
- * role (OPENING/CLOSING) at the outlet today owns it (an explicit assignedToId wins
- * if that person clocked in). No one in that role on shift → the shift lead; no lead
- * → a managers digest. Roster is the plan, CLOCK-IN is the truth — an absent person
- * is never blamed for a task they weren't there for. Same-day, recently overdue
- * (grace–3h) so the owner is still on shift and can act. Deduped per checklist.
- * Runs every 15 min. OPS_NUDGES_MODE (off|shadow|armed, default armed).
- * Design: docs/design/checklist-individual-accountability.md.
+ * Records only; sends no messages (owner, 31 Dec 2026). OPS_NUDGES_MODE
+ * (off|shadow|armed), default armed.
  */
 export async function GET(req: NextRequest) {
   const cronAuth = checkCronAuth(req.headers);
@@ -23,7 +18,7 @@ export async function GET(req: NextRequest) {
   try {
     const result = await runChecklistNudges();
     console.log(
-      `[cron/ops-nudge-checklist] mode=${result.mode} items=${result.items} staff=${result.staffSent} mgr=${result.managerSent}`,
+      `[cron/ops-nudge-checklist] mode=${result.mode} items=${result.items}`,
     );
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {

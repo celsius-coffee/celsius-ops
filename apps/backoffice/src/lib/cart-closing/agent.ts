@@ -29,6 +29,7 @@ import {
   withCartMenuNotes,
   sendWhatsAppCloudText,
   stripCartWhatsAppCopy,
+  isWhatsAppUserId,
   type CartCupSize,
   type CartVenuePin,
 } from "@celsius/shared";
@@ -60,6 +61,7 @@ import {
   sendCartQuotationWithCheckout,
   type CollectedCartDetails,
 } from "./flow-inbound";
+import { flagUndeliveredCartReply } from "./delivery";
 import { sendCartFirstEnquiry } from "./first-reply";
 import { saveCartMenu } from "./menu";
 import { claimCartCollectedFlag, claimCartInboundMessage } from "./claim-flag";
@@ -300,6 +302,13 @@ export async function handleCartUnreadableInbound(evt: {
 }
 
 export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<boolean> {
+  const startedAt = new Date();
+  const handled = await answerCartInbound(evt);
+  if (handled) await flagUndeliveredCartReply(canonicalPhone(evt.fromNumber), startedAt);
+  return handled;
+}
+
+async function answerCartInbound(evt: CartInboundEvent): Promise<boolean> {
   try {
     const kind = inboundKind(evt);
     if (!kind) return false;
@@ -310,12 +319,17 @@ export async function handleCartClosingInbound(evt: CartInboundEvent): Promise<b
     if (kind === "location" && !evt.location) return false;
 
     const phone = canonicalPhone(evt.fromNumber);
+    // An empty key would put different customers in one chat.
+    if (!phone) {
+      console.error(`[cart-closing] no sender on ${evt.waMessageId ?? "message"}`);
+      return false;
+    }
     const tail = phone.slice(-8);
     const suppliers = await prisma.supplier.findMany({
       where: { phone: { not: null } },
       select: { phone: true },
     });
-    const isSupplier = suppliers.some((s) => {
+    const isSupplier = !isWhatsAppUserId(phone) && suppliers.some((s) => {
       const sd = (s.phone ?? "").replace(/[^0-9]/g, "");
       return sd === phone || (sd.length >= 8 && sd.slice(-8) === tail);
     });

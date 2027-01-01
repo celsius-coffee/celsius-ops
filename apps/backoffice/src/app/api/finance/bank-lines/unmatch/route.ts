@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
 
   const line = await prisma.bankStatementLine.findUnique({
     where: { id: body.bankLineId },
-    select: { id: true, apInvoiceId: true, glTransactionId: true },
+    select: { id: true, amount: true, apInvoiceId: true, glTransactionId: true },
   });
   if (!line) return NextResponse.json({ error: "Bank line not found" }, { status: 404 });
   if (!line.apInvoiceId) return NextResponse.json({ error: "Line is not matched" }, { status: 409 });
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
   // Split-paid: the invoice's payment state is the SUM of its linked legs.
   const splitPaid = await prisma.invoice.findUnique({
     where: { id: invoiceId },
-    select: { id: true, amount: true, depositAmount: true, paidVia: true },
+    select: { id: true, amount: true, amountPaid: true, depositAmount: true, paidVia: true },
   });
   const isSplit = splitPaid?.paidVia === SPLIT_PAID_VIA;
 
@@ -67,7 +67,9 @@ export async function POST(req: NextRequest) {
     }
     if (isSplit && splitPaid) {
       const rest = await tx.bankStatementLine.aggregate({ where: { apInvoiceId: invoiceId }, _sum: { amount: true } });
-      const paid = Math.round(Number(rest._sum.amount ?? 0) * 100) / 100;
+      // A deposit recorded by hand has no bank line of its own, so take this
+      // leg off the running total as well as counting the legs left.
+      const paid = Math.round(Math.max(Number(rest._sum.amount ?? 0), Number(splitPaid.amountPaid ?? 0) - Number(line.amount)) * 100) / 100;
       const amount = Number(splitPaid.amount);
       const depositAmt = splitPaid.depositAmount != null ? Number(splitPaid.depositAmount) : null;
       await tx.invoice.update({

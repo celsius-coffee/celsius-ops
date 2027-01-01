@@ -6,6 +6,10 @@ import {
   evaluateCountCoverage,
   evaluateCountFreshness,
   evaluateCountSchedule,
+  isSundayCountDone,
+  SHORT_COUNT_MARK,
+  sundayCountDue,
+  sundaysBetween,
   isMeaningfulVariance,
   findProductVariances,
   autoRefreshOnExpiry,
@@ -249,9 +253,11 @@ describe("evaluateCountSchedule", () => {
     expect(on("DAILY", "2026-08-31T04:00:00Z").offSchedule).toBe(false);
   });
 
-  it("passes a weekly count on Thursday, flags every other weekday", () => {
-    expect(on("WEEKLY", "2026-08-06T04:00:00Z").onSchedule).toBe(true); // Thu
-    expect(on("WEEKLY", "2026-08-03T04:00:00Z").offSchedule).toBe(true); // Mon
+  it("passes a weekly count on Sunday, flags every other weekday", () => {
+    expect(on("WEEKLY", "2026-08-09T04:00:00Z").onSchedule).toBe(true); // Sun
+    expect(on("WEEKLY", "2026-08-06T04:00:00Z").offSchedule).toBe(true); // Thu
+    expect(on("WEEKLY", "2026-08-03T03:00:00Z").onSchedule).toBe(true); // Mon 11 AM
+    expect(on("WEEKLY", "2026-08-03T05:00:00Z").offSchedule).toBe(true); // Mon 1 PM
     expect(on("WEEKLY", "2026-08-08T04:00:00Z").offSchedule).toBe(true); // Sat
   });
 
@@ -270,11 +276,17 @@ describe("evaluateCountSchedule", () => {
   });
 
   it("asks the weekday question in Malaysian time, not UTC", () => {
-    // 2026-08-06T17:00Z is Fri 01:00 in Kuala Lumpur — a Thursday-evening count
-    // in UTC terms, but the store's Friday. It must read as off-schedule.
-    expect(on("WEEKLY", "2026-08-06T17:00:00Z").offSchedule).toBe(true);
-    // 2026-08-05T20:00Z is Thu 04:00 MYT — the store's Thursday.
-    expect(on("WEEKLY", "2026-08-05T20:00:00Z").onSchedule).toBe(true);
+    // 2026-08-08T20:00Z is Sun 04:00 MYT: still Saturday's night.
+    expect(on("WEEKLY", "2026-08-08T20:00:00Z").offSchedule).toBe(true);
+    // 2026-08-08T22:00Z is Sun 06:00 MYT.
+    expect(on("WEEKLY", "2026-08-08T22:00:00Z").onSchedule).toBe(true);
+  });
+
+  it("keeps a count opened after midnight on Sunday's night", () => {
+    // 2026-08-09T16:30Z is Mon 00:30 MYT, after Sunday's close.
+    expect(on("WEEKLY", "2026-08-09T16:30:00Z").onSchedule).toBe(true);
+    // 2026-08-09T21:30Z is Mon 05:30 MYT: open until noon on Monday.
+    expect(on("WEEKLY", "2026-08-09T21:30:00Z").onSchedule).toBe(true);
   });
 
   it("treats month-end in local time too", () => {
@@ -349,5 +361,38 @@ describe("findProductVariances", () => {
   it("ignores expected products that were not counted at all", () => {
     // Coverage is the guard for missing products, not variance.
     expect(findProductVariances(expected, new Map([["a", 1000]]))).toHaveLength(0);
+  });
+});
+
+describe("the Sunday count", () => {
+  const sunday = "2027-01-03";
+  const at = (myt: string) => new Date(`${myt}:00+08:00`);
+  const count = (opened: string, finished: string | null, notes: string | null = null) => ({
+    countDate: at(opened), submittedAt: finished ? at(finished) : null, notes,
+  });
+
+  it("lists the Sundays in a month", () => {
+    expect(sundaysBetween("2027-01-01", "2027-01-31")).toEqual(["2027-01-03", "2027-01-10", "2027-01-17", "2027-01-24", "2027-01-31"]);
+  });
+
+  it("is due from Sunday 5 AM to Monday noon", () => {
+    expect(sundayCountDue(at("2027-01-03T04:59"))).toBeNull();
+    expect(sundayCountDue(at("2027-01-03T05:00"))).toBe(sunday);
+    expect(sundayCountDue(at("2027-01-04T00:30"))).toBe(sunday);
+    expect(sundayCountDue(at("2027-01-04T12:00"))).toBe(sunday);
+    expect(sundayCountDue(at("2027-01-04T12:01"))).toBeNull();
+    expect(sundayCountDue(at("2027-01-06T10:00"))).toBeNull();
+  });
+
+  it("is done when finished by Monday noon, whatever the differences", () => {
+    expect(isSundayCountDone(sunday, [count("2027-01-03T22:00", "2027-01-04T01:00", "[variance] 90 product(s) differ")])).toBe(true);
+    expect(isSundayCountDone(sunday, [count("2027-01-04T00:30", "2027-01-04T11:59")])).toBe(true);
+  });
+
+  it("is not done when late, left open, short, or from another day", () => {
+    expect(isSundayCountDone(sunday, [count("2027-01-03T22:00", "2027-01-04T12:30")])).toBe(false);
+    expect(isSundayCountDone(sunday, [count("2027-01-03T22:00", null)])).toBe(false);
+    expect(isSundayCountDone(sunday, [count("2027-01-03T22:00", "2027-01-03T23:00", `${SHORT_COUNT_MARK} 10/242 products counted]`)])).toBe(false);
+    expect(isSundayCountDone(sunday, [count("2026-12-31T22:00", "2026-12-31T23:00")])).toBe(false);
   });
 });

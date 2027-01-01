@@ -16,6 +16,8 @@ import type { InvoiceStatus } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { hrSupabaseAdmin } from "@/lib/hr/supabase";
 import { getFinanceClient } from "@/lib/finance/supabase";
+import { canApprovePo, loadPoApprovalRule } from "@celsius/shared";
+import { isBuyerOrder } from "@/lib/inventory/buyer-order-tag";
 import { activeFlags } from "@/lib/inventory/flag-detector";
 import { canAccess, type UserProfile } from "@/lib/nav";
 import type { InboxItem, InboxWhen } from "./types";
@@ -178,16 +180,18 @@ export const INBOX_SOURCES: InboxSource[] = [
   {
     key: "po-approval", label: "purchase orders", moduleKey: "inventory:orders",
     async load(ctx) {
+      // only the people who may approve are asked to
+      if (!canApprovePo(await loadPoApprovalRule(prisma), ctx.user)) return [];
       const rows = await prisma.order.findMany({
-        where: { orderType: "PURCHASE_ORDER", status: "PENDING_APPROVAL", ...outletWhere(ctx) },
-        select: { id: true, orderNumber: true, outletId: true, totalAmount: true, createdAt: true, deliveryDate: true, createdById: true, supplier: { select: { name: true } } },
+        where: { orderType: "PURCHASE_ORDER", OR: [{ status: "PENDING_APPROVAL" }, { status: "DRAFT", clientRequestId: { startsWith: "buyer" } }], ...outletWhere(ctx) },
+        select: { id: true, clientRequestId: true, orderNumber: true, outletId: true, totalAmount: true, createdAt: true, deliveryDate: true, createdById: true, supplier: { select: { name: true } } },
         orderBy: { createdAt: "asc" }, take: 50,
       });
       return rows.map((o) => ({
         id: `po:${o.id}`, source: "po-approval", area: "Procurement",
         when: o.deliveryDate && daysAgo(o.deliveryDate, ctx.now) >= -1 ? "now" : byAge(o.createdAt, ctx.now, 2, 0),
         title: `Approve ${o.orderNumber} to ${o.supplier?.name ?? "supplier"}`,
-        from: `Purchase order · ${ctx.outletName(o.outletId)} · by ${ctx.userName(o.createdById)}`,
+        from: `Purchase order · ${ctx.outletName(o.outletId)} · ${isBuyerOrder(o.clientRequestId) ? "suggested by the Buyer agent" : `by ${ctx.userName(o.createdById)}`}`,
         why: o.deliveryDate ? [`Wanted by ${dateWords(o.deliveryDate.toISOString())}`] : undefined,
         amountRM: num(o.totalAmount), at: o.createdAt.toISOString(),
         href: `/inventory/orders/${o.id}`, hrefLabel: "Open the order",

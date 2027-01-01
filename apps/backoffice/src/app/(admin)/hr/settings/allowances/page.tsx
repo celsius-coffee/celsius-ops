@@ -7,7 +7,7 @@ import { BackToHR } from "@/components/hr/back-to-hr";
 import { AllowanceTabs } from "@/components/hr/allowance-tabs";
 
 // Mirrors the LIVE engine (lib/hr/allowances.ts — "Performance Allowance v2").
-// ONE performance pool split across 4 EARN levers, each scored on its own KPI and
+// ONE performance pool split across 5 EARN levers, each scored on its own KPI and
 // paid nothing / half / full; then lateness + absence + negative-review DEDUCTIONS.
 type Settings = {
   id: string;
@@ -16,6 +16,7 @@ type Settings = {
   perf_lever_phone: number;
   perf_lever_serving: number;
   perf_lever_audit: number;
+  perf_lever_stock_count: number;
   checklist_full_pct: number;
   checklist_half_pct: number;
   perf_tier_perform_pct: number;
@@ -35,7 +36,7 @@ type Settings = {
 
 const V2_KEYS: (keyof Settings)[] = [
   "performance_allowance_amount",
-  "perf_lever_checklist", "perf_lever_phone", "perf_lever_serving", "perf_lever_audit",
+  "perf_lever_checklist", "perf_lever_phone", "perf_lever_serving", "perf_lever_audit", "perf_lever_stock_count",
   "checklist_full_pct", "checklist_half_pct",
   "perf_tier_perform_pct", "perf_tier_ok_pct",
   "phone_capture_default_baseline_pct", "phone_capture_target_uplift_pp",
@@ -81,7 +82,7 @@ export default function AllowanceSettingsPage() {
     }
   };
 
-  const leverSum = form.perf_lever_checklist + form.perf_lever_phone + form.perf_lever_serving + form.perf_lever_audit;
+  const leverSum = form.perf_lever_checklist + form.perf_lever_phone + form.perf_lever_serving + form.perf_lever_audit + form.perf_lever_stock_count;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 px-4 pt-6 pb-10 md:px-8">
@@ -90,7 +91,7 @@ export default function AllowanceSettingsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold leading-[30px] tracking-[-0.01em] text-text">Allowance Rules</h1>
-          <p className="text-sm text-text-2">Performance allowance (v2): one pool, four KPI levers, minus attendance and review deductions.</p>
+          <p className="text-sm text-text-2">Performance allowance (v2): one pool, five KPI levers, minus attendance and review deductions.</p>
         </div>
         <button onClick={save} disabled={saving}
           className="flex items-center gap-2 px-4 py-2 rounded bg-ink text-on-ink hover:opacity-90 disabled:opacity-50">
@@ -103,7 +104,7 @@ export default function AllowanceSettingsPage() {
       <section className="mt-6 bg-surface rounded-lg border p-5">
         <h2 className="text-lg font-semibold mb-1">Performance allowance (full-time only)</h2>
         <p className="text-xs text-text-2 mb-4">
-          Full-time staff earn ONE pool split across four levers. Each lever is scored on its OWN KPI and pays nothing / half / full.
+          Full-time staff earn ONE pool split across five levers. Each lever is scored on its OWN KPI and pays nothing / half / full.
           A lever that doesn&apos;t apply to a person (e.g. kitchen never runs the register) drops and its RM redistributes across their
           applicable levers. Part-time / contract / intern are not eligible.
         </p>
@@ -116,10 +117,10 @@ export default function AllowanceSettingsPage() {
         <div className="mt-5">
           <h3 className="text-sm font-semibold mb-1">Lever split (RM)</h3>
           <p className="text-xs text-text-2 mb-2">
-            How the pool divides across the four levers (sum = {leverSum}
+            How the pool divides across the five levers (sum = {leverSum}
             {leverSum !== form.performance_allowance_amount && <span className="text-amber-600"> — differs from the pool; the levers are scaled to it automatically</span>}).
           </p>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Field label="Checklist (all roles)">
               <input type="number" value={form.perf_lever_checklist} onChange={num("perf_lever_checklist")} className="input" min={0} />
             </Field>
@@ -132,16 +133,19 @@ export default function AllowanceSettingsPage() {
             <Field label="Audit (outlet)">
               <input type="number" value={form.perf_lever_audit} onChange={num("perf_lever_audit")} className="input" min={0} />
             </Field>
+            <Field label="Stock count and receiving (outlet)">
+              <input type="number" value={form.perf_lever_stock_count} onChange={num("perf_lever_stock_count")} className="input" min={0} />
+            </Field>
           </div>
         </div>
 
         <div className="mt-5">
           <h3 className="text-sm font-semibold mb-2">Lever thresholds (full / half / none)</h3>
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Checklist — full at completion % ≥">
+            <Field label="Checklist, stock count and receiving — full at completion % ≥">
               <input type="number" value={form.checklist_full_pct} onChange={num("checklist_full_pct")} className="input" min={0} max={100} />
             </Field>
-            <Field label="Checklist — half at completion % ≥">
+            <Field label="Checklist, stock count and receiving — half at completion % ≥">
               <input type="number" value={form.checklist_half_pct} onChange={num("checklist_half_pct")} className="input" min={0} max={100} />
             </Field>
             <Field label="Phone & Audit — full at achievement % ≥">

@@ -1,45 +1,48 @@
 import type { Prisma } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
+import { paymentEffect, type PaymentEffect } from "@/lib/inventory/payment-guards";
 import { detectPaymentFlags, mergeFlags } from "@/lib/inventory/flag-detector";
 
-// Only an OPEN invoice may be paid — never re-stamp a PAID one, never a DRAFT/provisional.
-const PAYABLE = ["PENDING", "INITIATED", "OVERDUE"] as const;
+/** Bills a proof of payment can still pay. A draft's amount isn't confirmed yet. */
+const PAYABLE = ["PENDING", "INITIATED", "OVERDUE", "DEPOSIT_PAID", "PARTIALLY_PAID"] as const;
 
 /**
- * Mark an invoice fully PAID from a proof-of-payment — ATOMICALLY (only if still open), attach
- * the POP receipt (to the invoice + its order) and run the duplicate-payment flag detector.
- * The POP is NOT sent to the supplier (owner's decision, 25 Dec 2026). Shared so the Telegram
- * POP resolver and the BackOffice "confirm possible POP" action do the identical money-write.
- * The flag side effects are best-effort and never throw — a failure there must not fail the
+ * Record a proof of payment on an invoice: the whole bill, or a deposit / part payment when the
+ * proof is for less than what is owed. Atomic (only if nothing else was recorded meanwhile);
+ * attaches the POP receipt to the invoice and its order and runs the duplicate-payment detector.
+ * The POP is NOT sent to the supplier (owner's decision, 25 Dec 2026).
+ * The flag side effects are best-effort and never throw: a failure there must not fail the
  * payment write.
- *
- * Returns { ok:false, alreadyPaid:true } when the invoice was already settled by another path
- * (the atomic guard's loser) so the caller can 409 + close the pending record without harm.
  */
 export async function markInvoicePaidWithPop(
   invoiceId: string,
-  opts: { photoUrl?: string | null; paymentRef?: string | null; paidVia?: string; popShortLink?: string | null },
-): Promise<{ ok: boolean; alreadyPaid: boolean }> {
+  opts: { amount: number; photoUrl?: string | null; paymentRef?: string | null; paidVia?: string; popShortLink?: string | null },
+): Promise<{ result: "recorded"; effect: PaymentEffect } | { result: "already-paid" | "not-found" | "draft" | "changed" }> {
   const invoice = await prisma.invoice.findUnique({
     where: { id: invoiceId },
-    select: { id: true, amount: true, orderId: true },
+    select: { id: true, status: true, amount: true, amountPaid: true, depositAmount: true, orderId: true },
   });
-  if (!invoice) return { ok: false, alreadyPaid: false };
+  if (!invoice) return { result: "not-found" };
+  if (invoice.status === "PAID") return { result: "already-paid" };
+  if (invoice.status === "DRAFT") return { result: "draft" };
 
-  // Atomic guard — only pay a still-open invoice; a concurrent settle makes count === 0.
+  const effect = paymentEffect(
+    { amount: Number(invoice.amount), amountPaid: Number(invoice.amountPaid), depositAmount: invoice.depositAmount == null ? null : Number(invoice.depositAmount) },
+    opts.amount,
+  );
+  const ref = opts.paymentRef ?? null;
   const res = await prisma.invoice.updateMany({
-    where: { id: invoiceId, status: { in: [...PAYABLE] } },
+    where: { id: invoiceId, status: { in: [...PAYABLE] }, amountPaid: invoice.amountPaid },
     data: {
-      status: "PAID",
-      paidAt: new Date(),
+      ...effect,
       paidVia: opts.paidVia ?? "Maybank Transfer",
-      paymentRef: opts.paymentRef ?? null,
-      amountPaid: invoice.amount,
+      ...(effect.status === "PAID" ? { paidAt: new Date() } : {}),
+      ...(effect.status === "DEPOSIT_PAID" ? { depositPaidAt: new Date(), depositRef: ref } : { paymentRef: ref }),
       ...(opts.photoUrl ? { photos: { push: opts.photoUrl } } : {}),
       ...(opts.popShortLink ? { popShortLink: opts.popShortLink } : {}),
     },
   });
-  if (res.count === 0) return { ok: false, alreadyPaid: true };
+  if (res.count === 0) return { result: "changed" };
 
   // Attach the POP to the linked order too (best-effort).
   if (opts.photoUrl && invoice.orderId) {
@@ -62,5 +65,5 @@ export async function markInvoicePaidWithPop(
     console.warn("[mark-invoice-paid] flag detect failed:", e instanceof Error ? e.message : e);
   }
 
-  return { ok: true, alreadyPaid: false };
+  return { result: "recorded", effect };
 }

@@ -13,6 +13,42 @@ export interface WhatsAppCloudSendResult {
   errorCode?: number;
 }
 
+/**
+ * People with a WhatsApp username can write to us without showing a phone
+ * number. Meta then sends only a user ID, such as "MY.1564924302354286" or
+ * "US.ENT.1181...". It must be kept whole: changing any part breaks sending.
+ */
+export function isWhatsAppUserId(address: string | null | undefined): boolean {
+  return /^[A-Z]{2}\.(ENT\.)?[A-Za-z0-9]+$/.test((address ?? "").trim());
+}
+
+/** How a person is stored and looked up: the user ID as it is, or the phone's digits. */
+export function whatsAppAddress(raw: string | null | undefined): string {
+  const value = (raw ?? "").trim();
+  return isWhatsAppUserId(value) ? value : value.replace(/[^0-9]/g, "");
+}
+
+/** Meta takes a phone number in `to`, and a user ID in `recipient`. */
+export function whatsAppRecipient(address: string): { to: string } | { recipient: string } {
+  const value = whatsAppAddress(address);
+  return isWhatsAppUserId(value) ? { recipient: value } : { to: value };
+}
+
+/** The number a customer typed, as the website enquiry sends it ("Phone: 012-345 6789"). */
+export function phoneTypedInMessage(body: string | null | undefined): string | null {
+  const typed = (body ?? "").match(/^\s*Phone:[ \t]*(\+?\d[\d \-]{7,18})\s*$/im)?.[1];
+  if (!typed) return null;
+  const digits = typed.replace(/[^0-9]/g, "");
+  if (digits.length < 9 || digits.length > 15) return null;
+  return digits.startsWith("0") ? `6${digits}` : digits;
+}
+
+/** What the team reads for a person: "+60..." or that no number was shown. */
+export function whatsAppContactLabel(address: string, typedPhone?: string | null): string {
+  if (!isWhatsAppUserId(address)) return `+${address}`;
+  return typedPhone ? `+${typedPhone} (typed by the customer)` : "Number not shown, reply on WhatsApp";
+}
+
 export function isWhatsAppCloudConfigured(): boolean {
   return !!(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN);
 }
@@ -55,7 +91,7 @@ export async function sendWhatsAppCloudText(
         body: JSON.stringify({
           messaging_product: "whatsapp",
           recipient_type: "individual",
-          to: to.replace(/[^0-9]/g, ""),
+          ...whatsAppRecipient(to),
           type: "text",
           ...(opts?.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
           text: { preview_url: previewUrl, body },
@@ -138,7 +174,7 @@ export async function sendWhatsAppCloudDocument(
         body: JSON.stringify({
           messaging_product: "whatsapp",
           recipient_type: "individual",
-          to: to.replace(/[^0-9]/g, ""),
+          ...whatsAppRecipient(to),
           type: "document",
           ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
           document: {
@@ -233,7 +269,7 @@ export function buildWhatsAppCloudFlowPayload(opts: {
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: opts.to.replace(/[^0-9]/g, ""),
+    ...whatsAppRecipient(opts.to),
     type: "interactive",
     ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
     interactive: {
@@ -269,7 +305,7 @@ export function buildWhatsAppCloudLocationRequestPayload(opts: {
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: opts.to.replace(/[^0-9]/g, ""),
+    ...whatsAppRecipient(opts.to),
     type: "interactive",
     ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
     interactive: {
@@ -306,7 +342,7 @@ export function buildWhatsAppCloudCtaUrlPayload(opts: {
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: opts.to.replace(/[^0-9]/g, ""),
+    ...whatsAppRecipient(opts.to),
     type: "interactive",
     ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
     interactive: {
@@ -340,7 +376,7 @@ export function buildWhatsAppCloudReplyButtonsPayload(opts: {
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: opts.to.replace(/[^0-9]/g, ""),
+    ...whatsAppRecipient(opts.to),
     type: "interactive",
     ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
     interactive: {
@@ -388,7 +424,7 @@ export function buildWhatsAppCloudImagePayload(opts: {
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: opts.to.replace(/[^0-9]/g, ""),
+    ...whatsAppRecipient(opts.to),
     type: "image",
     ...(opts.replyToWaId ? { context: { message_id: opts.replyToWaId } } : {}),
     image: {
@@ -438,7 +474,7 @@ export async function sendWhatsAppCloudTemplate(
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           messaging_product: "whatsapp",
-          to: to.replace(/[^0-9]/g, ""),
+          ...whatsAppRecipient(to),
           type: "template",
           template: {
             name: templateName,

@@ -2,6 +2,7 @@
  * Per-message WhatsApp inbound routing. Extracted from the webhook so the
  * cart-closing test-mode gate and the customer vs ops split can be unit tested.
  */
+import { isWhatsAppUserId } from "@celsius/shared";
 import { handleInboundAck } from "@/lib/ops-pulse/inbound";
 import { handleOutletDeliveryReply } from "@/lib/inventory/exec/outlet-delivery-check";
 import { handleInternalInbound } from "@/lib/ops-intake";
@@ -161,6 +162,14 @@ export async function routeInboundWhatsAppMessage(opts: {
   body: string | null;
 }): Promise<void> {
   const { msg, businessNumber, mediaUrl, isNewInbound, body } = opts;
+
+  // No phone number, only a WhatsApp user ID we cannot match to anyone we know
+  // (identity.ts). Staff, suppliers and SMS lists are all matched by phone, so
+  // only the cart agent can answer.
+  if (isWhatsAppUserId(msg.from)) {
+    if (isNewInbound) await routeCartClosingMessage({ msg, businessNumber, body });
+    return;
+  }
 
   // Internal owner/admin cart-closing test mode. Runs before ops acks and
   // ops-intake so /test, short greetings, and /ops never file as internal ops.
