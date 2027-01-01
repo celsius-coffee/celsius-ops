@@ -11,6 +11,16 @@ current month.
 
 ## Verified facts
 
+- 2027-01-01 — **Security round after the 31 Dec QA: PR #1360 LIVE (2 Jan, 12:08 AM MYT, squash d089a62b; owner: "continue"); PR #1370
+  and PR #1361 wait for the owner.** #1360: PIN tries limited per network address on POS sign-in and manager override
+  (`apps/backoffice/src/lib/pos-pin-limit.ts`), Grab order edit needs a POS session, the other POS routes go through
+  `requirePosApiAuth` (log-only until `POS_AUTH_ENFORCE` is on; do NOT turn it on yet, POS devices still call the loyalty
+  routes without a session), order app `/api/push/send` needs the admin token. Undo = revert the commit. #1370 (draft):
+  `supabase/migrations/123_remove_unused_public_write_access.sql`, NOT applied; apply only after the PR's code is live AND
+  the owner's go (its undo block is at the bottom of the file). Staff `/api/upload` moves to the service key in the same PR;
+  that must be live before 123 or checklist photo uploads stop. Finding: pos-native reads `orders`/`order_items` and claims
+  prints with the public key, so closing public reading of customer orders needs a POS release (same step as moving POS
+  sales behind Office). #1361 (draft): next 16.5.3 + @sentry/nextjs 10.78.3, CI green, owner to pick a quiet hour.
 - 2027-01-01 — **Staff app: Sunday count, photo-first receiving, stock count in the allowance (PR #1369,
   owner chose "Go live and send the memo" on 1 Jan, 11:18 PM MYT; migration 122 applied).** Owner: "stock count now only every sunday",
   "no need the daily weekly monthly tabs", "capture do / inv", "can also receive without order for now. they just capture the
