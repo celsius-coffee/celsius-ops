@@ -271,7 +271,7 @@ export function HomeClient({
                   : dashboard.lastCheckTime ? `Last count: ${formatTimeAgo(dashboard.lastCheckTime)}` : "Count everything on the shelf",
                 href: "/stock-count",
                 priority: isMonday && hour >= 5 ? "overdue" : hour >= 20 || hour < 5 ? "due_soon" : "on_track",
-                timeLabel: isMonday ? "Finish by 12:00 PM today" : "Tonight, after closing",
+                timeLabel: isMonday ? "Finish by 12:00 PM today" : "Tonight, at closing",
                 icon: ClipboardCheck,
               },
         );

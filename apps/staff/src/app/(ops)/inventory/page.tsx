@@ -22,7 +22,7 @@ const modules = [
     href: "/stock-count",
     icon: ClipboardList,
     label: "Stock count",
-    description: "Every Sunday, after closing",
+    description: "Every Sunday, at closing time",
     moduleKey: "inventory:stock-count",
   },
   {

@@ -834,7 +834,7 @@ export default function StockCheckPage() {
           </div>
           <h2 className="mt-4 text-lg font-semibold text-text">Stock count is every Sunday</h2>
           <p className="mt-1 max-w-xs text-sm text-text-2">
-            The next one is {nextSunday()}, after closing. Finish it by 12:00 PM on Monday.
+            The next one is {nextSunday()}, at closing time.
           </p>
           <Button variant="outline" className="mt-6 h-12" onClick={() => setCountAnyway(true)}>
             Count anyway
