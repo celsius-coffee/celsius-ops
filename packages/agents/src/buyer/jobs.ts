@@ -7,17 +7,20 @@
 //   B5  the 1st, 9 AM: items bought from one supplier only
 //   B6  daily 10 AM: a message to the supplier's WhatsApp group about its late orders, for a person to send
 //   B7  daily 8 AM: draft orders for what is running low, for the approver to change, approve or delete
+//   B8  every 30 minutes, 8 AM to 9 PM: read the supplier groups that have something new, keep where each
+//       conversation stands, and draft a reply when a supplier waits on us
 import type { PrismaClient } from "@prisma/client";
 import type { JobDef } from "../core/run";
 import { proposalsByJob } from "../core/store";
 import { lastWeekStart, mytDay, mytHour, mytStart, weekKey } from "../core/time";
-import { loadDeliveries, loadItemSpend, loadMonthOrders, loadOpenOrders, loadPriceLines } from "./load";
+import { loadDeliveries, loadItemSpend, loadMonthOrders, loadOpenOrders, loadPriceLines, ourSenders } from "./load";
+import { chatsProposal, checkReading, loadReadings, loadThreads, replyProposal, saveReading, verifyReply, type ReadThread } from "./read-chats";
 import { askProposals, verifyAsk } from "./ask-supplier";
 import { SCORECARD_KEY, chaseProposal, verifyChase, priceChanges, priceProposal, scoreSuppliers, scorecardProposal, shortProposal, singleSourceProposal } from "./watch";
 
 /** Office works out and writes the drafts (apps/backoffice lib/inventory/buyer-suggestions.ts). */
 export type SuggestOrders = (now: Date) => Promise<{ items: number; note: string; issues: string[] }>;
-type Ctx = { db: PrismaClient; suggestOrders?: SuggestOrders };
+type Ctx = { db: PrismaClient; suggestOrders?: SuggestOrders; readThread?: ReadThread };
 const DAY = 86_400_000;
 const firstOfMonth = (now: Date) => mytDay(now).endsWith("-01");
 /** "2026-12" → "2026-11" */
@@ -107,4 +110,41 @@ export const B7_JOB: JobDef<Ctx> = {
   },
 };
 
-export const BUYER_JOBS = [B1_JOB, B2_JOB, B3_JOB, B4_JOB, B5_JOB, B6_JOB, B7_JOB];
+/** Conversations read at once; the rest wait for the next run, so one wake never runs long. */
+export const READ_PER_RUN = 6;
+
+export const B8_JOB: JobDef<Ctx> = {
+  agent: "buyer", id: "B8", everyMinutes: 30,
+  verify: (p) => (p.label === "Reply to supplier" ? verifyReply(p) : []),
+  due: (now) => mytHour(now) >= 8 && mytHour(now) <= 21,
+  run: async ({ db, readThread }, now) => {
+    if (!readThread) return { proposals: [], note: "Reading is off: Office has no AI key" };
+    const readings = await loadReadings(db);
+    const waiting = await loadThreads(db, await ourSenders(db), readings, now);
+    const issues: string[] = [];
+    const replies = (await Promise.all(waiting.slice(0, READ_PER_RUN).map(async (t) => {
+      try {
+        const { shown, answer, profile } = await readThread(t, now);
+        const r = checkReading(t, shown, answer, profile);
+        await saveReading(db, r);
+        readings.set(t.supplierId, r);
+        const p = replyProposal(r, t.orders.map((o) => o.orderNumber), t.chat, now);
+        // the conversation moved on: an older draft for this supplier no longer fits
+        await db.$executeRaw`update agent_proposal set status = 'expired', updated_at = now()
+          where agent = 'buyer' and status in ('open', 'held') and starts_with(key, ${`buyer:reply:${t.supplierId}:`}) and key <> ${p?.key ?? ""}`;
+        return p;
+      } catch (e) {
+        issues.push(`${t.supplier}'s group could not be read: ${(e as Error)?.message ?? e}`);
+        return null;
+      }
+    }))).filter((p) => p !== null);
+    const news = waiting.length ? chatsProposal([...readings.values()], now) : null;
+    const read = Math.min(waiting.length, READ_PER_RUN) - issues.length;
+    return {
+      proposals: news ? [...replies, news] : replies, items: read, issues, exceptions: issues.length, status: issues.length ? "failed" : "ok",
+      note: waiting.length ? `${read} supplier ${read === 1 ? "group" : "groups"} read, ${replies.length} ${replies.length === 1 ? "reply" : "replies"} drafted` : "Nothing new in the supplier groups",
+    };
+  },
+};
+
+export const BUYER_JOBS = [B1_JOB, B2_JOB, B3_JOB, B4_JOB, B5_JOB, B6_JOB, B7_JOB, B8_JOB];

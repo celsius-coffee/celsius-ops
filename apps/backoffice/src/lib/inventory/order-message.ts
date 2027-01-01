@@ -8,6 +8,9 @@
  */
 import { formatWhatsAppOrder } from "@celsius/shared";
 
+/** Stands in the preview until the order is saved and has its number. */
+export const PO_NUMBER_PENDING = "(number added when saved)";
+
 export type OrderMessageInput = {
   orderNumber: string;
   outletName: string;
@@ -26,18 +29,15 @@ export function formatOrderDay(iso: string): string {
 }
 
 export function buildOrderMessage(input: OrderMessageInput, now: Date = new Date()): string {
-  const base = formatWhatsAppOrder({
+  return formatWhatsAppOrder({
     outletName: `Celsius Coffee, ${input.outletName}`,
     orderNumber: input.orderNumber,
     date: now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur" }),
     items: input.items.map((i) => ({ name: i.name, quantity: i.quantity, uom: i.unit })),
     deliveryDate: input.deliveryDate ? formatOrderDay(input.deliveryDate) : undefined,
     address: input.outletAddress?.trim() || undefined,
+    notes: input.notes?.trim() || undefined,
   });
-  const notes = input.notes?.trim();
-  if (!notes) return base;
-  const end = base.lastIndexOf("\n\nThank you!");
-  return `${base.slice(0, end)}\nNotes: ${notes}${base.slice(end)}`;
 }
 
 /** wa.me needs the country code, so a local 01x number becomes 601x. */

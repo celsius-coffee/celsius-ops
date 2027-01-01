@@ -12,9 +12,10 @@ export const dynamic = "force-dynamic";
 // is not handed out again: someone checks the phone, so nothing goes twice.
 export async function GET(req: NextRequest) {
   if (!(await bridgeAllowed(req.headers, "phone"))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!(await buyer.groupSendingOn(prisma))) return NextResponse.json({ sending: false, messages: [] });
+  const on = await buyer.groupSwitches(prisma);
+  if (!on.sending) return NextResponse.json({ sending: false, messages: [] });
   const rows = await prisma.supplierOutbox.findMany({
-    where: { status: "QUEUED", supplier: { waGroupJid: { not: null } } }, orderBy: { approvedAt: "asc" }, take: 20,
+    where: { status: "QUEUED", ...(on.orders ? {} : { source: { not: "order" } }), supplier: { waGroupJid: { not: null } } }, orderBy: { approvedAt: "asc" }, take: 20,
     select: { id: true, body: true, supplier: { select: { name: true, waGroupName: true, waGroupJid: true } } },
   });
   return NextResponse.json({ sending: true, messages: rows.map((r) => ({ id: r.id, supplier: r.supplier.name, group: r.supplier.waGroupName, groupJid: r.supplier.waGroupJid, text: r.body })) });
@@ -28,6 +29,7 @@ export async function POST(req: NextRequest) {
   // An order someone cancelled, or sent by hand meanwhile, must not go out a second time.
   if (status === "SENDING") {
     const m = await prisma.supplierOutbox.findUnique({ where: { id }, select: { source: true, orderIds: true } });
+    if (m?.source === "order" && !(await buyer.groupSwitches(prisma)).orders) return NextResponse.json({ error: "Sending orders is switched off" }, { status: 409 });
     if (m?.source === "order" && (await prisma.order.count({ where: { id: { in: m.orderIds }, status: "APPROVED" } })) !== m.orderIds.length) {
       await prisma.supplierOutbox.updateMany({ where: { id, status: "QUEUED" }, data: { status: "CANCELLED", note: "The order changed before it was sent" } });
       return NextResponse.json({ error: "The order was sent or cancelled meanwhile: do not send it" }, { status: 409 });

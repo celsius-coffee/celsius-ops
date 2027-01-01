@@ -6,6 +6,7 @@ import { forecastSales } from "@/lib/agents/forecast-sales";
 import { stockReads } from "@/lib/agents/stock-reads";
 import { suggestOrders } from "@/lib/inventory/buyer-suggestions";
 import { cartCoach } from "@/lib/agents/cart-coach";
+import { readThread } from "@/lib/agents/supplier-reader";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
   const cron = checkCronAuth(req.headers);
   if (!cron.ok) return NextResponse.json({ error: cron.error }, { status: cron.status });
   const pick = req.nextUrl.searchParams.get("job");
-  const ctx = { db: prisma, born: bornLevels(), names: agentNames(), sales: forecastSales(), stock: stockReads(), cartCoach: cartCoach(), suggestOrders };
+  const ctx = { db: prisma, born: bornLevels(), names: agentNames(), sales: forecastSales(), stock: stockReads(), cartCoach: cartCoach(), suggestOrders, readThread: readThread() };
   const jobs = pick ? JOBS.filter((j) => `${j.agent}/${j.id}` === pick) : await dueJobs(ctx);
   if (pick && !jobs.length) return NextResponse.json({ error: `No job ${pick}` }, { status: 404 });
   const runs = [];

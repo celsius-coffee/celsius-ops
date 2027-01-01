@@ -15,15 +15,15 @@ const now = new Date("2026-12-26T19:00:00Z"); // 3:00 AM on the 27th in Malaysia
 describe("buildOrderMessage", () => {
   it("puts one item on each row with the order number and delivery day", () => {
     const lines = buildOrderMessage(order, now).split("\n");
-    expect(lines).toContain("PO #: CC-SA-0101");
-    expect(lines).toContain("Date: 27 Dec 2026");
-    expect(lines).toContain("1. Fresh milk — 3 × Carton (12 x 1L)");
-    expect(lines).toContain("2. Whipping cream — 2 × 1L");
-    expect(lines.find((l) => l.startsWith("Delivery:"))).toContain("29 Dec");
+    expect(lines).toContain("*Purchase order CC-SA-0101*");
+    expect(lines).toContain("Order date: 27 Dec 2026");
+    expect(lines).toContain("1. Fresh milk: 3 × Carton (12 x 1L)");
+    expect(lines).toContain("2. Whipping cream: 2 × 1L");
+    expect(lines.find((l) => l.startsWith("Delivery date:"))).toContain("29 Dec");
   });
   it("adds the note before the thank you, exactly as typed", () => {
     const msg = buildOrderMessage({ ...order, notes: "Call $& first" }, now);
-    expect(msg).toContain("\nNotes: Call $& first\n\nThank you!");
+    expect(msg).toContain("\nNotes: Call $& first\n\nKindly confirm");
   });
 });
 

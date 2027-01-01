@@ -39,6 +39,7 @@ export const KIT_JOBS: Record<string, Record<string, KitJob>> = {
     B5: { name: "One supplier only", ceiling: "L3", when: "the 1st, 9 AM", accept: "Every big item has a second supplier listed within a quarter" },
     B6: { name: "Ask the supplier", ceiling: "L1", when: "daily 10 AM", accept: "Every message sent was approved by a person and named the right orders and group" },
     B7: { name: "Suggest orders", ceiling: "L1", when: "daily 8 AM", accept: "No order goes to a supplier unapproved; most suggestions are approved with few changes" },
+    B8: { name: "Read the supplier groups", ceiling: "L1", when: "every 30 minutes, 8 AM to 9 PM", accept: "Every claim points at a real message; every reply sent was approved by a person" },
   },
   "stock-controller": {
     S1: { name: "Count check", ceiling: "L2", when: "9 AM, 1 PM, 5 PM, 9 PM, for counts of the last 3 days", accept: "The reason is accepted by the reviewing manager for most gaps; a red card when RM 500 or more is short" },

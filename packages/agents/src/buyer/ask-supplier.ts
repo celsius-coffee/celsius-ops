@@ -5,6 +5,8 @@ import type { PrismaClient } from "@prisma/client";
 import type { Proposal } from "../core/proposal";
 import { recordDecision } from "../core/store";
 import { cleanText } from "../core/checks";
+import { mytDay } from "../core/time";
+import { verifyReply, type ReplyPayload } from "./read-chats";
 import { postedIn, supplierWord } from "./group-chat";
 import { chaseLists, type OpenOrder } from "./watch";
 
@@ -17,15 +19,24 @@ export function ordersToAsk(orders: OpenOrder[], today: string): OpenOrder[] {
     if (!o.supplierId || !o.group || o.billed || o.asked) return false;
     const c = { ...o, createdAt: o.createdAt ?? "" };
     const chat = o.chat ?? [];
+    const r = o.reading;
+    // they gave a later day that has not passed, or told us about it since it was due
+    if (r && r.state !== "asked" && ((r.newDate && r.newDate >= today) || mytDay(new Date(r.at)) >= o.deliveryDate!)) return false;
     return (!!o.sent || !!postedIn(c, chat)) && !supplierWord(c, chat);
   });
 }
 
-export function askText(orders: Pick<OpenOrder, "orderNumber" | "outlet" | "deliveryDate">[]): string {
+export function askText(orders: Pick<OpenOrder, "orderNumber" | "outlet" | "deliveryDate">[], contact?: string | null): string {
   const line = (o: (typeof orders)[number]) => `${o.orderNumber}, ${o.outlet}, due ${dayWords(o.deliveryDate!)}`;
-  return orders.length === 1
-    ? `Hi, checking on our order ${line(orders[0])}. We have not recorded it as received. Has it been delivered? If not, when will it arrive? Thank you.`
-    : `Hi, checking on these orders. We have not recorded them as received:\n${orders.map((o) => `- ${line(o)}`).join("\n")}\nHave they been delivered? If not, when will they arrive? Thank you.`;
+  const one = orders.length === 1;
+  return [
+    `Hi${contact ? ` ${contact}` : ""},`,
+    one
+      ? `May we check on this order? We have not recorded the delivery yet:\n${line(orders[0])}`
+      : `May we check on these orders? We have not recorded the deliveries yet:\n${orders.map((o) => `- ${line(o)}`).join("\n")}`,
+    `If ${one ? "it has" : "they have"} been delivered, kindly share the delivery order. If not, please let us know the new delivery date.`,
+    "Thank you.\nCelsius Coffee Procurement",
+  ].join("\n\n");
 }
 
 export type AskPayload = { supplierId: string; group: string; orderIds: string[]; orderNumbers: string[]; text: string };
@@ -37,7 +48,7 @@ export function askProposals(orders: OpenOrder[], today: string): Proposal[] {
   return [...by.entries()].map(([supplierId, list]) => {
     const sorted = [...list].sort((a, b) => a.orderNumber.localeCompare(b.orderNumber));
     const { supplier, group } = sorted[0];
-    const text = askText(sorted);
+    const text = askText(sorted, sorted[0].contact);
     const payload: AskPayload = { supplierId, group: group!, orderIds: sorted.map((o) => o.id), orderNumbers: sorted.map((o) => o.orderNumber), text };
     return {
       key: `buyer:ask:${supplierId}:${payload.orderNumbers.join("+")}`, agent: "buyer", job: "B6", outletId: null, level: "L1",
@@ -65,22 +76,33 @@ export function verifyAsk(p: Proposal): string[] {
 
 export const GROUP_SETTINGS_KEY = "supplier_groups";
 
-/** Whether the phone with 019-785 1512 is sending. Off until an owner turns it on. */
-export async function groupSendingOn(db: Pick<PrismaClient, "$queryRaw">): Promise<boolean> {
-  const rows = await db.$queryRaw<{ on: boolean | null }[]>`select (value->>'sending')::boolean as on from app_settings where key = ${GROUP_SETTINGS_KEY}`;
-  return rows[0]?.on === true;
+/**
+ * The phone's two switches, both off until an owner turns them on: `sending`
+ * for messages and replies, and `sendOrders` on top of it for purchase orders,
+ * which go out by hand from Office until then.
+ */
+export async function groupSwitches(db: Pick<PrismaClient, "$queryRaw">): Promise<{ sending: boolean; orders: boolean }> {
+  const rows = await db.$queryRaw<{ on: boolean | null; orders: boolean | null }[]>`
+    select (value->>'sending')::boolean as on, (value->>'sendOrders')::boolean as orders from app_settings where key = ${GROUP_SETTINGS_KEY}`;
+  const sending = rows[0]?.on === true;
+  return { sending, orders: sending && rows[0]?.orders === true };
 }
 
-type DecideDb = Pick<PrismaClient, "$queryRaw" | "$executeRaw" | "supplierOutbox">;
+export const groupSendingOn = async (db: Pick<PrismaClient, "$queryRaw">) => (await groupSwitches(db)).sending;
+
+type DecideDb = Pick<PrismaClient, "$queryRaw" | "$executeRaw" | "supplierOutbox" | "supplierGroupMessage">;
 
 /** A person's press on a Buyer card. Send queues the exact words shown, once; every other button is only recorded. */
 export async function decideBuyerCard(db: DecideDb, p: Proposal, action: string, by: { id: string; name: string }): Promise<{ done: string | null; recorded: boolean; error: string | null }> {
   if (!p.actions.some((a) => a.key === action)) return { done: null, recorded: false, error: `No ${action} on this card` };
-  if (p.job !== "B6" || action !== "send") return { done: null, ...(await recordDecision(db, { key: p.key, action, by: by.name })) };
-  const issues = verifyAsk(p);
+  if (action !== "send" || (p.job !== "B6" && p.job !== "B8")) return { done: null, ...(await recordDecision(db, { key: p.key, action, by: by.name })) };
+  const issues = p.job === "B6" ? verifyAsk(p) : verifyReply(p);
   if (issues.length) return { done: null, recorded: false, error: `Not sent: ${issues[0]}` };
   if (!(await groupSendingOn(db))) return { done: null, recorded: false, error: "Not sent. Sending from 019-785 1512 is not switched on yet." };
-  const d = p.payload as AskPayload;
+  const d = p.payload as AskPayload | ReplyPayload;
+  // a reply answers the conversation as it was read: once someone wrote again, it may no longer fit
+  if ("readTo" in d && (await db.supplierGroupMessage.count({ where: { supplierId: d.supplierId, sentAt: { gt: new Date(d.readTo) } } })))
+    return { done: null, recorded: false, error: "Not sent. Someone wrote in the group after this reply was drafted. A new one comes after the next reading." };
   // the card's key is unique in the outbox: two presses queue one message
   await db.supplierOutbox.upsert({
     where: { proposalKey: p.key }, update: {},
