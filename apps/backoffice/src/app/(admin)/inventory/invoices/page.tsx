@@ -616,8 +616,8 @@ export default function InvoicesPage() {
     if (!pop) return;
     if (
       !(await confirm({
-        title: `Mark ${inv.invoiceNumber} (${formatRM(inv.amount)}) paid from this POP — RM ${pop.amount.toFixed(2)}${pop.referenceNumber ? `, ref ${pop.referenceNumber}` : ""}?`,
-        confirmLabel: "Mark paid",
+        title: `Record this payment on ${inv.invoiceNumber} (${formatRM(inv.amount)})? RM ${pop.amount.toFixed(2)}${pop.referenceNumber ? `, ref ${pop.referenceNumber}` : ""}`,
+        confirmLabel: "Record payment",
       }))
     )
       return;
@@ -633,7 +633,7 @@ export default function InvoicesPage() {
         toast.error(`Failed: ${json.error || res.statusText}`);
         return;
       }
-      toast.success(json.alreadyPaid ? "Already paid — cleared the pending POP" : `${inv.invoiceNumber} marked paid`);
+      toast.success(json.alreadyPaid ? "Already paid — cleared the pending POP" : json.status === "PAID" ? `${inv.invoiceNumber} marked paid` : `RM ${pop.amount.toFixed(2)} recorded on ${inv.invoiceNumber}. The rest is still owed.`);
       await loadInvoices(undefined, { revalidate: true });
     } catch {
       toast.error("Network error");
@@ -731,7 +731,7 @@ export default function InvoicesPage() {
           : Number.isFinite(parseFloat(editForm.depositTermsDays))
             ? Math.round(parseFloat(editForm.depositTermsDays))
             : null;
-      await fetch(`/api/inventory/invoices/${editingInvoice.id}`, {
+      const res = await fetch(`/api/inventory/invoices/${editingInvoice.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -746,6 +746,10 @@ export default function InvoicesPage() {
           depositTermsDays,
         }),
       });
+      if (!res.ok) {
+        toast.error(`Not saved. ${(await res.json().catch(() => ({}))).error || res.statusText}`, { duration: 10000 });
+        return;
+      }
       setEditingInvoice(null);
       loadInvoices(undefined, { revalidate: true });
     } finally {

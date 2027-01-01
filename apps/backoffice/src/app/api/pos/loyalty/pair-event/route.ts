@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requirePosApiAuth } from "@/lib/pos-auth";
 import { createClient } from "@supabase/supabase-js";
 
 /**
@@ -24,6 +25,9 @@ function currentRoundKey(): string | null {
 }
 
 export async function POST(req: NextRequest) {
+  const { block } = await requirePosApiAuth(req, "pos/loyalty/pair-event");
+  if (block) return block;
+
   try {
     const body = await req.json();
     const product_id: string | null = body?.product_id ?? null;

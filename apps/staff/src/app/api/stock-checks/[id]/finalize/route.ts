@@ -45,7 +45,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       : null;
 
   // Why a census is being closed outside its scheduled window (weekly off
-  // Thursday, monthly away from the month boundary). Required by the schedule
+  // Sunday, monthly away from the month boundary). Required by the schedule
   // guard below before an off-window count is accepted.
   const scheduleReason: string | null =
     typeof body?.scheduleReason === "string" && body.scheduleReason.trim()

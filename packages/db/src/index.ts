@@ -16,3 +16,4 @@ export * from "./receipt-package";
 export * from "./receiving-paper";
 export * from "./bills";
 export * from "./stock-moves";
+export * from "./po-receipt";

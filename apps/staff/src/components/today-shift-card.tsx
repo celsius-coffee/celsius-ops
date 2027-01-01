@@ -63,6 +63,22 @@ export function TodayShiftCard() {
     const p = m.shift ? progressOf(m.shift, now) : null;
     const ends = m.shift?.end ? ` · ends ${clock12(m.shift.end)}` : "";
     const over = p && p.left === 0;
+    // Past the end: as loud as Clock in, because forgetting it costs a correction.
+    if (over) {
+      return (
+        <Link href="/hr/clock" className="block rounded-card border border-ink bg-ink px-4 py-4 text-on-ink transition active:opacity-90">
+          <div className="flex items-center gap-3">
+            <Clock className="h-7 w-7 shrink-0 text-on-ink" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] text-on-ink/75">{m.shift?.end ? `Your shift ended at ${clock12(m.shift.end)}` : "Your shift has ended"}</p>
+              <p className="text-[22px] font-semibold leading-7">Clock out</p>
+              <p className="text-[12px] text-on-ink/75 tabular-nums">In at {clock12At(data.clockedInAt!)}</p>
+            </div>
+            <ArrowRight className="h-5 w-5 shrink-0 text-on-ink" />
+          </div>
+        </Link>
+      );
+    }
     return (
       <Link href="/hr/clock" className="block rounded-card border border-ok/30 bg-ok-soft px-4 py-4 transition active:opacity-90">
         <div className="flex items-center gap-3">
@@ -70,7 +86,7 @@ export function TodayShiftCard() {
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-medium text-ok-text">On shift{m.shift?.outletName ? ` · ${m.shift.outletName}` : ""}</p>
             <p className="text-[22px] font-semibold leading-7 text-text">
-              {p ? (over ? "Shift time is up" : `${duration(p.left)} left`) : `In for ${duration(now.getTime() - Date.parse(data.clockedInAt!))}`}
+              {p ? `${duration(p.left)} left` : `In for ${duration(now.getTime() - Date.parse(data.clockedInAt!))}`}
             </p>
             <p className="text-[12px] text-text-2 tabular-nums">
               In at {clock12At(data.clockedInAt!)}{ends}

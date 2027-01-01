@@ -10,7 +10,7 @@ import type { AgentLevel } from "./core/proposal";
 import { AL2_JOB, AL4_JOB, AL5_JOB } from "./agents-leader/jobs-al";
 import { F1_JOB } from "./forecaster/jobs";
 import type { ForecastSales } from "./forecaster/load";
-import { BUYER_JOBS } from "./buyer/jobs";
+import { BUYER_JOBS, type SuggestOrders } from "./buyer/jobs";
 import { STOCK_JOBS } from "./stock-controller/jobs";
 import { PAYABLES_JOBS } from "./payables/jobs";
 import { ROSTER_JOBS } from "./roster/jobs";
@@ -29,7 +29,7 @@ import type { StockReads } from "./stock-controller/load";
  * stock: prices and recipe use, which Office works out (P&L costing, consumption engine); the Stock controller reads them.
  * cartCoach: the model that reads a cart chat for lessons; without it the Cart closer does not learn.
  */
-export type AgentsCtx = { db: PrismaClient; born?: Record<string, AgentLevel>; names?: Record<string, string>; sales?: ForecastSales; stock?: StockReads; cartCoach?: CartCoach };
+export type AgentsCtx = { db: PrismaClient; born?: Record<string, AgentLevel>; names?: Record<string, string>; sales?: ForecastSales; stock?: StockReads; cartCoach?: CartCoach; suggestOrders?: SuggestOrders };
 
 export const JOBS: JobDef<AgentsCtx>[] = [AL2_JOB, AL4_JOB, AL5_JOB, F1_JOB, ...BUYER_JOBS, ...STOCK_JOBS, ...PAYABLES_JOBS, ...ROSTER_JOBS, ...TALENT_JOBS, ...REPUTATION_JOBS, ...ANALYST_JOBS, ...KITCHEN_JOBS, ...FLOOR_JOBS, ...MARKETING_JOBS, ...CART_JOBS];
 

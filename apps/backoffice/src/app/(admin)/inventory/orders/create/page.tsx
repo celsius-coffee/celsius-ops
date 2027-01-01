@@ -1,5 +1,6 @@
 "use client";
 
+import { usePoApproval } from "@/lib/inventory/use-po-approval";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -288,6 +289,7 @@ export default function CreateOrderPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const draftId = searchParams.get("draft");
+  const approval = usePoApproval();
 
   // Data
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
@@ -411,7 +413,7 @@ export default function CreateOrderPage() {
     fetch(`/api/inventory/orders/${draftId}`)
       .then((r) => r.ok ? r.json() : null)
       .then((draft) => {
-        if (!draft || draft.status !== "DRAFT") return;
+        if (!draft || !["DRAFT", "PENDING_APPROVAL"].includes(draft.status)) return;
         setEditingDraftId(draft.id);
         if (draft.outletId) setSelectedOutletId(draft.outletId);
         if (draft.notes) setOrderNotes(draft.notes);
@@ -700,7 +702,8 @@ export default function CreateOrderPage() {
     }
   };
 
-  const submitAsDraft = async () => {
+  // Someone who can't approve saves the order and asks for approval; it is sent after that.
+  const submitAsDraft = async (askApproval = false) => {
     const entries = Object.entries(cartBySupplier);
     if (entries.length === 0) return;
     // Synchronous double-fire guard — same rationale as openWhatsApp.
@@ -738,6 +741,15 @@ export default function CreateOrderPage() {
           return;
         }
         clearRequestId(group.supplierId);
+        if (askApproval) {
+          const { id } = (await res.json()) as { id: string };
+          const asked = await fetch(`/api/inventory/orders/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "PENDING_APPROVAL" }),
+          });
+          if (!asked.ok) alert("Saved as a draft, but not sent for approval. Open the order and use Ask for approval.");
+        }
       }
       router.push("/inventory/orders");
     } finally {
@@ -1271,11 +1283,19 @@ export default function CreateOrderPage() {
 
                   {/* Actions */}
                   <div className="mt-4 space-y-2">
-                    <Button variant="outline" className="w-full h-10 text-sm" onClick={submitAsDraft} disabled={saving}>
+                    <Button variant="outline" className="w-full h-10 text-sm" onClick={() => submitAsDraft()} disabled={saving}>
                       {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <FileText className="mr-1.5 h-4 w-4" />}
                       Save as Draft
                     </Button>
-                    {Object.entries(cartBySupplier).map(([supplier, group]) => (
+                    {approval.ready && !approval.canApprove && (
+                      <>
+                        <Button className="w-full h-10 bg-ink text-on-ink hover:bg-ink-hover text-sm" onClick={() => submitAsDraft(true)} disabled={saving}>
+                          Ask for approval
+                        </Button>
+                        <p className="text-center text-[13px] text-text-2">{approval.approver} approves the order before it goes to the supplier.</p>
+                      </>
+                    )}
+                    {approval.canApprove && Object.entries(cartBySupplier).map(([supplier, group]) => (
                       <Button key={supplier} className="w-full h-10 bg-ink text-on-ink hover:bg-ink-hover text-sm" onClick={() => sendViaWhatsApp(supplier)}>
                         <MessageCircle className="mr-1.5 h-4 w-4" />
                         Send to {supplier} ({group.items.length})

@@ -11,6 +11,93 @@ current month.
 
 ## Verified facts
 
+- 2027-01-01 — **Staff app: Sunday count, photo-first receiving, stock count in the allowance (PR #1369,
+  owner chose "Go live and send the memo" on 1 Jan, 11:18 PM MYT; migration 122 applied).** Owner: "stock count now only every sunday",
+  "no need the daily weekly monthly tabs", "capture do / inv", "can also receive without order for now. they just capture the
+  do / inv", "auto link with sku", and "RM40, taken from checklists". Count rules are in `packages/db/src/stock-count.ts` (day
+  turns at 5 AM, finish by Monday 12 PM). The allowance's RM40 covers the Sunday counts and receiving (owner:
+  "kiraan stock dan receiving is in allowance"): the average of counts on time and deliveries recorded in the staff app
+  (`recordedDeliveries`; scored from `RECEIVING_SCORED_FROM` 2027-01-03, move it if go-live slips), never the size of a
+  difference; 2027-01 onwards only. Every delivery from the web app is a `Receiving` with photos: Office `lib/inventory/read-delivery.ts`
+  reads them (`Receiving.paperRead`), links lines to items, adds stock once, and ties the delivery to a bill that came by
+  another route (`delivery-match.ts`: same supplier, same digits; unsure pairs are asked in Office > Deliveries). The staff app
+  never creates a bill. Staff don't choose an order (owner, 1 Jan: "Orders should auto detect rather than you choose. If there's
+  no order, you create the order. If there is an order, you match them."): `delivery-order.ts` matches an approved order of the
+  same supplier and outlet by our order number, then by shared items, and asks in Office > Deliveries when two fit. With none it
+  records a COMPLETED order, `clientRequestId` `delivery:<receiving id>`, no approver, never sent, skipped by the invoice agent.
+  Goods on the paper go into stock at once; the blind count after a match corrects the difference (`apps/staff` `count-delivery.ts`).
+  Go-live order: `migration.sql`, merge, then `after-deploy.sql` (payroll setting). A photo that can't
+  be read asks staff to take it again (`PUT /api/receivings/[id]`, same delivery). Not proven: the live model call on a real paper. Transfers could never be marked received by the outlet they went to (the screen compared outlet codes
+  the API doesn't send); fixed here.
+  Sales take off only about 70% of what recipes say (RM3,713 of RM5,274, 30-31 Dec): app orders, hot/iced and oat milk lines,
+  packaging and in-house prep are missing. Draft PR #1299 fixes that; it needs its own go.
+
+- 2027-01-01 — **Buyer's cream default is Rich's (PR from `claude/buyer-prefer-rich-cream`, goes live on merge).** Owner: "emborg
+  whipping cream only if the rich cream not available", "by default rich". `PREFERRED` in `lib/inventory/buyer-plan.ts`:
+  ICEHOT Beverage Foam (the only item Rich's sells us, read as "rich cream") is suggested even without a PO in 90 days,
+  because it has been bought through quick uploads since September; Emborg Whipping Cream is suggested only when no active
+  supplier lists ICEHOT. Out of stock at Rich's: turn the item off on Rich's price list. The same gap hits other items: B7
+  sees POs only, so goods recorded by quick upload don't count as bought.
+
+- 2026-12-31 — **Login codes move to SMS by themselves when WhatsApp fails, and back (PR, not merged).** Owner:
+  "Autoswitch to sms if failed. After paid, autoswitch back to whatsapp". Cause: Meta's card charge failed on 31 Dec, so
+  from 10 AM every template message was accepted and then failed (paid ~11:20 PM). `packages/shared/src/
+  otp-whatsapp-health.ts`: each code carries a `biz_opaque_callback_data` tag; the backoffice webhook texts a failed code
+  once, and pauses WhatsApp for codes (`app_settings.otp_whatsapp_health`) unless the error is about one customer. While
+  paused, one code every 15 min tries WhatsApp; a delivery ends the pause. `otp_channel` is never changed. Not yet proven:
+  Meta returning the tag in production.
+
+- 2026-12-31 — **Order-to-payment QA (PR #1367, owner chose "Yes, go live" on 1 Jan, 7:30 AM MYT).** Every step was run through the real Office and staff routes on a throwaway database.
+  Receiving (`packages/db/src/po-receipt.ts`, shared by both apps): one tap is one delivery, a line that isn't counted keeps
+  the order open, the delivery charge stays in the total (99 orders had lost RM2,473.50), counts can't be negative, the
+  approver can't count in Office either. Payment: a bank line or proof of payment smaller than the bill records a deposit or
+  part payment instead of PAID (`paymentEffect`), a paid bill can't be set back to unpaid by a status change, a supplier
+  number can't be reused by editing a bill, the staff app can't change a bill once a payment started. Not changed: paying
+  before anything is received only warns (`INVOICE_PAY_REQUIRE_RECEIPT`), and the Telegram reader doesn't match a balance
+  proof to a deposit-paid bill by itself (one supplier uses deposits; a person picks the bill). Still to do on live data:
+  9 bills the bank paid on 30 Dec still show unpaid (draft PR #1339 settles those), 12 numbered bills have no file.
+
+- 2026-12-31 — **Buyer suggests, Tito approves, then the PO goes out (PR #1365, LIVE 31 Dec, 10:47 PM MYT).** Owner: "tito approve first
+  before sending any po." and "so buyer agent will start suggestions first". Who approves is in `app_settings`
+  `po_approvers` (`{approvers, owners, since}`), read by `packages/shared/src/po-approval.ts` in every route that
+  approves or sends: Office PATCH, staff app PATCH (it had no status rules at all before), the 1512 outbox. No row =
+  owners only. A draft can no longer jump to sent; changing lines on an approved order sends it back for approval;
+  orders approved before `since` are left alone. Buyer job **B7** (8 AM) writes one draft PO per supplier and outlet
+  (`lib/inventory/buyer-plan.ts`, `buyer-suggestions.ts`), told apart by `clientRequestId` `buyer:` (untouched, may be
+  refreshed) or `buyer-edited:`. Only items with a finished count in the last 8 days and bought in the last 90: on 31 Dec
+  that was 7 items at Putrajaya, none at Shah Alam or Tamarind, whose counts were still drafts. Many sent orders are never
+  recorded as received, so an order covers its items only until 7 days past its delivery day.
+
+- 2026-12-31 — **Supplier WhatsApp groups linked to suppliers, orders and the Buyer (PR #1364, owner chose
+  "Yes, go live"; migration `20261231_220000_supplier_groups` applied 31 Dec, 25 linked, read back).** Owner: "lets link
+  the orders, office, buyer with the whatsapp groups and number" (019-785 1512). Reading: `tools/supplier-whatsapp/
+  sync-groups.sh` on Nabihah's Mac mini posts to `/api/inventory/supplier-groups/sync`; only the 25 groups in
+  `Supplier.waGroupJid` are kept, in `SupplierGroupMessage` (apart from `WhatsAppMessage`, so the 5369 agents never
+  answer a group). Sending: a person approves the words (Buyer card B6, the chat, or an order) and a `SupplierOutbox`
+  row waits for the phone, through `/api/inventory/supplier-outbox/phone`. Off until `app_settings.supplier_groups`
+  has `sending: true`; that row also holds the SHA-256 of each machine's key. WhatsApp gives no phone numbers in
+  groups and marks nothing as ours, so a sender seen in 3 or more suppliers' groups counts as our own people. Groups
+  rarely quote order numbers (2 of 224 messages), so an order also counts as posted when one of us sent a list
+  naming its outlet.
+
+- 2026-12-31 — **Staff ops reminders on WhatsApp removed (PR #1363, merged).** Owner: "remove
+  staff reminders. no need anymore for ops". Gone, to staff and managers: clock-in, overdue
+  checklist, store status, stock count, audits due, guest feedback, review backlog, roster not
+  published, and the "auto-suppressed" notice. The `ops-nudges` jobs stay but only record to
+  `OpsAlert`, pull in new Google reviews and give overdue checklists an owner (staff performance
+  reads that). `lib/ops-nudges/no-sends.test.ts` guards it. Left on: weekly scoreboard, monthly
+  review-penalty reminder, delivery-arrived question, replies to staff, customer and supplier messages.
+
+- 2026-12-31 — **WhatsApp messages without a phone number (PR, not merged).** People with a
+  WhatsApp username can write to us with no `from`, only `from_user_id` ("MY.156..."). The first
+  two, 30 and 31 Dec, were cart enquiries: every reply failed and both shared one
+  `CartBookingThread` with an empty phone. Now `lib/whatsapp/identity.ts` resolves the sender (known
+  phone, else the user ID), the ID is stored whole in the phone fields, and Meta takes it in
+  `recipient`, not `to` (`whatsAppRecipient`). Never strip such an ID to digits: use
+  `whatsAppAddress`. A refused or undelivered cart reply marks the chat "Needs reply". Not yet
+  proven with a real send to a user ID. Resume: split the old shared row (needs owner's go).
+
+- 2026-12-31 — **Security check, first round of fixes (branch `claude/security-safe-fixes`, draft, owner reviews before merge).** Owner chose "the safe fixes first": nothing here needs a POS release or a database change. (1) PIN tries on `/api/pos/auth/pin` and `/api/pos/auth/verify-manager` are limited per network address (`lib/pos-pin-limit.ts`: 40 and 15 per 5 minutes; an outlet's tills share one address, so keep the limits above a busy shift). (2) `/api/pos/grab/order-edit` needs a POS session outright (nothing calls it). (3) Ten more POS routes now go through `requirePosApiAuth`, so they follow `POS_AUTH_ENFORCE` with the loyalty routes; until that is on they only log callers without a session. (4) Order app `/api/push/send` needs the admin token (no caller left in the repo, none in a day of logs). (5) `.env.example` no longer shows a token-shaped example. **Not done, needs the owner:** turning on `POS_AUTH_ENFORCE` (production logs on 31 Dec still show tills calling loyalty routes without a session, so enforcing now would break them: find which devices first), database access rules for the POS tables (needs a POS release), role checks on Office routes that only check sign-in, `next` and `@sentry/nextjs` upgrades (own PR, needs full builds).
 - 2026-12-30 — **The new Office (PR #1353, LIVE 30 Dec, 1:47 AM MYT).** Owner:
   "ok build the new office", then "Yes, go live". Its name on screen is **Office** (owner, 30 Dec: "change name from backoffice to office"); the web address, folder and env names stay `backoffice`. It opens on **Today** on every device (owner, 30 Dec: "office main page should be today"; phones used to open on Chats). Menu, Today,
   Sales, Suppliers and the phone's four tabs: `docs/design/backoffice-structure.md` §2g.

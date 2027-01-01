@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useEffect, useRef, Fragment, type ReactNode } from "react";
 import { ChatDateDivider } from "@/components/chat-date-divider";
 import { mytDayKey, chatDayLabel } from "@/lib/chat-day";
 import { useSearchParams } from "next/navigation";
 import { useFetch } from "@/lib/use-fetch";
+import { usePoApproval } from "@/lib/inventory/use-po-approval";
 import { formatRM } from "@celsius/shared";
 import { EditOrderModal, type Order as EditOrder } from "@/components/inventory/EditOrderModal";
 import {
@@ -71,10 +73,15 @@ type Msg = {
   mediaUrl: string | null;
   status: string | null;
   timestamp: string;
+  /** said in the supplier's WhatsApp group on 019-785 1512 */
+  group?: boolean;
+  sender?: string | null;
 };
 
 type Detail = {
   key: string;
+  groupSending: boolean;
+  outbox: { id: string; body: string; status: string; note: string | null }[];
   supplierId: string | null;
   supplier: null | {
     id: string;
@@ -84,6 +91,7 @@ type Detail = {
     paymentTerms: string | null;
     leadTimeDays: number;
     automationMode: AutomationMode;
+    waGroupName: string | null;
     paymentModel?: { model: string; label: string; note: string; popDeliveryCritical: boolean };
   };
   context: {
@@ -146,6 +154,13 @@ function msgPreview(m: Msg): string {
   if (m.type === "image") return "📷 Photo";
   if (m.type === "document") return "📄 Document";
   return m.type;
+}
+
+/** A message with our order numbers as links to the order. */
+function withOrders(text: string): ReactNode {
+  return text.split(/\b([A-Z]{2,4}-[A-Z]{2,4}\d{0,3}-\d{3,5})\b/).map((part, i) =>
+    i % 2 ? <Link key={i} href={`/inventory/orders?search=${encodeURIComponent(part)}`} className="font-medium underline underline-offset-2">{part}</Link> : part,
+  );
 }
 
 export default function SupplierChatsPage() {
@@ -259,6 +274,10 @@ export default function SupplierChatsPage() {
 
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  // Where the reply goes: the supplier's group once the procurement phone sends, unless the person picks their own chat.
+  const [direct, setDirect] = useState(false);
+  const toGroup = !!detail?.groupSending && !!detail.supplier?.waGroupName && !direct;
+  const canType = toGroup || !!detail?.windowOpen;
   const [sendError, setSendError] = useState<string | null>(null);
   // Quoted reply: the message the composer is replying to (clears on send/cancel).
   const [replyingTo, setReplyingTo] = useState<Msg | null>(null);
@@ -312,6 +331,7 @@ export default function SupplierChatsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poOpen, detail?.supplierId, poOutlet]);
 
+  // The approver may approve and send in one press; anyone else asks for approval.
   async function createPO(send: boolean) {
     if (!detail?.supplierId || !poOutlet) {
       setPoError("Pick an outlet first.");
@@ -337,12 +357,14 @@ export default function SupplierChatsPage() {
       if (!cRes.ok) throw new Error((await cRes.json().catch(() => ({}))).error || "Create failed");
       const order = await cRes.json();
       if (send && order.id) {
-        const sRes = await fetch(`/api/inventory/orders/${order.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "SENT" }),
-        });
-        if (!sRes.ok) throw new Error((await sRes.json().catch(() => ({}))).error || "Created, but send failed");
+        for (const status of approval.canApprove ? ["APPROVED", "SENT"] : ["PENDING_APPROVAL"]) {
+          const sRes = await fetch(`/api/inventory/orders/${order.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status }),
+          });
+          if (!sRes.ok) throw new Error((await sRes.json().catch(() => ({}))).error || "The draft was saved, but not sent. Open it under Orders.");
+        }
       }
       setPoOpen(false);
       mutateDetail();
@@ -380,6 +402,7 @@ export default function SupplierChatsPage() {
   // /api/inventory/orders/[id] response is a raw Prisma row, so we adapt
   // it into the modal's Order shape. It doesn't include invoices, so
   // `invoice` is null here — the modal creates one on save as needed.
+  const approval = usePoApproval();
   const [editOrder, setEditOrder] = useState<EditOrder | null>(null);
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -591,6 +614,7 @@ export default function SupplierChatsPage() {
     setSendError(null);
     setApplyError(null);
     setReplyingTo(null);
+    setDirect(false);
     // Mobile: collapse the rail overlay when switching threads.
     setMobileRailOpen(false);
     // Close the New PO composer on thread switch — its products/qty/outlet belong to the
@@ -608,11 +632,15 @@ export default function SupplierChatsPage() {
     // Prefer the Meta message id (so WhatsApp threads the quote); fall back to
     // our DB row id, which the send route resolves to the Meta id server-side.
     const replyTo = replyingTo ? replyingTo.waMessageId ?? replyingTo.id : undefined;
+    if (toGroup && !window.confirm(`Send this to "${detail!.supplier!.waGroupName}" from 019-785 1512?\n\n${draft.trim()}`)) {
+      setSending(false);
+      return;
+    }
     try {
-      const res = await fetch(`/api/inventory/supplier-chats/${selected}/send`, {
+      const res = await fetch(toGroup ? "/api/inventory/supplier-outbox" : `/api/inventory/supplier-chats/${selected}/send`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: draft.trim(), ...(replyTo ? { replyTo } : {}) }),
+        body: JSON.stringify(toGroup ? { supplierId: detail!.supplierId, text: draft.trim() } : { text: draft.trim(), ...(replyTo ? { replyTo } : {}) }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -627,6 +655,13 @@ export default function SupplierChatsPage() {
     } finally {
       setSending(false);
     }
+  }
+
+  async function cancelWaiting(id: string) {
+    setSendError(null);
+    const res = await fetch(`/api/inventory/supplier-outbox?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) setSendError((await res?.json().catch(() => ({})))?.error ?? "Could not cancel it");
+    mutateDetail();
   }
 
   // Apply the agent's held proposal to the PO (remove_item / reduce_qty only).
@@ -945,7 +980,7 @@ export default function SupplierChatsPage() {
                 </button>
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium">{detail.supplier?.name ?? `+${detail.key}`}</div>
-                  <div className="text-xs text-text-3">+{detail.key}</div>
+                  <div className="truncate text-xs text-text-3">{/^\d+$/.test(detail.key) ? `+${detail.key}` : "No number saved"}{detail.supplier?.waGroupName ? ` · Group: ${detail.supplier.waGroupName}` : ""}</div>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -978,14 +1013,15 @@ export default function SupplierChatsPage() {
                   } max-w-[80%]`}
                 >
                   <div
-                    onDoubleClick={() => setReplyingTo(m)}
-                    title="Double-click to reply"
+                    onDoubleClick={() => { if (!m.group) setReplyingTo(m); }}
+                    title={m.group ? undefined : "Double-click to reply"}
                     className={`min-w-0 cursor-default select-none whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-[13px] leading-snug ${
  m.direction === "outbound"
  ? "bg-ink text-on-ink"
  : "bg-sunken text-text"
 }`}
                   >
+                    {m.group && <div className={`mb-0.5 text-[10.5px] font-medium ${m.direction === "outbound" ? "text-on-ink/70" : "text-text-3"}`}>{m.sender ?? "Someone"} · in the group</div>}
                     {m.type === "image" && m.mediaUrl ? (
                       <a href={m.mediaUrl} target="_blank" rel="noopener noreferrer" className="block">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1006,7 +1042,7 @@ export default function SupplierChatsPage() {
                         <FileText size={13} /> {m.body || "Document"}
                       </a>
                     ) : (
-                      m.body ?? (
+                      (m.body && withOrders(m.body)) ?? (
                         <span className="inline-flex items-center gap-1">
                           <FileText size={13} /> {m.type}
                         </span>
@@ -1027,18 +1063,27 @@ export default function SupplierChatsPage() {
                       )}
                     </div>
                   </div>
-                  <button
+                  {!m.group && <button
                     onClick={() => setReplyingTo(m)}
                     aria-label="Reply"
                     title="Reply"
                     className="shrink-0 rounded-full p-1 text-text-3 opacity-50 transition-opacity hover:bg-sunken hover:text-text hover:opacity-100"
                   >
                     <Reply size={13} />
-                  </button>
+                  </button>}
                 </div>
                 </Fragment>
                 );
               })}
+              {detail.outbox.map((o) => (
+                <div key={o.id} className="max-w-[80%] self-end rounded-lg border border-dashed border-line-2 px-3 py-2 text-[13px] text-text">
+                  <div className="whitespace-pre-wrap break-words">{o.body}</div>
+                  <div className={`mt-1 flex items-center gap-2 text-[11px] ${o.status === "FAILED" ? "text-danger-text" : "text-text-3"}`}>
+                    {o.status === "QUEUED" ? "Approved, waiting for the procurement phone" : o.status === "SENDING" ? "The procurement phone is sending it" : `Not sent${o.note ? `: ${o.note}` : ""}`}
+                    {o.status === "QUEUED" && <button onClick={() => void cancelWaiting(o.id)} className="font-medium text-text underline underline-offset-2">Cancel</button>}
+                  </div>
+                </div>
+              ))}
               {/* Agent's ASSIST suggestion — inline at the bottom of the thread, in the
                   conversation flow, instead of off in the side panel. */}
               {detail.agentProposal && (
@@ -1186,15 +1231,15 @@ export default function SupplierChatsPage() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter") send();
                   }}
-                  disabled={!detail.windowOpen || sending}
+                  disabled={!canType || sending}
                   placeholder={
-                    detail.windowOpen ? "Type a reply…" : "Window closed — free text not allowed (template only)"
+                    toGroup ? `Write to ${detail.supplier!.waGroupName}…` : detail.windowOpen ? "Type a reply…" : "Window closed — free text not allowed (template only)"
                   }
                   className="h-9 flex-1 rounded-md border border-line bg-surface px-3 text-[13px] text-text placeholder:text-text-3 disabled:opacity-50"
                 />
                 <button
                   onClick={send}
-                  disabled={!detail.windowOpen || sending || !draft.trim()}
+                  disabled={!canType || sending || !draft.trim()}
                   aria-label="Send"
                   className="flex h-9 w-9 items-center justify-center rounded-md border border-line text-text hover:bg-sunken disabled:opacity-40"
                 >
@@ -1204,11 +1249,16 @@ export default function SupplierChatsPage() {
               <div className="mt-1.5 flex items-center gap-1.5 text-[11px]">
                 <Clock
                   size={12}
-                  className={detail.windowOpen ? "text-ok-text" : "text-warn-text"}
+                  className={canType ? "text-ok-text" : "text-warn-text"}
                 />
                 <span className="text-text-3">
-                  {detail.windowOpen ? "24h window open — free reply" : "24h window closed — template only"}
+                  {toGroup ? "To the group, from 019-785 1512" : detail.windowOpen ? "24h window open — free reply" : "24h window closed — template only"}
                 </span>
+                {detail.groupSending && detail.supplier?.waGroupName && (
+                  <button onClick={() => { setDirect((d) => !d); setReplyingTo(null); }} className="font-medium text-text underline underline-offset-2">
+                    {toGroup ? "Write to their own number instead" : "Write to the group instead"}
+                  </button>
+                )}
                 {sendError && <span className="ml-auto text-danger-text">{sendError}</span>}
               </div>
             </div>
@@ -1345,6 +1395,16 @@ export default function SupplierChatsPage() {
                       >
                         Create draft
                       </button>
+                      {!approval.canApprove ? (
+                        <button
+                          onClick={() => createPO(true)}
+                          disabled={poBusy || !approval.ready}
+                          title={`${approval.approver} approves the order before it goes to the supplier`}
+                          className="flex flex-1 items-center justify-center gap-1 rounded-md bg-ink px-2 py-1.5 text-[12px] font-medium text-on-ink hover:bg-ink-hover disabled:opacity-50"
+                        >
+                          Ask for approval
+                        </button>
+                      ) : (
                       <button
                         onClick={() => createPO(true)}
                         disabled={poBusy || (!detail.windowOpen && !detail.canColdPrompt)}
@@ -1360,6 +1420,7 @@ export default function SupplierChatsPage() {
                         {poBusy ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}{" "}
                         {detail.windowOpen ? <>Create &amp; send</> : detail.canColdPrompt ? <>Create &amp; prompt</> : <>Create &amp; send</>}
                       </button>
+                      )}
                     </div>
                   </div>
                 </div>

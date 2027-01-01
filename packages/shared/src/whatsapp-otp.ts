@@ -46,8 +46,10 @@ export function otpTemplateDefinition(name = otpTemplateName()) {
 }
 
 /** The Cloud API message body for one code. Exported for tests. */
-export function buildOtpMessage(to: string, code: string, template = otpTemplateName()) {
+export function buildOtpMessage(to: string, code: string, template = otpTemplateName(), tag?: string) {
   return {
+    // Meta returns this with every delivery status (see ./otp-whatsapp-health).
+    ...(tag ? { biz_opaque_callback_data: tag } : {}),
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
     to: to.replace(/[^0-9]/g, ''),
@@ -73,10 +75,10 @@ export interface WhatsAppOtpResult {
 
 /**
  * Send a code by WhatsApp. Never throws. `success: true` means Meta accepted
- * the message; a number with no WhatsApp can still fail later (Meta reports
- * that by webhook only), which is why a resend falls back to SMS.
+ * the message; it can still fail later (Meta reports that by webhook only).
+ * The `tag` lets the webhook match that failure and send the code by SMS.
  */
-export async function sendWhatsAppOtp(phone: string, code: string): Promise<WhatsAppOtpResult> {
+export async function sendWhatsAppOtp(phone: string, code: string, tag?: string): Promise<WhatsAppOtpResult> {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   if (!phoneNumberId || !token) {
@@ -86,7 +88,7 @@ export async function sendWhatsAppOtp(phone: string, code: string): Promise<What
     const res = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildOtpMessage(phone, code)),
+      body: JSON.stringify(buildOtpMessage(phone, code, undefined, tag)),
     });
     const json = (await res.json().catch(() => ({}))) as {
       messages?: Array<{ id: string }>;

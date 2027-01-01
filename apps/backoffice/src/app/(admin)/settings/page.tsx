@@ -19,7 +19,6 @@ const SAYS: Record<string, string> = {
   "/settings/rules": "Who approves orders, claims and leave",
   "/hr/settings": "Leave, overtime, public holidays, payroll items",
   "/inventory/groups": "How stock items are grouped",
-  "/settings/stock-count": "Which day each outlet counts",
   "/finance/coa": "Chart of accounts",
   "/loyalty/settings": "How customers earn points",
   "/loyalty/tiers": "Levels and what each one gets",

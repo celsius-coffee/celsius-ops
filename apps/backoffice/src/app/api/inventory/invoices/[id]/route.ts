@@ -3,6 +3,7 @@ import type { Prisma } from "@celsius/db";
 import { dueDateIsBelievable, isStandaloneBill } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
+import { findDuplicateInvoice, normalizeInvoiceNumber } from "@/lib/inventory/invoice-dedupe";
 import { detectPaymentFlags, mergeFlags, type InvoiceFlag } from "@/lib/inventory/flag-detector";
 import {
   amountMismatchesOrder,
@@ -12,6 +13,7 @@ import {
   missingInvoiceReason,
   moneyHasMoved,
   receiptRequirementMode,
+  statusAfterCancelledPayment,
 } from "@/lib/inventory/payment-guards";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -64,9 +66,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         photos: true,
         flags: true,
         orderId: true,
+        supplierId: true,
+        depositPaidAt: true,
         billRef: true,
         order: {
           select: {
+            supplierId: true,
             orderType: true,
             totalAmount: true,
             _count: { select: { receivings: true } },
@@ -148,7 +153,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     //    bill. Verification is an explicit act (confirmAiPrefill: true) — editing
     //    the amount in passing no longer counts, and cannot ride along anyway (1).
     const PAYMENT_STATUSES = ["INITIATED", "PARTIALLY_PAID", "DEPOSIT_PAID", "PAID"];
-    if ((typeof status === "string" && PAYMENT_STATUSES.includes(status)) || isPaymentInput) {
+    const recordsPayment = (typeof status === "string" && PAYMENT_STATUSES.includes(status)) || isPaymentInput;
+    // Starting, part-paying and undoing a payment are manager-level acts, the
+    // same as marking a bill paid.
+    if ((recordsPayment || (status !== undefined && status !== current.status && (moneyHasMoved(current.status) || current.status === "INITIATED"))) && !isPayerRole(caller.role)) {
+      return NextResponse.json(
+        { error: "Only an owner, admin or manager can record or undo a payment.", code: "FORBIDDEN_PAYMENT_ROLE" },
+        { status: 403 },
+      );
+    }
+    if (recordsPayment) {
       if (current.status === "PAID") {
         return NextResponse.json({ error: "Invoice is already paid." }, { status: 409 });
       }
@@ -164,13 +178,41 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
     }
 
+    // A bill with money recorded on it never goes back to unpaid by a plain
+    // status change: it would be paid a second time. Undoing a bank match does
+    // that, because it knows which payment it takes off.
+    if (status !== undefined && !recordsPayment && moneyHasMoved(current.status)) {
+      return NextResponse.json(
+        { error: `This invoice is ${current.status.toLowerCase().replace("_", " ")}, so it can't go back to unpaid here. If the payment is matched to the wrong bill, undo the match in Finance, Recon.`, code: "PAYMENT_RECORDED" },
+        { status: 409 },
+      );
+    }
+
+    // The same supplier number on two bills is how a bill gets paid twice, so
+    // attaching or correcting a number is checked like adding a new bill.
+    if (numberChanges && normalizeInvoiceNumber(invoiceNumber) !== normalizeInvoiceNumber(current.invoiceNumber)) {
+      const match = await findDuplicateInvoice({ supplierId: current.supplierId ?? current.order?.supplierId, invoiceNumber: String(invoiceNumber), excludeInvoiceId: id });
+      if (match?.reason === "same_number") {
+        return NextResponse.json(
+          { error: `This supplier already has invoice ${match.invoiceNumber} (RM ${match.amount.toFixed(2)}, ${match.status.toLowerCase().replace("_", " ")}, dated ${match.issueDate}). Check that it isn't the same bill.`, code: "DUPLICATE_INVOICE", match },
+          { status: 409 },
+        );
+      }
+      if (match) {
+        extraFlags.push({
+          code: "DUPLICATE_SUSPECT",
+          message: `Number ${String(invoiceNumber).trim()} is close to ${match.invoiceNumber} (${match.status}, RM ${match.amount.toFixed(2)}, ${match.issueDate}). Check before paying.`,
+          detectedAt: nowIso,
+          meta: { match },
+        });
+      }
+    }
+
     // 4. No supplier payment without the supplier's invoice, deposits and
     //    pay-first included. Judged on the row as it will be after this request.
     //    A payment already started is let through to PAID: the money may have
     //    left the bank, and the record has to follow the bank.
-    const startsPayment =
-      isPaymentInput || (typeof status === "string" && PAYMENT_STATUSES.includes(status));
-    if (startsPayment && current.status !== "INITIATED") {
+    if (recordsPayment && current.status !== "INITIATED") {
       const missing = missingInvoiceReason({
         paymentType: current.paymentType,
         invoiceNumber: invoiceNumber !== undefined ? String(invoiceNumber ?? "") : current.invoiceNumber,
@@ -208,7 +250,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     const data: Record<string, unknown> = {};
-    if (status !== undefined) data.status = status;
+    // Rejecting a started payment takes the bill back to where it was: a
+    // deposit already paid stays paid.
+    if (status !== undefined) data.status = status === "PENDING" && current.status === "INITIATED" ? statusAfterCancelledPayment(current) : status;
     if (invoiceNumber !== undefined) data.invoiceNumber = invoiceNumber;
     if (issueDate !== undefined) data.issueDate = issueDate ? new Date(issueDate) : new Date();
     if (dueDate !== undefined) data.dueDate = dueDate ? new Date(dueDate) : null;
@@ -375,13 +419,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     // ── Full-payment guards — whichever path lands on PAID ─────────────────
     if (data.status === "PAID") {
-      // Settling a supplier bill in full is a manager-level act.
-      if (!isPayerRole(caller.role)) {
-        return NextResponse.json(
-          { error: "Only an owner, admin or manager can mark an invoice paid.", code: "FORBIDDEN_PAYMENT_ROLE" },
-          { status: 403 },
-        );
-      }
       // A purchase order with nothing received yet has no goods behind the bill.
       // INVOICE_PAY_REQUIRE_RECEIPT decides how hard to push back: "warn"
       // (default) pays but flags + warns; "block" refuses unless the payer
@@ -442,6 +479,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         return NextResponse.json({ error: "Invoice is already paid." }, { status: 409 });
       }
       invoice = await prisma.invoice.findUniqueOrThrow({ where: { id } });
+    } else if (isPaymentInput) {
+      // Two part payments at the same moment: the second must add to the first, not replace it.
+      const res = await prisma.invoice.updateMany({ where: { id, amountPaid: current.amountPaid }, data });
+      if (res.count === 0) {
+        return NextResponse.json({ error: "Another payment was just recorded on this invoice. Refresh and check the balance." }, { status: 409 });
+      }
+      invoice = await prisma.invoice.findUniqueOrThrow({ where: { id } });
     } else {
       invoice = await prisma.invoice.update({ where: { id }, data });
     }
@@ -499,11 +543,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       return NextResponse.json({ error: "Only draft or pending invoices can be deleted" }, { status: 400 });
     }
 
+    if (!isPayerRole(caller.role)) {
+      return NextResponse.json({ error: "Only a manager, admin or owner can delete an invoice." }, { status: 403 });
+    }
+
     // For a request or claim the bill IS the record: deleting it is rejecting it.
     if (isStandaloneBill(invoice)) {
-      if (!isPayerRole(caller.role)) {
-        return NextResponse.json({ error: "Only a manager, admin or owner can delete a payment request or claim." }, { status: 403 });
-      }
       if (invoice._count.receivings > 0) {
         return NextResponse.json({ error: "The goods on this bill are already in stock, so it cannot be deleted." }, { status: 409 });
       }

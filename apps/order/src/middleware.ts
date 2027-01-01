@@ -88,6 +88,10 @@ export async function middleware(request: NextRequest) {
   // ── API auth guard for the two privileged endpoints ──
   const isProtectedApi =
     pathname === "/api/push/blast" ||
+    // Sends a notification with the caller's own wording to an order's
+    // subscribers. Nothing in the apps calls it any more, so it needs the
+    // same admin token as a blast.
+    pathname === "/api/push/send" ||
     pathname === "/api/push/subscriber-count";
 
   if (!isProtectedApi) return buildResponse(() => NextResponse.next());

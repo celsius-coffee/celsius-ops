@@ -34,6 +34,8 @@ Born 23 Dec 2026 at L1 (`packages/agents/src/buyer/`, birth kit `docs/agents/buy
 - B3 Short deliveries, daily 7 PM. Ceiling L3 to flag.
 - B4 Supplier scorecard, the 1st. Ceiling L3.
 - B5 Items with one supplier, the 1st. Ceiling L3 to flag.
+- B6 Ask the supplier's WhatsApp group about late orders, daily 10 AM. A person approves each message. Ceiling L1.
+- B7 Suggest orders: draft POs for items at or below their reorder point, daily 8 AM. The approver changes, approves or deletes each. Ceiling L1.
 
 ## 2. Stock controller (inventory and food cost)
 Born 23 Dec 2026 at L1 (`packages/agents/src/stock-controller/`, birth kit `docs/agents/stock-controller/birth-kit.md`). Par recalculation, the consumption engine and count auto-approve stay as they are.
@@ -97,7 +99,7 @@ Born 23 Dec 2026 (Ammar: "The objective is to make sure they close deal", "they 
 ## 9. Ops coach (the area manager)
 | Job | Today | Ceiling |
 |---|---|---|
-| O1 Nudges on checklists, clock-ins, counts, reviews | `ops_nudges` | L2 |
+| O1 Records missed checklists, clock-ins, counts, reviews (no messages since 31 Dec 2026) | `ops_nudges` | L2 |
 | O2 KPI pager | `ops_pulse` | L3 |
 | O3 Weekly 4DX scoreboard | `ops_scoreboard` | L3 |
 | O4 Ops intelligence | `ops_intelligence` | L2 |

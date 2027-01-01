@@ -1,4 +1,5 @@
 import { NextResponse, NextRequest } from "next/server";
+import { dueDateIsBelievable, isUniqueViolation } from "@celsius/db";
 import { prisma } from "@/lib/prisma";
 import { checkModuleAccess, isManagerRole } from "@/lib/check-module-access";
 import type { SessionUser } from "@celsius/auth";
@@ -102,7 +103,35 @@ export async function PATCH(
     data.notes = notes || null;
   }
 
-  const updated = await prisma.invoice.update({
+  // The same rules as Office: once a payment has started, what was paid for
+  // can't change here, and one supplier number belongs to one bill.
+  const current = await prisma.invoice.findUnique({
+    where: { id },
+    select: { status: true, issueDate: true, invoiceNumber: true, supplierId: true, order: { select: { supplierId: true } } },
+  });
+  if (!current) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const refuse = (error: string, code: string) => NextResponse.json({ error, code }, { status: 409 });
+  const changesBill = Object.keys(data).some((k) => k !== "notes");
+  if (changesBill && !["DRAFT", "PENDING", "OVERDUE"].includes(current.status)) {
+    return refuse("A payment was already started on this invoice, so it can only be changed in Office.", "LOCKED_AFTER_PAYMENT");
+  }
+  if (data.amount !== undefined && !(Number(data.amount) > 0)) {
+    return NextResponse.json({ error: "The amount must be more than 0." }, { status: 400 });
+  }
+  if (data.dueDate && !dueDateIsBelievable(current.issueDate, data.dueDate as Date)) {
+    return NextResponse.json({ error: "The due date is before the invoice date.", code: "DUE_BEFORE_ISSUE" }, { status: 400 });
+  }
+  const supplierId = current.supplierId ?? current.order?.supplierId;
+  const plain = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (data.invoiceNumber && supplierId && plain(String(data.invoiceNumber)) !== plain(current.invoiceNumber)) {
+    const same = await prisma.$queryRaw<{ invoiceNumber: string }[]>`
+      SELECT i."invoiceNumber" FROM "Invoice" i LEFT JOIN "Order" o ON o.id = i."orderId"
+      WHERE i.id <> ${id} AND COALESCE(i."supplierId", o."supplierId") = ${supplierId}
+        AND lower(regexp_replace(i."invoiceNumber", '[^A-Za-z0-9]', '', 'g')) = ${plain(String(data.invoiceNumber))} LIMIT 1`;
+    if (same.length) return refuse(`This supplier already has invoice ${same[0].invoiceNumber}. Check that it isn't the same bill.`, "DUPLICATE_INVOICE");
+  }
+
+  const update = prisma.invoice.update({
     where: { id },
     data,
     select: {
@@ -114,5 +143,10 @@ export async function PATCH(
       photos: true,
     },
   });
-  return NextResponse.json(updated);
+  try {
+    return NextResponse.json(await update);
+  } catch (e) {
+    if (isUniqueViolation(e)) return refuse("This supplier already has an invoice with that number.", "DUPLICATE_INVOICE");
+    throw e;
+  }
 }

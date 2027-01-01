@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
     fromOutlet: t.fromOutlet.name,
     fromOutletCode: t.fromOutlet.code,
     toOutlet: t.toOutlet.name,
+    toOutletId: t.toOutletId,
     toOutletCode: t.toOutlet.code,
     status: t.status,
     transferredBy: t.transferredBy.name,

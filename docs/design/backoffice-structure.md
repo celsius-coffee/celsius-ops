@@ -563,7 +563,7 @@ as the comment in `nav.tsx` asks.
 ### ⚙ Settings (out of the sidebar, behind the gear)
 Outlet operations (`/settings/outlets`, `/pos/settings`, `/pos/printers`, `/pos/table-qr`,
 `/pickup/settings`) · Company and people (`/settings/staff`, `/settings/rules`,
-`/hr/settings` + its 8 sub-pages) · Stock (`/settings/stock-count`, groups, categories) ·
+`/hr/settings` + its 8 sub-pages) · Stock (groups, categories; the count-days page is gone, the count is every Sunday) ·
 Customers (tiers, discount engine, all rewards, outcome types, birthday, earn rate, reviews
 settings, ads settings) · Standards (SOP categories, audit templates) · Apps (splash posters)
 · Integrations (`/settings/integrations`, Grab) · System. Bring back the hidden hub

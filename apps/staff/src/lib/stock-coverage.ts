@@ -1,5 +1,7 @@
 import {
   evaluateCountCoverage,
+  isCensusFrequency,
+  SHORT_COUNT_MARK,
   type CoverageResult,
   type CountFrequencyLike,
 } from "@celsius/db";
@@ -28,7 +30,9 @@ export async function getExpectedProductIds(
   const recent = await prisma.stockCount.findMany({
     where: {
       outletId,
-      frequency,
+      // Weekly and monthly both list the whole store, so either can be the
+      // baseline for the other (the first Sunday counts follow monthly ones).
+      frequency: isCensusFrequency(frequency) ? { in: ["WEEKLY", "MONTHLY"] } : frequency,
       status: "REVIEWED",
       ...(excludeStockCountId ? { id: { not: excludeStockCountId } } : {}),
     },
@@ -80,6 +84,6 @@ export async function checkCountCoverage(args: {
 
   return {
     ...result,
-    shortNote: `[short count: ${result.counted}/${result.expected} products counted]`,
+    shortNote: `${SHORT_COUNT_MARK} ${result.counted}/${result.expected} products counted]`,
   };
 }

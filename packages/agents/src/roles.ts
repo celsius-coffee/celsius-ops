@@ -188,8 +188,8 @@ export const ROLES: readonly RoleDef[] = [
   },
   {
     key: "ops-coach", name: "Ops coach", area: "operations",
-    does: "The area manager: nudges outlets on checklists, clock-ins, counts and reviews, pages on KPI misses, keeps the weekly scoreboard",
-    measuredBy: "Checklists done on time; KPI misses caught the same day; nudges that changed nothing",
+    does: "The area manager: records missed checklists, clock-ins, counts and bad reviews (no reminders to staff), pages on KPI misses, keeps the weekly scoreboard",
+    measuredBy: "Checklists done on time; KPI misses caught the same day",
     takesOver: ["ops_nudges", "ops_pulse", "ops_scoreboard", "ops_intelligence"],
     startsAt: "L1",
     limits: [PEOPLE_LIMIT],

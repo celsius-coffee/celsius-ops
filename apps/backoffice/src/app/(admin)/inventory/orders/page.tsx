@@ -8,9 +8,10 @@ import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFetch } from "@/lib/use-fetch";
+import { usePoApproval } from "@/lib/inventory/use-po-approval";
 import { KeyNumber } from "@/components/ui/key-number";
 import { EditOrderModal } from "@/components/inventory/EditOrderModal";
-import { SendOrderByHand } from "@/components/inventory/SendOrderByHand";
+import { SendOrderByHand, type SupplierGroup } from "@/components/inventory/SendOrderByHand";
 import { buildOrderMessage, orderWhatsAppLinks } from "@/lib/inventory/order-message";
 import {
   Search,
@@ -70,6 +71,7 @@ type Order = {
   supplierId: string;
   supplier: string;
   supplierPhone: string;
+  supplierGroup?: SupplierGroup | null;
   status: string;
   totalAmount: number;
   notes: string | null;
@@ -154,6 +156,7 @@ export default function OrdersPage() {
   const { data, isLoading: loading, mutate: loadOrders } = useFetch<OrdersResponse>(url);
   const orders: Order[] = data?.orders ?? [];
   const summary = data?.summary ?? { total: 0, draft: 0, active: 0, completed: 0, totalValue: 0 };
+  const approval = usePoApproval();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
@@ -302,7 +305,8 @@ export default function OrdersPage() {
         )}
         {orders.map((order) => {
           const config = STATUS_CONFIG[order.status] ?? { label: order.status, color: "bg-sunken text-text-2", icon: Clock };
-          const actions = NEXT_ACTIONS[order.status] ?? [];
+          const actions = (NEXT_ACTIONS[order.status] ?? []).filter((a) => a.status !== "APPROVED" || approval.canApprove);
+          const waits = ["DRAFT", "PENDING_APPROVAL"].includes(order.status);
           const open = expandedId === order.id;
           return (
             <div key={order.id} className="border-b border-line last:border-b-0">
@@ -327,13 +331,14 @@ export default function OrdersPage() {
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm text-text">{item.product}</p>
                           <p className="text-[12px] text-text-3">{item.quantity} × {item.uom || item.package} at {formatRM(item.unitPrice)}</p>
+                          {waits && item.notes && <p className="text-[12px] text-text-3">{item.notes}</p>}
                         </div>
                         <span className="shrink-0 font-mono text-sm text-text">{formatRM(item.totalPrice)}</span>
                       </div>
                     ))}
                   </div>
                   <p className="mt-2 text-[12px] text-text-3">
-                    Created by {order.createdBy}{order.approvedBy ? ` · approved by ${order.approvedBy}` : ""}{order.sentAt ? ` · sent ${new Date(order.sentAt).toLocaleDateString("en-MY", { day: "numeric", month: "short" })}` : ""}
+                    {order.createdBy === "the Buyer agent" ? "Suggested" : "Created"} by {order.createdBy}{order.approvedBy ? ` · approved by ${order.approvedBy}` : ""}{order.sentAt ? ` · sent ${new Date(order.sentAt).toLocaleDateString("en-MY", { day: "numeric", month: "short" })}` : ""}
                     {order.receivingCount > 0 ? ` · ${order.receivingCount} ${order.receivingCount === 1 ? "receiving" : "receivings"} linked` : ""}
                   </p>
                   {order.notes && <p className="mt-1 text-[13px] text-text-2">Note: {order.notes}</p>}
@@ -358,8 +363,11 @@ export default function OrdersPage() {
                   {order.status === "APPROVED" && (
                     <div className="mt-3">
                       <p className="mb-2 text-[13px] text-text-2">Approved. Open WhatsApp, press Send there, then mark it as sent.</p>
-                      <SendOrderByHand orderId={order.id} phone={order.supplierPhone} message={messageFor(order)} onSent={() => loadOrders()} />
+                      <SendOrderByHand orderId={order.id} phone={order.supplierPhone} group={order.supplierGroup} message={messageFor(order)} onSent={() => loadOrders()} />
                     </div>
+                  )}
+                  {waits && approval.ready && !approval.canApprove && (
+                    <p className="mt-2 text-[13px] text-warn-text">Waiting for {approval.approver} to approve. It can&apos;t be sent before that.</p>
                   )}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Link href={`/inventory/orders/${order.id}`} className={`${btn} border border-line bg-surface text-text hover:bg-sunken`}>Open order</Link>
@@ -375,7 +383,10 @@ export default function OrdersPage() {
                     {["AWAITING_DELIVERY", "PARTIALLY_RECEIVED", "COMPLETED", "SENT", "APPROVED"].includes(order.status) && order.invoice?.status !== "PAID" && !order.invoice?.dueDate && (
                       <button onClick={() => openEditDialog(order)} disabled={updatingId === order.id} className={`${btn} bg-ink text-on-ink hover:bg-ink-hover`}>Upload invoice</button>
                     )}
-                    {order.status === "DRAFT" && (
+                    {order.status === "DRAFT" && order.createdBy !== "the Buyer agent" && !approval.canApprove && approval.ready && (
+                      <button onClick={() => updateStatus(order.id, "PENDING_APPROVAL")} disabled={updatingId === order.id} className={`${btn} bg-ink text-on-ink hover:bg-ink-hover`}>Ask for approval</button>
+                    )}
+                    {waits && (
                       <Link href={`/inventory/orders/create?draft=${order.id}`} className={`${btn} border border-line bg-surface text-text hover:bg-sunken`}><Pencil className="h-4 w-4" />Edit draft</Link>
                     )}
                     {["SENT", "APPROVED", "AWAITING_DELIVERY"].includes(order.status) && order.invoice?.status !== "PAID" && (
@@ -385,7 +396,7 @@ export default function OrdersPage() {
                     {["SENT", "APPROVED", "AWAITING_DELIVERY"].includes(order.status) && !["INITIATED", "DEPOSIT_PAID", "PAID"].includes(order.invoice?.status ?? "") && (
                       <button onClick={() => { if (confirm("Cancel this order?")) updateStatus(order.id, "CANCELLED"); }} disabled={updatingId === order.id} className={`${btn} border border-line bg-surface text-danger-text hover:bg-danger-soft`}>Cancel order</button>
                     )}
-                    {["DRAFT", "CANCELLED"].includes(order.status) && (
+                    {["DRAFT", "PENDING_APPROVAL", "CANCELLED"].includes(order.status) && (
                       <button onClick={() => deleteOrder(order.id)} disabled={updatingId === order.id} className={`${btn} border border-line bg-surface text-danger-text hover:bg-danger-soft`}><Trash2 className="h-4 w-4" />Delete</button>
                     )}
                   </div>

@@ -2,14 +2,16 @@
 //
 // GET  ?bankLineId=…       → ranked candidate invoices (amount proximity,
 //                            payee/invoice-no hits, open before paid-unlinked)
-// POST { bankLineId, invoiceId } → apply: link the line (and mark the invoice
-//                            paid unless it was already settled via another
-//                            route — then it's link-only, invoice untouched).
+// POST { bankLineId, invoiceId } → apply: link the line and record what it
+//                            paid: the whole bill, or a deposit / part payment
+//                            when it is less than what is owed. An invoice
+//                            already settled another way is only linked.
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth, type SessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { writeApMatch, digitRuns, invoiceRefInDesc, type ApMatch } from "@/lib/finance/ap-match";
+import { writeApMatch, writeSplitMatch, digitRuns, invoiceRefInDesc, type ApMatch } from "@/lib/finance/ap-match";
+import { paymentEffect } from "@/lib/inventory/payment-guards";
 import { logBankLineEvents } from "@/lib/finance/bank-line-events";
 
 export const dynamic = "force-dynamic";
@@ -90,13 +92,15 @@ export async function POST(req: NextRequest) {
   if (!bankLineId || !invoiceId) return NextResponse.json({ error: "bankLineId and invoiceId required" }, { status: 400 });
 
   const [line, inv, alreadyLinked] = await Promise.all([
-    prisma.bankStatementLine.findUnique({ where: { id: bankLineId }, select: { id: true, description: true, amount: true, txnDate: true, apInvoiceId: true, glTransactionId: true, category: true } }),
-    prisma.invoice.findUnique({ where: { id: invoiceId }, select: { id: true, invoiceNumber: true, amount: true, status: true, issueDate: true, outletId: true, vendorName: true, supplier: { select: { name: true } } } }),
+    prisma.bankStatementLine.findUnique({ where: { id: bankLineId }, select: { id: true, description: true, amount: true, txnDate: true, direction: true, apInvoiceId: true, glTransactionId: true, category: true } }),
+    prisma.invoice.findUnique({ where: { id: invoiceId }, select: { id: true, invoiceNumber: true, amount: true, amountPaid: true, depositAmount: true, status: true, issueDate: true, outletId: true, vendorName: true, supplier: { select: { name: true } } } }),
     prisma.bankStatementLine.findFirst({ where: { apInvoiceId: invoiceId }, select: { id: true } }),
   ]);
   if (!line) return NextResponse.json({ error: "Bank line not found" }, { status: 404 });
   if (!inv) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   if (line.apInvoiceId) return NextResponse.json({ error: "Line already matched" }, { status: 409 });
+  if (line.direction !== "DR") return NextResponse.json({ error: "This is money coming in, so it can't pay a bill" }, { status: 400 });
+  if (inv.status === "DRAFT") return NextResponse.json({ error: "Invoice is a DRAFT. Check its amount before recording a payment" }, { status: 409 });
   if (inv.status === "PAID" && alreadyLinked) {
     return NextResponse.json({ error: "Invoice already settled by another bank line — matching again would be a double payment" }, { status: 409 });
   }
@@ -110,7 +114,20 @@ export async function POST(req: NextRequest) {
     bankCategory: line.category as string | null,
     score: 1, tier: "auto", reasons: ["manual match"], alreadyPaid: false, linkOnly,
   };
-  await writeApMatch(m);
+  const paid = Number(line.amount);
+  const before = { amount: Number(inv.amount), amountPaid: Number(inv.amountPaid ?? 0), depositAmount: inv.depositAmount == null ? null : Number(inv.depositAmount) };
+  const settles = linkOnly || paymentEffect(before, paid).status === "PAID";
+  // A payment that isn't the whole bill in one go is recorded as a leg of it.
+  if (!linkOnly && (!settles || before.amountPaid > 0)) {
+    await writeSplitMatch({
+      invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, payee: m.payee, amount: m.amount,
+      previouslyPaid: before.amountPaid, legsTotal: round2(paid), settles, issueDate: m.issueDate,
+      legs: [{ bankLineId: line.id, bankDesc: m.bankDesc, bankDate: m.bankDate, amount: round2(paid), refConfirmed: false, named: true }],
+      tier: "auto", reasons: ["manual match"], linkOnly: false,
+    });
+  } else {
+    await writeApMatch(m);
+  }
   // The match re-tags the line's category; if it was posted under the old one,
   // re-key the whole day-aggregate journal.
   if (line.glTransactionId) {
@@ -125,9 +142,9 @@ export async function POST(req: NextRequest) {
       lineId: line.id,
       event: "match",
       oldValue: null,
-      newValue: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, payee: m.payee, linkOnly },
+      newValue: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, payee: m.payee, linkOnly, settles },
     }],
     user?.name,
   );
-  return NextResponse.json({ ok: true, linkOnly });
+  return NextResponse.json({ ok: true, linkOnly, settles });
 }

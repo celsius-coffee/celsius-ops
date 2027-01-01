@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getUserFromHeaders } from "@/lib/auth";
 import { markInvoicePaidWithPop } from "@/lib/inventory/mark-invoice-paid";
+import { isPayerRole } from "@/lib/inventory/payment-guards";
 import { deleteFromStorage } from "@/lib/inventory/pdf-splitter";
 
 // The Telegram picker's stashed metadata (its inline buttons read this). Deleting it on
@@ -11,12 +12,13 @@ const metaPath = (token: string | null) => (token ? `pop/meta/${token}.json` : n
 export const dynamic = "force-dynamic";
 
 // POST /api/inventory/pending-pops/[id]/confirm   body: { invoiceId }
-// A human confirms which candidate invoice an ambiguous POP settles → mark it paid + attach the
-// POP + close the pending record. Mirrors the Telegram "tap to pick" resolution; the money-write
+// A human confirms which candidate invoice an ambiguous POP pays → record its amount (the whole bill, a
+// deposit or a part payment) + attach the POP + close the pending record. Mirrors the Telegram "tap to pick" resolution; the money-write
 // is the shared, atomic markInvoicePaidWithPop.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const caller = await getUserFromHeaders(req.headers);
   if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isPayerRole(caller.role)) return NextResponse.json({ error: "Only an owner, admin or manager can record a payment." }, { status: 403 });
 
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
@@ -33,15 +35,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const result = await markInvoicePaidWithPop(invoiceId, {
+    amount: Number(pop.amount),
     photoUrl: pop.photoUrl,
     paymentRef: pop.referenceNumber,
     paidVia: "Maybank Transfer",
   });
 
-  // Invoice genuinely missing → do NOT close the pending record; surface the error.
-  if (!result.ok && !result.alreadyPaid) {
-    return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
-  }
+  // Nothing was recorded, so the proof stays open for a person.
+  if (result.result === "not-found") return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+  if (result.result === "draft") return NextResponse.json({ error: "Check this invoice's amount first, then confirm the payment." }, { status: 409 });
+  if (result.result === "changed") return NextResponse.json({ error: "This invoice just changed. Refresh and try again." }, { status: 409 });
 
   // Paid now OR already settled by another path → either way this POP no longer needs a human
   // pick, so close it (clears the badge on every candidate invoice).
@@ -52,13 +55,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const mp = metaPath(pop.token);
   if (mp) await deleteFromStorage(mp).catch(() => {});
 
-  return NextResponse.json({ ok: true, invoiceId, alreadyPaid: result.alreadyPaid });
+  return NextResponse.json({
+    ok: true,
+    invoiceId,
+    alreadyPaid: result.result === "already-paid",
+    ...(result.result === "recorded" ? { status: result.effect.status, amountPaid: result.effect.amountPaid } : {}),
+  });
 }
 
 // DELETE /api/inventory/pending-pops/[id]/confirm  → "none of these" — dismiss without paying.
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const caller = await getUserFromHeaders(req.headers);
   if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isPayerRole(caller.role)) return NextResponse.json({ error: "Only an owner, admin or manager can record a payment." }, { status: 403 });
 
   const { id } = await params;
   const pop = await prisma.pendingPop.findUnique({ where: { id }, select: { status: true, token: true } });

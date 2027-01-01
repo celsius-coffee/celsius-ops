@@ -24,6 +24,10 @@ import { verifyWhatsAppSignature } from "@/lib/whatsapp";
 export const maxDuration = 60;
 import { storeWhatsAppMedia } from "@/lib/whatsapp-media";
 import { recordInboundMessage } from "@/lib/whatsapp-store";
+import { resolveWhatsAppSender } from "@/lib/whatsapp/identity";
+import { recordCartDeliveryFailure } from "@/lib/cart-closing/delivery";
+import { getSupabaseAdmin } from "@/lib/pickup/supabase";
+import { handleOtpDeliveryStatus } from "@celsius/shared/src/otp-whatsapp-health";
 import { routeInboundWhatsAppMessage } from "@/lib/whatsapp/route-inbound";
 
 // GET — webhook verification handshake.
@@ -72,7 +76,13 @@ export async function POST(request: NextRequest) {
     for (const change of entry.changes ?? []) {
       const value = change.value ?? {};
       const businessNumber = value.metadata?.display_phone_number ?? "";
-      for (const msg of value.messages ?? []) {
+      for (const incoming of value.messages ?? []) {
+        const from = await resolveWhatsAppSender(incoming);
+        if (!from) {
+          console.error(`[whatsapp:webhook] message ${incoming.id} has no sender, skipped`);
+          continue;
+        }
+        const msg = { ...incoming, from };
         const body =
           msg.text?.body ??
           msg.image?.caption ??
@@ -110,7 +120,7 @@ export async function POST(request: NextRequest) {
           body,
           mediaUrl,
           timestamp: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : undefined,
-          raw: msg,
+          raw: incoming,
         });
         await routeInboundWhatsAppMessage({
           msg,
@@ -124,6 +134,11 @@ export async function POST(request: NextRequest) {
         console.log(
           `[whatsapp:webhook] status id=${status.id} status=${status.status} recipient=${status.recipient_id ?? "?"}`,
         );
+        await handleOtpDeliveryStatus(getSupabaseAdmin, status);
+        if (status.status === "failed") {
+          const error = status.errors?.[0];
+          await recordCartDeliveryFailure(status.id, error?.message ?? error?.title);
+        }
       }
     }
   }
@@ -143,7 +158,8 @@ interface WhatsAppWebhookPayload {
         messaging_product?: string;
         metadata?: { display_phone_number?: string; phone_number_id?: string };
         messages?: Array<{
-          from: string;
+          from?: string;
+          from_user_id?: string;
           id: string;
           timestamp?: string;
           type: string;
@@ -161,6 +177,8 @@ interface WhatsAppWebhookPayload {
           id: string;
           status: string;
           recipient_id?: string;
+          biz_opaque_callback_data?: string;
+          errors?: Array<{ code?: number; title?: string; message?: string }>;
         }>;
       };
     }>;
