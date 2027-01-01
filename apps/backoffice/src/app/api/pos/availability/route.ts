@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requirePosApiAuth } from "@/lib/pos-auth";
 import { getSupabaseAdmin } from "@/lib/pickup/supabase";
 import { syncItemAvailabilityToGrab } from "@/lib/grab-availability";
 
@@ -33,6 +34,9 @@ export const maxDuration = 60;
  *         is_available: boolean, reason?: string }
  */
 export async function POST(req: NextRequest) {
+  const { block } = await requirePosApiAuth(req, "pos/availability");
+  if (block) return block;
+
   let body: {
     outlet_id?: string;
     product_id?: string;

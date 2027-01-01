@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requirePosApiAuth } from "@/lib/pos-auth";
 import { createClient } from "@supabase/supabase-js";
 import { suggestPairs } from "@celsius/shared";
 
@@ -29,6 +30,9 @@ function getPosPairingClient() {
 }
 
 export async function POST(req: NextRequest) {
+  const { block } = await requirePosApiAuth(req, "pos/loyalty/suggest-pairs");
+  if (block) return block;
+
   try {
     const body = await req.json();
     const supabase = getPosPairingClient();

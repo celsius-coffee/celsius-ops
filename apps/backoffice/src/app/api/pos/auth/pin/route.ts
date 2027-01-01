@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { createToken, verifyPin, hashPin, sessionOutletId, COOKIE_NAME, SESSION_MAX_AGE } from "@/lib/pos-auth";
 import { hrSupabaseAdmin } from "@/lib/hr/supabase";
+import { pinAttemptsExceeded } from "@/lib/pos-pin-limit";
 
 const INV_SUPABASE_URL = process.env.LEGACY_INVENTORY_SUPABASE_URL || "";
 const INV_ANON_KEY = process.env.LEGACY_INVENTORY_SUPABASE_ANON_KEY || "";
@@ -188,6 +189,9 @@ async function findActiveUsersWithPin(outletId?: string) {
 }
 
 export async function POST(req: NextRequest) {
+  const tooMany = await pinAttemptsExceeded(req, "pin");
+  if (tooMany) return tooMany;
+
   try {
     const body = await req.json();
     const { pin, outletId } = body;
