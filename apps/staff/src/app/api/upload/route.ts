@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
+// Service key: the upload is already checked by getSession() below, and the
+// bucket no longer accepts writes with the public key (migration 123).
+import { supabaseAdmin as supabase } from "@/lib/supabase";
 
 const BUCKET = "checklist-photos";
 const MAX_SIZE = 5 * 1024 * 1024; // 5MB

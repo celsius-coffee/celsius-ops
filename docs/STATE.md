@@ -11,15 +11,25 @@ current month.
 
 ## Verified facts
 
-### Supplier bulk payment file, Maybank2u Biz (2 Jan 2027, PR open, migration NOT applied)
+### Supplier bulk payment file, Maybank2u Biz (2 Jan 2027, PR #1371, owner: "Yes, go live")
 - Bills > Pay suppliers makes one file per company in the layout of the bank's `Payment_Template.xlsx` saved as CSV. `lib/inventory/m2u-biz-file.ts` holds the bank's layout and limits only; `supplier-payments.ts` decides what is payable and why the rest waits; swap the first for Maybank2E.
 - The template has no field for the supplier's email or mobile, and demands a registration number for every Maybank payee (`Supplier.registrationNumber`).
 - Making a file moves its bills to INITIATED. INITIATED bills never enter a file; cancelling a file puts them back.
 - A bill waits when the bank feed quotes its number, when the feed is over 3 days old, when its number is on another bill, or when it or its supplier has a `paymentHold`.
 - Not proven until the first real upload: that the bank accepts the file, and the old-style registration numbers (Milk n Moka, NYC Treats, Ultra Green). Try one small file first.
-- Apply `20270102_010000_supplier_payment_files` BEFORE merging, then remove it from KNOWN_UNAPPLIED.json and copy it to `supabase/migrations/`.
+- Migration `124_supplier_payment_files` applied 2 Jan 2027 and read back. Undo: revert the PR, then `undo.sql` in `20270102_010000_supplier_payment_files`.
 - `requireRole(req, ...)` fails at runtime in Next 16 (`headers.get is not a function`); pass `req.headers`.
 
+- 2027-01-01 — **Security round after the 31 Dec QA: PR #1360 LIVE (2 Jan, 12:08 AM MYT, squash d089a62b; owner: "continue"); PR #1370
+  and PR #1361 wait for the owner.** #1360: PIN tries limited per network address on POS sign-in and manager override
+  (`apps/backoffice/src/lib/pos-pin-limit.ts`), Grab order edit needs a POS session, the other POS routes go through
+  `requirePosApiAuth` (log-only until `POS_AUTH_ENFORCE` is on; do NOT turn it on yet, POS devices still call the loyalty
+  routes without a session), order app `/api/push/send` needs the admin token. Undo = revert the commit. #1370 (draft):
+  `supabase/migrations/123_remove_unused_public_write_access.sql`, NOT applied; apply only after the PR's code is live AND
+  the owner's go (its undo block is at the bottom of the file). Staff `/api/upload` moves to the service key in the same PR;
+  that must be live before 123 or checklist photo uploads stop. Finding: pos-native reads `orders`/`order_items` and claims
+  prints with the public key, so closing public reading of customer orders needs a POS release (same step as moving POS
+  sales behind Office). #1361 (draft): next 16.5.3 + @sentry/nextjs 10.78.3, CI green, owner to pick a quiet hour.
 - 2027-01-01 — **Staff app: Sunday count, photo-first receiving, stock count in the allowance (PR #1369,
   owner chose "Go live and send the memo" on 1 Jan, 11:18 PM MYT; migration 122 applied).** Owner: "stock count now only every sunday",
   "no need the daily weekly monthly tabs", "capture do / inv", "can also receive without order for now. they just capture the
@@ -106,6 +116,7 @@ current month.
   `whatsAppAddress`. A refused or undelivered cart reply marks the chat "Needs reply". Not yet
   proven with a real send to a user ID. Resume: split the old shared row (needs owner's go).
 
+- 2026-12-31 — **Security check, first round of fixes (branch `claude/security-safe-fixes`, draft, owner reviews before merge).** Owner chose "the safe fixes first": nothing here needs a POS release or a database change. (1) PIN tries on `/api/pos/auth/pin` and `/api/pos/auth/verify-manager` are limited per network address (`lib/pos-pin-limit.ts`: 40 and 15 per 5 minutes; an outlet's tills share one address, so keep the limits above a busy shift). (2) `/api/pos/grab/order-edit` needs a POS session outright (nothing calls it). (3) Ten more POS routes now go through `requirePosApiAuth`, so they follow `POS_AUTH_ENFORCE` with the loyalty routes; until that is on they only log callers without a session. (4) Order app `/api/push/send` needs the admin token (no caller left in the repo, none in a day of logs). (5) `.env.example` no longer shows a token-shaped example. **Not done, needs the owner:** turning on `POS_AUTH_ENFORCE` (production logs on 31 Dec still show tills calling loyalty routes without a session, so enforcing now would break them: find which devices first), database access rules for the POS tables (needs a POS release), role checks on Office routes that only check sign-in, `next` and `@sentry/nextjs` upgrades (own PR, needs full builds).
 - 2026-12-30 — **The new Office (PR #1353, LIVE 30 Dec, 1:47 AM MYT).** Owner:
   "ok build the new office", then "Yes, go live". Its name on screen is **Office** (owner, 30 Dec: "change name from backoffice to office"); the web address, folder and env names stay `backoffice`. It opens on **Today** on every device (owner, 30 Dec: "office main page should be today"; phones used to open on Chats). Menu, Today,
   Sales, Suppliers and the phone's four tabs: `docs/design/backoffice-structure.md` §2g.

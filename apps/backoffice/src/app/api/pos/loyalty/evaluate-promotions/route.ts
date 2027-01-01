@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requirePosApiAuth } from "@/lib/pos-auth";
 import { createClient } from "@supabase/supabase-js";
 import {
   evaluateCart as evaluateCartShared,
@@ -271,6 +272,9 @@ async function applyTierDiscount(
 }
 
 export async function POST(req: NextRequest) {
+  const { block } = await requirePosApiAuth(req, "pos/loyalty/evaluate-promotions");
+  if (block) return block;
+
   try {
     const body = await req.json();
     if (!Array.isArray(body.lines)) {
