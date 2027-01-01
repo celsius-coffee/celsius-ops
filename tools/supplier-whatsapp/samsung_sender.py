@@ -159,7 +159,7 @@ def check_number(phone):
     """Read the number on the account's own profile page. Every send depends on it."""
     phone.tap(one(open_home(phone), "menuitem_overflow"))
     phone.tap(phone.wait_for("the menu", lambda ns: next((n for n in ns if n.get("text") == "Settings"), None)))
-    phone.tap(phone.wait_for("Settings", lambda ns: one(ns, "me_tab_profile_info_name_area")))
+    phone.tap(phone.wait_for("Settings", lambda ns: one(ns, "menuitem_edit_profile")))
 
     def numbers(nodes):
         if "ProfileInfoActivity" not in phone.foreground():

@@ -20,7 +20,7 @@ def draw():
     v = s["view"]
     if v == "home": return node("menuitem_overflow", "", 0)
     if v == "menu": return node("", "New group", 0) + node("", "Settings", 20)
-    if v == "settings": return node("me_tab_profile_info_name_area", "", 0)
+    if v == "settings": return node("menuitem_edit_profile", "", 0)
     if v == "profile": return node("", "Tito", 0) + node("", s["number"], 20)
     if v == "picker": return node("menuitem_search", "", 0) + "".join(node("contactpicker_row_name", g, 20 + 20 * i) for i, g in enumerate(s["groups"]) if g.lower().startswith(s.get("typed", "").lower()))
     if v == "chosen": return node("recipients", s["to"], 0) + node("send", "", 20)
@@ -33,7 +33,7 @@ def tap(y):
     v = s["view"]
     if rid == "menuitem_overflow": s["view"] = "menu"
     elif v == "menu" and text == "Settings": s["view"] = "settings"
-    elif rid == "me_tab_profile_info_name_area": s["view"] = "profile"
+    elif rid == "menuitem_edit_profile": s["view"] = "profile"
     elif rid == "contactpicker_row_name": s["to"], s["view"] = text, "chosen"
     elif rid == "send" and v == "chosen": s["view"] = "preview"
     elif rid == "send" and v == "preview":
