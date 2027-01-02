@@ -2,6 +2,7 @@
 """A pretend phone for test_samsung_sender.py: answers the adb commands the sender uses.
 State is a JSON file (FAKE_PHONE); "sent" in it lists what left the phone."""
 import json, os, re, shlex, sys
+from urllib.parse import unquote
 from xml.sax.saxutils import quoteattr
 
 P = os.environ["FAKE_PHONE"]
@@ -24,8 +25,7 @@ def draw():
     if v == "profile": return node("", "Tito", 0) + node("", s["number"], 20)
     if v == "picker": return node("menuitem_search", "", 0) + "".join(node("contactpicker_row_name", g, 20 + 20 * i) for i, g in enumerate(s["groups"]) if g.lower().startswith(s.get("typed", "").lower()))
     if v == "chosen": return node("recipients", s["to"], 0) + node("send", "", 20)
-    if v == "preview": return node("recipients", s["to"], 0) + node("link_message_text_entry", s["text"] + s.get("garble", ""), 20) + node("send", "", 40)
-    if v == "chat": return node("conversation_contact_name", s["to"], 0) + "".join(node("message_text", t["text"], 20) + node("status", "", 40, s.get("tick", "Delivered")) for t in s["sent"][-1:]) + node("entry", "Message", 60)
+    if v == "chat": return node("conversation_contact_name", s["to"], 0) + "".join(node("message_text", t["text"], 20) + node("status", "", 40, s.get("tick", "Delivered")) for t in s["sent"][-1:]) + node("entry", s["boxes"].get(s["to"]) or "Message", 60) + (node("send", "", 80) if s["boxes"].get(s["to"]) else "")
 
 
 def tap(y):
@@ -35,9 +35,10 @@ def tap(y):
     elif v == "menu" and text == "Settings": s["view"] = "settings"
     elif rid == "menuitem_edit_profile": s["view"] = "profile"
     elif rid == "contactpicker_row_name": s["to"], s["view"] = text, "chosen"
-    elif rid == "send" and v == "chosen": s["view"] = "preview"
-    elif rid == "send" and v == "preview":
-        s["sent"].append({"to": s["to"], "text": s["text"], "user": s["user"]})
+    elif rid == "send" and v == "chosen": s["view"] = "chat"; s["boxes"][s["to"]] = s["text"] + s.get("garble", "")
+    elif rid == "entry": s["focus"] = True
+    elif rid == "send" and v == "chat":
+        s["sent"].append({"to": s["to"], "text": s["boxes"].pop(s["to"]), "user": s["user"]})
         s["view"] = s.get("after", "chat")
 
 
@@ -52,10 +53,13 @@ elif cmd.startswith("uiautomator"): print("<hierarchy>" + draw() + "</hierarchy>
 elif cmd.startswith("am start"):
     a = shlex.split(cmd)
     s["user"] = s.get("force_user", int(a[a.index("--user") + 1]))
-    if "android.intent.action.SEND" in a: s["text"], s["view"], s["typed"] = a[a.index("android.intent.extra.TEXT") + 1], "picker", ""
+    if "android.intent.action.VIEW" in a: s["text"], s["view"], s["typed"] = unquote(a[a.index("-d") + 1].split("?text=")[1]), "picker", ""
     else: s["view"] = "home"
 elif cmd.startswith("input tap"): tap(int(cmd.split()[3]))
 elif cmd.startswith("input text"): s["typed"] = shlex.split(cmd)[2].replace("%s", " ")
+elif cmd == "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A": s["all"] = s.pop("focus", False)
+elif cmd == "input keyevent KEYCODE_DEL":
+    if s.pop("all", False) and not s.get("stuck"): s["boxes"].pop(s["to"], None)
 elif cmd.startswith("input keyevent"): s["view"] = "home"
 else: sys.exit("unknown: " + cmd)
 json.dump(s, open(P, "w"))

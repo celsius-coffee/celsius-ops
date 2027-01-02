@@ -6,16 +6,18 @@ and gets none while sending is switched off. Then, for one message at a time:
   1. take the phone's shared lock, and check that it is awake and unlocked;
   2. open the WhatsApp copy that holds 019-785 1512 and read the number on its
      own profile page;
-  3. share the exact text to the one group with exactly that name;
+  3. hand the exact text to the one group with exactly that name: WhatsApp opens
+     the chat with the text in the message box, not sent;
   4. read the group and the text back from the screen, claim the message in
      Office, read the screen again, and tap Send once.
-Anything unexpected stops it before Send. After Send it never tries again: a
+Anything unexpected stops it before Send, and our text is taken out of the
+message box again. After Send it never tries again: a
 message it cannot see in the group stays "being sent" in Office for a person to
 check on the phone.
 
   samsung_sender.py --make-key          make this Mac's key; prints only its fingerprint
   samsung_sender.py --check             check the lock, the phone and the number; opens no chat
-  samsung_sender.py --rehearse GROUP    go as far as the Send button with a test line, then back out
+  samsung_sender.py --rehearse GROUP    go as far as the Send button with the test message, then clear it and back out
   samsung_sender.py --send-test         really send one fixed test message to "test_chat" in the settings, nobody else
   samsung_sender.py                     send what Office has approved (launchd runs this)
 
@@ -34,6 +36,7 @@ import sys
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -46,7 +49,6 @@ WAIT = float(os.environ.get("SCREEN_WAIT", "1.0"))
 NUMBER = "60197851512"
 PKG = "com.whatsapp"
 DUMP = "/data/local/tmp/celsius-sender.xml"
-TEST_LINE = "Test only. Please ignore."
 # written like a real message: several lines, an apostrophe and the sign-off
 TEST_MESSAGE = "Hi,\n\nThis is a test from the Celsius supplier messages. Please ignore, there's nothing to do.\n\nThanks,\nTito, Celsius Coffee"
 
@@ -70,6 +72,7 @@ def same(a, b):
 class Phone:
     def __init__(self, adb, serial, user):
         self.adb, self.serial, self.user = adb, serial, int(user)
+        self.typed = False  # our text may be in a chat's message box
 
     def shell(self, command, timeout=30):
         try:
@@ -190,10 +193,12 @@ def search_words(name):
 
 
 def prepare(phone, group, text):
-    """Share the text to the one group with this exact name, up to the Send button."""
-    phone.shell("am start --user %d -a android.intent.action.SEND -t text/plain -p %s --es android.intent.extra.TEXT %s" % (phone.user, PKG, shlex.quote(text)))
+    """Hand the text to the one group with this exact name, up to the chat's own Send button."""
+    # A share (ACTION_SEND) makes Samsung ask which WhatsApp copy to use; this link opens the right user's copy directly.
+    link = "whatsapp://send?text=" + urllib.parse.quote(text, safe="")
+    phone.shell("am start --user %d -a android.intent.action.VIEW -p %s -d %s" % (phone.user, PKG, shlex.quote(link)))
     time.sleep(WAIT)
-    phone.tap(phone.wait_for("the list of chats to share to", lambda ns: one(ns, "menuitem_search")))
+    phone.tap(phone.wait_for("the list of chats to send to", lambda ns: one(ns, "menuitem_search")))
     time.sleep(WAIT)
     phone.type_ascii(search_words(group))
     time.sleep(WAIT * 2)
@@ -207,23 +212,56 @@ def prepare(phone, group, text):
         r = one(nodes, "recipients")
         return r if r is not None and same(r.get("text"), group) else None
     phone.wait_for("only this group as chosen", chosen)
-    if not by_id(phone.screen(), "link_message_text_entry"):
-        phone.tap(phone.wait_for("the next button", lambda ns: one(ns, "send")))
-    phone.wait_for("the text before sending", lambda ns: one(ns, "link_message_text_entry"))
+    # this button sends nothing: it opens the chat with the text in the message box
+    button = phone.wait_for("the next button", lambda ns: one(ns, "send") if chosen(ns) is not None else None)
+    phone.typed = True
+    phone.tap(button)
+    try:
+        phone.wait_for("the text in the chat", lambda ns: message_box(ns, group, text))
+    except Stop:
+        pass  # verified_send says what is wrong
     return verified_send(phone, group, text)
+
+
+def message_box(nodes, group, text):
+    """The chat's message box, only in exactly this chat and holding exactly this text."""
+    who, box = one(nodes, "conversation_contact_name"), one(nodes, "entry")
+    return box if who is not None and same(who.get("text"), group) and box is not None and same(box.get("text"), text) else None
 
 
 def verified_send(phone, group, text):
     """The Send button, only when the screen shows exactly this group and exactly this text."""
     nodes = phone.screen()
-    who, box, send = one(nodes, "recipients"), one(nodes, "link_message_text_entry"), one(nodes, "send")
+    who, send = one(nodes, "conversation_contact_name"), one(nodes, "send")
     if who is None or not same(who.get("text"), group):
-        raise Refuse("The phone did not show this group as the only one chosen")
-    if box is None or not same(box.get("text"), text):
-        raise Refuse("The text on the phone is not the approved text")
+        raise Refuse("The phone did not open this group")
+    if message_box(nodes, group, text) is None:
+        raise Refuse("The text on the phone is not the approved text. Someone may have left a draft there")
     if send is None:
-        raise Stop("The Send button was not found")
+        raise Stop("The Send button was not found. Seen: %s" % ", ".join(
+            "%s (%s)" % (n.get("resource-id"), n.get("content-desc")) for n in nodes if n.get("clickable") == "true" and n.get("content-desc"))[:600])
     return send
+
+
+def discard(phone, group, text):
+    """Before Send only: take our text out of the message box, so nobody sends it by accident, and go back."""
+    if phone.typed:
+        try:
+            # only our own text: a person's draft is never touched
+            box = message_box(phone.screen(), group, text)
+            if box is None:
+                raise Stop("The message box does not hold exactly our text")
+            phone.tap(box)
+            time.sleep(WAIT)
+            if message_box(phone.screen(), group, text) is None:
+                raise Stop("The message box changed")
+            phone.shell("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A")
+            phone.shell("input keyevent KEYCODE_DEL")
+            phone.wait_for("an empty message box", lambda ns: next((n for n in by_id(ns, "entry") if same(n.get("text"), "") or same(n.get("text"), "Message")), None))
+            phone.typed = False
+        except Stop as e:
+            print("CHECK THE PHONE: unsent text may be left in the message box of \"%s\". %s" % (group, e))
+    phone.back(4)
 
 
 def was_sent(phone, group, text):
@@ -237,6 +275,8 @@ def was_sent(phone, group, text):
         title = one(nodes, "conversation_contact_name")
         if title is None or not same(title.get("text"), group):
             continue
+        if message_box(nodes, group, text) is not None:
+            continue  # still in the box: an older message with the same words proves nothing
         bubbles, ticks = by_id(nodes, "message_text"), by_id(nodes, "status")
         if bubbles and ticks and same(bubbles[-1].get("text"), text) and (ticks[-1].get("content-desc") or "") in ("Sent", "Delivered", "Read"):
             return True
@@ -287,22 +327,27 @@ def send(phone, m):
         check_number(phone)
         prepare(phone, m["group"], m["text"])
     except Refuse as e:
-        phone.back(3)
+        discard(phone, m["group"], m["text"])
         if claim(m["id"]):
             close(m["id"], "FAILED", "Not sent. %s" % e)
         print("Not sent: %s" % e)
         return False
     except Stop:
-        phone.back(3)
+        discard(phone, m["group"], m["text"])
         raise
-    if not claim(m["id"]):
-        phone.back(3)
+    try:
+        claimed = claim(m["id"])
+    except Stop:
+        discard(phone, m["group"], m["text"])
+        raise
+    if not claimed:
+        discard(phone, m["group"], m["text"])
         return False
     try:
         button = verified_send(phone, m["group"], m["text"])
     except (Refuse, Stop) as e:
         close(m["id"], "FAILED", "Not sent. The phone's screen changed: %s" % e)
-        phone.back(3)
+        discard(phone, m["group"], m["text"])
         raise Stop("The screen changed just before sending. Nothing was sent.")
     # From here it may have gone out, whatever happens next: never tapped twice.
     try:
@@ -312,6 +357,7 @@ def send(phone, m):
         sent = False
     if not sent:
         raise Stop("UNSURE: message %s to \"%s\" may have gone out. Check the group on the phone." % (m["id"], m["group"]))
+    phone.typed = False
     close(m["id"], "SENT")
     print("Sent to %s" % m["group"])
     return True
@@ -325,7 +371,7 @@ def send_test(phone, chat):
         prepare(phone, chat, TEST_MESSAGE)
         button = verified_send(phone, chat, TEST_MESSAGE)
     except (Refuse, Stop):
-        phone.back(3)
+        discard(phone, chat, TEST_MESSAGE)
         raise
     try:
         phone.tap(button)
@@ -382,9 +428,11 @@ def main(args):
             phone.ready()
             check_number(phone)
             try:
-                prepare(phone, args[1], TEST_LINE)
+                prepare(phone, args[1], TEST_MESSAGE)
             finally:
-                phone.back(4)
+                discard(phone, args[1], TEST_MESSAGE)
+            if phone.typed:
+                return 1
         print("The group and the text were right, up to the Send button. Nothing was sent.")
         return 0
     if args == ["--send-test"]:
