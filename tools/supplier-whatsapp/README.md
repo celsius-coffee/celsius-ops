@@ -24,6 +24,7 @@ While `sending` is off, the sender gets nothing from Office and doesn't touch th
 3. `samsung_sender.py --make-key` prints a fingerprint. Only that goes to Office, as `phoneKeySha256`. The key stays on the Mac.
 4. `samsung_sender.py --check` opens WhatsApp, reads the number on its profile page and stops.
 5. `samsung_sender.py --rehearse "<group>"` goes up to the Send button with a test line and backs out. Use a group of our own first.
+   `samsung_sender.py --send-test` really sends one fixed test message, only to `test_chat` in the settings file. Office isn't involved.
 6. Copy the `.plist` to `~/Library/LaunchAgents/` and `launchctl load` it: it asks Office every 5 minutes.
 
 ## When it stops

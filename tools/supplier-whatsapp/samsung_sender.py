@@ -16,9 +16,11 @@ check on the phone.
   samsung_sender.py --make-key          make this Mac's key; prints only its fingerprint
   samsung_sender.py --check             check the lock, the phone and the number; opens no chat
   samsung_sender.py --rehearse GROUP    go as far as the Send button with a test line, then back out
+  samsung_sender.py --send-test         really send one fixed test message to "test_chat" in the settings, nobody else
   samsung_sender.py                     send what Office has approved (launchd runs this)
 
 Settings: ~/.celsius-supplier-sender.json {"serial": "...", "android_user": 95, "adb": "/path/to/adb"}
+For --send-test, add "test_chat": the exact name of our own chat on the phone.
 """
 import fcntl
 import hashlib
@@ -45,6 +47,8 @@ NUMBER = "60197851512"
 PKG = "com.whatsapp"
 DUMP = "/data/local/tmp/celsius-sender.xml"
 TEST_LINE = "Test only. Please ignore."
+# written like a real message: several lines, an apostrophe and the sign-off
+TEST_MESSAGE = "Hi,\n\nThis is a test from the Celsius supplier messages. Please ignore, there's nothing to do.\n\nThanks,\nTito, Celsius Coffee"
 
 
 class Stop(Exception):
@@ -313,6 +317,26 @@ def send(phone, m):
     return True
 
 
+def send_test(phone, chat):
+    """The same steps as a real message, without Office: one fixed text to our own chat, tapped once."""
+    try:
+        phone.ready()
+        check_number(phone)
+        prepare(phone, chat, TEST_MESSAGE)
+        button = verified_send(phone, chat, TEST_MESSAGE)
+    except (Refuse, Stop):
+        phone.back(3)
+        raise
+    try:
+        phone.tap(button)
+        sent = was_sent(phone, chat, TEST_MESSAGE)
+    except Stop:
+        sent = False
+    if not sent:
+        raise Stop("UNSURE: the test may have gone out. Check the chat on the phone, don't run it again.")
+    phone.shell("input keyevent KEYCODE_HOME")
+
+
 def connect():
     try:
         with open(CONFIG) as f:
@@ -362,6 +386,16 @@ def main(args):
             finally:
                 phone.back(4)
         print("The group and the text were right, up to the Send button. Nothing was sent.")
+        return 0
+    if args == ["--send-test"]:
+        phone = connect()
+        with open(CONFIG) as f:
+            chat = json.load(f).get("test_chat")
+        if not chat:
+            raise Stop("No test_chat in %s" % CONFIG)
+        with PhoneLock():
+            send_test(phone, chat)
+        print("The test message was sent once and is in the chat.")
         return 0
     if args:
         print(__doc__)
