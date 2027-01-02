@@ -47,10 +47,13 @@ class Sender(unittest.TestCase):
 
     def set_phone(self, **k):
         with open(self.env["FAKE_PHONE"], "w") as f:
-            json.dump(dict({"view": "home", "user": 0, "number": "+60 19-785 1512", "groups": ["Celsius Coffee x Kedai’s (old)", GROUP, "Gosamē x Kedai"], "sent": []}, **k), f)
+            json.dump(dict({"view": "home", "user": 0, "number": "+60 19-785 1512", "groups": ["Celsius Coffee x Kedai’s (old)", GROUP, "Gosamē x Kedai"], "sent": [], "boxes": {}}, **k), f)
 
     def sent(self):
         with open(self.env["FAKE_PHONE"]) as f: return json.load(f)["sent"]
+
+    def boxes(self):
+        with open(self.env["FAKE_PHONE"]) as f: return json.load(f)["boxes"]
 
     def run_it(self, *a): return subprocess.run([sys.executable, HERE + "/samsung_sender.py", *a], env=self.env, capture_output=True, text=True, timeout=60)
 
@@ -74,10 +77,14 @@ class Sender(unittest.TestCase):
         self.assertEqual((self.sent(), self.o["log"]), ([], []))
 
     def test_stops_and_keeps_the_message_waiting(self):
-        for bad in [{"number": "+60 12-345 6789"}, {"locked": True}, {"awake": False}, {"force_user": 0}]:
+        for bad in [{"number": "+60 12-345 6789"}, {"locked": True}, {"awake": False}, {"force_user": 0}, {"app": "com.android.chrome"}, {"blank": 10 ** 6}]:
             with self.subTest(bad):
                 self.set_phone(**bad); r = self.run_it()
                 self.assertEqual((r.returncode, self.sent(), self.o["log"]), (1, [], []), r.stdout + r.stderr)
+
+    def test_asks_again_while_android_switches_screens(self):
+        self.set_phone(blank=4); r = self.run_it()
+        self.assertEqual(len(self.sent()), 1, r.stdout + r.stderr)
 
     def test_waits_while_another_program_has_the_phone(self):
         with open(self.env["PHONE_LOCK"], "a") as f:
@@ -91,7 +98,17 @@ class Sender(unittest.TestCase):
                 self.assertEqual((self.sent(), [x[1] for x in self.o["log"]]), ([], ["SENDING", "FAILED"]), r.stdout + r.stderr)
 
     def test_does_not_send_what_office_no_longer_allows(self):
-        self.o["claims"] = False; self.run_it(); self.assertEqual(self.sent(), [])
+        self.o["claims"] = False; self.run_it(); self.assertEqual((self.sent(), self.boxes()), ([], {}))
+
+    def test_leaves_a_persons_draft_alone_and_says_so(self):
+        self.set_phone(garble=" and my own words")
+        self.assertIn("CHECK THE PHONE", self.run_it().stdout)
+        self.assertEqual((self.sent(), self.boxes()), ([], {GROUP: TEXT + " and my own words"}))
+
+    def test_says_when_its_text_could_not_be_cleared(self):
+        self.set_phone(stuck=True)
+        r = self.run_it("--rehearse", GROUP)
+        self.assertIn("CHECK THE PHONE", r.stdout); self.assertEqual((r.returncode, self.sent()), (1, []))
 
     def test_never_sends_again_when_unsure(self):
         for odd in [{"after": "home"}, {"tick": "Pending"}]:
@@ -103,7 +120,22 @@ class Sender(unittest.TestCase):
     def test_check_and_rehearsal_send_nothing(self):
         self.assertIn("Ready", self.run_it("--check").stdout)
         r = self.run_it("--rehearse", GROUP)
-        self.assertIn("Nothing was sent", r.stdout, r.stdout + r.stderr); self.assertEqual((self.sent(), self.o["log"]), ([], []))
+        self.assertIn("Nothing was sent", r.stdout, r.stdout + r.stderr); self.assertEqual((self.sent(), self.o["log"], self.boxes()), ([], [], {}))
+
+    def test_send_test_goes_once_to_the_test_chat_only_without_office(self):
+        self.o["on"] = False
+        r = self.run_it("--send-test")
+        self.assertIn("No test_chat", r.stdout); self.assertEqual(self.sent(), [])
+        with open(self.env["SENDER_CONFIG"]) as f: c = json.load(f)
+        with open(self.env["SENDER_CONFIG"], "w") as f: json.dump(dict(c, test_chat="Our Own"), f)
+        self.assertIn("0 chats named", self.run_it("--send-test").stdout); self.assertEqual(self.sent(), [])
+        self.set_phone(groups=["Our Own", "Our Own 2"])
+        r = self.run_it("--send-test")
+        self.assertIn("sent once", r.stdout, r.stdout + r.stderr)
+        self.assertEqual([x["to"] for x in self.sent()], ["Our Own"]); self.assertIn("This is a test", self.sent()[0]["text"]); self.assertEqual(self.o["log"], [])
+        self.set_phone(groups=["Our Own"], tick="")
+        r = self.run_it("--send-test")
+        self.assertIn("UNSURE", r.stdout); self.assertEqual(len(self.sent()), 1)
 
 
 if __name__ == "__main__": unittest.main()
