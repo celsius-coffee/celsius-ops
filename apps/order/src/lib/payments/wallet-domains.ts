@@ -11,6 +11,11 @@
  * Dependency-free so the root vitest run can load it.
  */
 
+/** Stripe-hosted association file. The older /apple-pay/domain-association URL now 404s. */
+export const STRIPE_APPLE_PAY_DOMAIN_ASSOCIATION_URL =
+  "https://stripe.com/files/apple-pay/apple-developer-merchantid-domain-association";
+
+
 type WalletStatus = { status: string; status_details?: { error_message?: string } };
 export type WalletDomain = {
   id: string;
